@@ -6,6 +6,7 @@
 
 AI product-video studio + outreach agent, built on a provider-agnostic LLM layer (Claude, OpenRouter, DeepSeek, any OpenAI-compatible API).
 
+![License: MIT](https://img.shields.io/badge/license-MIT-blue)
 ![Python](https://img.shields.io/badge/python-3.11%2B-3776AB?logo=python&logoColor=white)
 ![uv](https://img.shields.io/badge/managed%20with-uv-DE5FE9)
 ![Status](https://img.shields.io/badge/status-early%20alpha-orange)
@@ -191,4 +192,4 @@ uv run pytest
 
 ## License
 
-No license has been chosen yet, so all rights are reserved for now.
+[MIT](LICENSE). Dependencies keep their own licenses: notably, the ffmpeg build fetched by `imageio-ffmpeg` is GPL and `edge-tts` is LGPL. They are installed as dependencies, not shipped in this repository; if you distribute a bundle that includes them, follow their terms.
