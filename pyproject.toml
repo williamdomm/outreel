@@ -19,5 +19,65 @@ outreel-agent = { workspace = true }
 
 [dependency-groups]
 dev = [
+    "mypy>=2.4.1",
+    "pre-commit>=4.7.0",
     "pytest>=9.2.0",
+    "pytest-cov>=7.1.0",
+    "ruff>=0.17.7",
 ]
+
+[tool.ruff]
+target-version = "py311"
+line-length = 100
+src = ["packages/llm/src", "apps/studio/src", "apps/agent/src"]
+extend-exclude = [".venv"]
+
+[tool.ruff.lint]
+select = ["E", "W", "F", "I", "N", "D", "UP", "B", "SIM", "C4", "PT", "PTH", "RUF"]
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
+
+[tool.ruff.lint.per-file-ignores]
+"**/tests/**" = ["D"]
+"apps/studio/examples/**" = ["D"]
+# The ASS subtitle header is a fixed-format literal whose lines cannot be wrapped.
+"apps/studio/src/outreel_studio/subtitles.py" = ["E501"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["outreel_llm", "outreel_studio", "outreel_agent"]
+
+[tool.mypy]
+python_version = "3.11"
+strict = true
+plugins = ["pydantic.mypy"]
+files = [
+    "packages/llm/src",
+    "packages/llm/tests",
+    "apps/studio/src",
+    "apps/studio/tests",
+    "apps/agent/src",
+]
+mypy_path = ["packages/llm/src", "apps/studio/src", "apps/agent/src"]
+explicit_package_bases = true
+
+[[tool.mypy.overrides]]
+# imageio-ffmpeg ships no type information (no py.typed marker, no stubs).
+module = ["imageio_ffmpeg", "imageio_ffmpeg.*"]
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+testpaths = ["packages/llm/tests", "apps/studio/tests"]
+addopts = "--import-mode=importlib -ra"
+xfail_strict = true
+
+[tool.coverage.run]
+source = ["outreel_llm", "outreel_studio"]
+branch = true
+omit = ["*/outreel_studio/tts.py", "*/outreel_studio/render.py"]
+
+[tool.coverage.report]
+# The gate from NFR-13: `pytest --cov` fails below this total, locally and in CI.
+fail_under = 80
+show_missing = true
+skip_covered = true

@@ -8,3 +8,10 @@ data/
 apps/studio/examples/demo/*.jpg
 apps/studio/examples/demo/video.txt
 .DS_Store
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/

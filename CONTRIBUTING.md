@@ -1,0 +1,72 @@
+# Contributing to Outreel
+
+Thanks for helping. This guide covers setup, the checks every change must pass, and how changes get merged. The rules behind it are recorded in [ADR-0009](meta/adr/0009-engineering-standards-and-tech-stack.md).
+
+## Setup
+
+You need [uv](https://docs.astral.sh/uv/) and Python 3.11 or newer (uv can install Python for you).
+
+```bash
+git clone https://github.com/williamdomm/outreel.git
+cd outreel
+uv sync                     # installs all workspace packages and the dev tools
+uv run pre-commit install   # runs the checks below on every commit
+```
+
+API keys are only needed to call real LLMs. Copy `.env.example` to `.env` for that; `.env` is git-ignored and must never be committed. Tests never need keys.
+
+## The gates
+
+A change is done when all of these pass. CI runs the same commands on every push and pull request (Python 3.11 and 3.12, Ubuntu and macOS).
+
+```bash
+uv lock --check                 # lockfile matches pyproject.toml
+uv run ruff check .             # lint (pycodestyle, Pyflakes, isort, naming, Google docstrings, ...)
+uv run ruff format --check .    # format (line length 100)
+uv run mypy                     # type check, strict mode
+uv run pytest --cov             # tests and coverage
+uv run pre-commit run --all-files   # everything above that runs as a hook, plus whitespace/YAML/TOML checks
+```
+
+`uv run ruff check . --fix` and `uv run ruff format .` fix most lint and format findings for you.
+
+The end-to-end demo render needs network (Edge TTS) and macOS fonts, so it is a manual check rather than a CI job. Run it when you touch `outreel_studio`:
+
+```bash
+uv run python apps/studio/examples/demo/make_images.py
+uv run outreel-studio render apps/studio/examples/demo/product.json apps/studio/examples/demo/script.json
+```
+
+## Code standards
+
+- Follow the [Google Python Style Guide](https://google.github.io/styleguide/pyguide.html): Google-style docstrings on public modules, classes and functions; full type hints; small single-purpose modules.
+- Prefer well-known, maintained, typed community libraries over hand-written code. A new dependency is a review topic: explain why in the pull request.
+- Untyped third-party modules are declared in `[tool.mypy]` overrides in `pyproject.toml`. Any `# type: ignore` must name the error code and give a reason.
+- Tests are hermetic: no network, no API keys, no real LLM calls (use fakes or Pydantic AI `TestModel` / `FunctionModel`).
+- Provider base URLs always come from `config/llm.toml`, never from the shell environment.
+
+## Commits, branches and pull requests
+
+1. Open an issue first for anything larger than a small fix, so the approach can be agreed.
+2. Branch from `main` (`feat/short-name`, `fix/short-name`, `docs/short-name`).
+3. Write commits in [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/) form: `feat:`, `fix:`, `docs:`, `refactor:`, `test:`, `chore:`, `ci:`, optionally scoped (`feat(studio): ...`). Mark breaking changes with `!` or a `BREAKING CHANGE:` footer.
+4. Open a pull request against `main`; its title is a Conventional Commit too. Fill in the template checklist.
+5. CI must be green and the code owner must approve before merge.
+
+## Design decisions (ADRs)
+
+Product, architecture and design documents live in [`meta/`](meta/README.md). A change to a design decision (a new library, a new module boundary, a change in behaviour users rely on) is recorded as an Architecture Decision Record:
+
+1. Copy [`meta/adr/0000-template.md`](meta/adr/0000-template.md) to the next free number.
+2. Fill in context, decision, alternatives and consequences.
+3. Add it to the index in [`meta/adr/README.md`](meta/adr/README.md) and mark any ADR it supersedes.
+
+When code and docs disagree, the pull request that changes the code also fixes the README and `meta/`.
+
+## Changelog
+
+User-visible changes are listed in [`CHANGELOG.md`](CHANGELOG.md) under `## [Unreleased]`, in the [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) sections (`Added`, `Changed`, `Deprecated`, `Removed`, `Fixed`, `Security`). Releases follow [Semantic Versioning](https://semver.org/).
+
+## Conduct and security
+
+Everyone taking part follows the [Code of Conduct](CODE_OF_CONDUCT.md). Report vulnerabilities privately as described in [SECURITY.md](SECURITY.md), not in public issues.

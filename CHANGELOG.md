@@ -1,0 +1,33 @@
+# Changelog
+
+All notable changes to this project are documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+### Added
+
+- Development tooling as the definition of done (ADR-0009): Ruff lint and format, mypy in strict mode with the Pydantic plugin, pytest with pytest-cov, and pre-commit hooks, all configured in the root `pyproject.toml`.
+- GitHub Actions CI: lint, format check, `uv lock --check`, type check, and tests on Python 3.11 and 3.12 on Ubuntu and macOS.
+- Dependabot updates for uv and GitHub Actions, weekly.
+- Project standards files: `.editorconfig`, `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md` (Contributor Covenant 2.1), `SECURITY.md`, `.github/CODEOWNERS`, issue templates and a pull request template.
+- `py.typed` markers in `outreel_llm`, `outreel_studio` and `outreel_agent`.
+- Unit tests for `outreel_studio`: models, subtitles, frame composition, script generation with a fake model and the CLI with `typer.testing.CliRunner`; no network, keys or real renders.
+
+### Changed
+
+- Existing code formatted with Ruff, given Google-style docstrings and full type hints; behaviour unchanged.
+- `outreel-llm` rebuilt on Pydantic AI (ADR-0008): Pydantic v2 config models (`config.py`), pydantic-settings for `OUTREEL_*` settings and `SecretStr` key lookup (`settings.py`), a model factory that passes every base URL and key explicitly (`models.py`), `FallbackModel` routing and the new `LLM.generate(task, instructions=, prompt=, output_type=)` API returning a validated Pydantic object (`gateway.py`), a thin JSONL ledger with `UsageRecord` (`ledger.py`), Rich logging (`log.py`) and a Typer CLI (`cli.py`). The old `complete()` / `json()` API and `router.py`, `providers.py`, `types.py` are removed; errors are now `LLMError` (with `NoProviderAvailable` as a subclass).
+- `config/llm.toml`: `json = "schema" | "object" | "prompt"` replaced by `output = "native" | "tool" | "prompted"`; `anthropic_fallbacks` removed (`FallbackModel` covers fallbacks); `effort` now maps to Pydantic AI's `anthropic_effort`.
+- `outreel-studio` script generation calls `llm.generate` with a Pydantic `ScriptDraft` output model.
+- Ledger cost uses config prices; OpenRouter's reported charge is not exposed by Pydantic AI's OpenAI chat model yet (FR-L6 marked in progress).
+- `outreel-llm` tests rewritten with Pydantic AI `TestModel` / `FunctionModel`: no network, no keys.
+- `outreel-studio` models (`Product`, `Scene`, `Script`) are Pydantic v2 models with the same fields, defaults and JSON shape; unknown keys are rejected. `Script.validate()` is renamed `Script.check_images()` (same checks and messages). `Script.from_dict()` is removed (use `Script.model_validate()`).
+- `outreel-studio` command line rebuilt on Typer (`script`, `render`, `make`, same arguments and defaults) with a global `--log-level/-v` option; invalid briefs or scripts, missing images and missing API keys exit with status 1 and one message. Render progress is logged (stderr) instead of printed; result paths stay on stdout. `python-dotenv` is no longer a studio dependency (keys are read by `outreel-llm`).
+- Demo `script.json` rewritten in the exact format `Script.save()` produces (same content).
+- `pytest --cov` fails below 80 % total coverage (`fail_under` in `pyproject.toml`), locally and in CI.
+- Docs: README, `apps/studio/README.md`, `apps/agent/README.md` and `meta/` brought in line with the new stack: CI, Ruff, mypy and Pydantic AI badges, a Tech stack section (ADR-0008, ADR-0009), the real repository layout, the `output = ...` config key, Typer commands and options, the global `--log-level/-v` flag, exit codes, logging on stderr, Pydantic data models, the testing approach (Pydantic AI `TestModel` / `FunctionModel`), fallback and retry behaviour, OpenRouter cost status (FR-L6) and an Engineering foundation roadmap item. New `packages/llm/README.md` documents the `outreel_llm` public API, config keys and CLI.
+
+[Unreleased]: https://github.com/williamdomm/outreel/commits/main
