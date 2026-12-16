@@ -1,0 +1,30 @@
+# Roadmap
+
+Ordered by what most improves the chance of landing the first paying clients.
+
+## Now: v0.1 (done)
+
+- Studio: brief → script → voice → subtitles → video (FR-S1…S8)
+- LLM gateway with routes, fallbacks and cost ledger (FR-L1…L6)
+
+## Next: v0.2, "demo in every first message"
+
+1. **Hook variants** (FR-S9): one product, several hooks, rendered in one command. Doubles as an A/B-testing offer.
+2. **Agent, first slice** (FR-A1, A5, A6, A7, A9): lead list in, personalised demo and drafted intro out, review queue, lead tracker. Sending stays manual.
+3. **Brief from URL or pasted text** (FR-S10): cut preparation time per lead to minutes.
+
+Exit criterion: 100 leads taken through the pipeline; reply rate measured.
+
+## Then: v0.3, "run it every day"
+
+- Rate-limited email sending with unsubscribe (FR-A8)
+- Website enrichment and rule filters (FR-A2, A3), lead scoring (FR-A4)
+- Spending caps (FR-L8)
+
+## Later
+
+- Reply triage (FR-A10)
+- Client footage support (FR-S11), other aspect ratios (FR-S12)
+- Batch LLM mode (FR-L7)
+- Web UI; white-label mode for agencies
+- Hook performance records per niche: which hooks won, fed back into script prompts
