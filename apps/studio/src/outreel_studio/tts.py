@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import wave
 from dataclasses import dataclass
 from pathlib import Path
@@ -11,21 +12,38 @@ import edge_tts
 
 from . import ffmpeg
 
+logger = logging.getLogger(__name__)
+
 SAMPLE_RATE = 44100
 GAP_SECONDS = 0.25  # silence after each scene
 
 
 @dataclass
 class Word:
+    """One spoken word and when it is said.
+
+    Attributes:
+        text: The word.
+        start: Seconds from the start of the whole video.
+        end: Seconds from the start of the whole video.
+    """
+
     text: str
-    start: float  # seconds from the start of the whole video
+    start: float
     end: float
 
 
 @dataclass
 class SceneAudio:
+    """Where one scene's voiceover sits in the full track.
+
+    Attributes:
+        start: Seconds from the start of the whole video.
+        duration: Seconds, including the gap after the scene.
+    """
+
     start: float
-    duration: float  # includes the gap after the scene
+    duration: float
 
 
 async def _speak(text: str, voice: str, rate: str, mp3: Path) -> list[tuple[str, float, float]]:
@@ -46,8 +64,23 @@ def _wav_frames(path: Path) -> bytes:
         return w.readframes(w.getnframes())
 
 
-def synthesize(texts: list[str], voice: str, rate: str, workdir: Path) -> tuple[Path, list[SceneAudio], list[Word]]:
-    """Speak each scene, join them with short gaps, and return the full track plus timings."""
+def synthesize(
+    texts: list[str], voice: str, rate: str, workdir: Path
+) -> tuple[Path, list[SceneAudio], list[Word]]:
+    """Speaks each scene and joins them with short gaps.
+
+    Args:
+        texts: What the voice says, one string per scene.
+        voice: Edge TTS voice name.
+        rate: Edge TTS speaking rate, e.g. ``"+8%"``.
+        workdir: Folder for the per-scene and joined audio files.
+
+    Returns:
+        The full voice track (``voice.wav``), each scene's timing, and every word's timing.
+
+    Raises:
+        RuntimeError: ffmpeg failed to convert a scene's audio.
+    """
     scenes: list[SceneAudio] = []
     words: list[Word] = []
     pcm = bytearray()
@@ -57,8 +90,11 @@ def synthesize(texts: list[str], voice: str, rate: str, workdir: Path) -> tuple[
     for i, text in enumerate(texts):
         mp3 = workdir / f"voice_{i:02d}.mp3"
         wav = workdir / f"voice_{i:02d}.wav"
+        logger.debug("Scene %d: speaking %d characters", i + 1, len(text))
         scene_words = asyncio.run(_speak(text, voice, rate, mp3))
-        ffmpeg.run(["-i", str(mp3), "-ac", "1", "-ar", str(SAMPLE_RATE), "-sample_fmt", "s16", str(wav)])
+        ffmpeg.run(
+            ["-i", str(mp3), "-ac", "1", "-ar", str(SAMPLE_RATE), "-sample_fmt", "s16", str(wav)]
+        )
         frames = _wav_frames(wav)
         spoken = len(frames) / 2 / SAMPLE_RATE
 

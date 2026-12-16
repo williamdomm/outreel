@@ -1,10 +1,16 @@
-"""Word-by-word TikTok-style subtitles (current word highlighted) and scene headlines, as an ASS file."""
+"""Word-by-word TikTok-style subtitles and scene headlines, written as an ASS file.
+
+The word being spoken is highlighted.
+"""
 
 from __future__ import annotations
 
+import logging
 from pathlib import Path
 
 from .tts import SceneAudio, Word
+
+logger = logging.getLogger(__name__)
 
 FONT = "Arial Black"
 WORDS_PER_LINE = 3
@@ -43,16 +49,24 @@ def _clean(text: str) -> str:
 
 
 def write_ass(words: list[Word], scenes: list[SceneAudio], headlines: list[str], out: Path) -> None:
+    """Writes an ASS subtitle file with highlighted words and scene headlines.
+
+    Args:
+        words: Spoken words with timings, in order.
+        scenes: Scene timings, one per headline.
+        headlines: Headline per scene; blank ones are skipped.
+        out: Destination ``.ass`` file.
+    """
     lines = [HEADER]
 
-    for scene, headline in zip(scenes, headlines):
+    for scene, headline in zip(scenes, headlines, strict=True):
         if headline.strip():
             lines.append(
                 f"Dialogue: 1,{_ts(scene.start)},{_ts(scene.start + scene.duration)},Head,,0,0,0,,"
                 f"{POP}{_clean(headline)}\n"
             )
 
-    groups = [words[i:i + WORDS_PER_LINE] for i in range(0, len(words), WORDS_PER_LINE)]
+    groups = [words[i : i + WORDS_PER_LINE] for i in range(0, len(words), WORDS_PER_LINE)]
     for g_idx, group in enumerate(groups):
         next_start = groups[g_idx + 1][0].start if g_idx + 1 < len(groups) else group[-1].end + 0.4
         group_end = min(next_start, group[-1].end + 0.6)
@@ -64,6 +78,9 @@ def write_ass(words: list[Word], scenes: list[SceneAudio], headlines: list[str],
                 for j, w in enumerate(group)
             ]
             prefix = POP if w_idx == 0 else ""
-            lines.append(f"Dialogue: 0,{_ts(start)},{_ts(end)},Sub,,0,0,0,,{prefix}{' '.join(parts)}\n")
+            lines.append(
+                f"Dialogue: 0,{_ts(start)},{_ts(end)},Sub,,0,0,0,,{prefix}{' '.join(parts)}\n"
+            )
 
     out.write_text("".join(lines), encoding="utf-8")
+    logger.debug("Subtitles: %d lines -> %s", len(lines) - 1, out)

@@ -1,60 +1,135 @@
-"""Data shapes shared by every step: the product brief (input) and the video script (editable middle step)."""
+"""Data shapes shared by every step.
+
+The product brief is the input; the video script is the editable middle step. Both are
+Pydantic models, so a file with a missing field, a wrong type or an unknown key is
+rejected when it is loaded.
+"""
 
 from __future__ import annotations
 
 import json
-from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
+from pydantic import BaseModel, ConfigDict
 
-@dataclass
-class Product:
+
+class Product(BaseModel):
+    """A product brief, loaded from ``product.json``.
+
+    Attributes:
+        name: Product name.
+        description: What the product is and does.
+        features: Concrete features the script may mention.
+        price: Price as shown to viewers, e.g. ``"$24.99"``.
+        offer: Current offer, used for the call to action.
+        audience: Who the video is for.
+        tone: Voice of the script.
+        language: Language the script is written in.
+        target_seconds: Target video length.
+        images: Product photo paths, relative to the brief file.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
     name: str
     description: str
-    features: list[str] = field(default_factory=list)
+    features: list[str] = []
     price: str = ""
     offer: str = ""
     audience: str = ""
     tone: str = "energetic, friendly, honest"
     language: str = "English"
     target_seconds: int = 30
-    images: list[str] = field(default_factory=list)  # paths relative to the brief file
+    images: list[str] = []
 
     @classmethod
-    def load(cls, path: Path) -> "Product":
-        data = json.loads(path.read_text(encoding="utf-8"))
-        return cls(**data)
+    def load(cls, path: Path) -> Product:
+        """Reads a brief from a JSON file.
+
+        Args:
+            path: The ``product.json`` file.
+
+        Returns:
+            The product brief.
+
+        Raises:
+            pydantic.ValidationError: The file is not a valid brief.
+        """
+        return cls.model_validate_json(path.read_text(encoding="utf-8"))
 
 
-@dataclass
-class Scene:
-    text: str  # what the voice says
-    image: int = 0  # index into the product's images
-    headline: str = ""  # optional big on-screen text for this scene
+class Scene(BaseModel):
+    """One scene of the video.
+
+    Attributes:
+        text: What the voice says.
+        image: Index into the product's images.
+        headline: Optional big on-screen text for this scene.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    text: str
+    image: int = 0
+    headline: str = ""
 
 
-@dataclass
-class Script:
+class Script(BaseModel):
+    """A video script: scenes plus the post caption and voice settings.
+
+    Attributes:
+        title: Working title.
+        scenes: Scenes in playback order.
+        caption: Post caption.
+        hashtags: Post hashtags, with or without ``#``.
+        voice: Edge TTS voice name.
+        rate: Edge TTS speaking rate, e.g. ``"+8%"``.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
     title: str
     scenes: list[Scene]
     caption: str = ""
-    hashtags: list[str] = field(default_factory=list)
+    hashtags: list[str] = []
     voice: str = "en-US-AvaMultilingualNeural"
     rate: str = "+8%"
 
     @classmethod
-    def from_dict(cls, data: dict) -> "Script":
-        scenes = [Scene(**s) for s in data.pop("scenes")]
-        return cls(scenes=scenes, **data)
+    def load(cls, path: Path) -> Script:
+        """Reads a script from a JSON file.
 
-    @classmethod
-    def load(cls, path: Path) -> "Script":
-        return cls.from_dict(json.loads(path.read_text(encoding="utf-8")))
+        Args:
+            path: The ``script.json`` file.
+
+        Returns:
+            The script.
+
+        Raises:
+            pydantic.ValidationError: The file is not a valid script.
+        """
+        return cls.model_validate_json(path.read_text(encoding="utf-8"))
 
     def save(self, path: Path) -> None:
-        path.write_text(json.dumps(asdict(self), indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        """Writes the script as indented JSON, keys in field order, non-ASCII kept as is.
 
-    def validate(self, image_count: int) -> None:
+        Args:
+            path: Destination file.
+        """
+        path.write_text(
+            json.dumps(self.model_dump(), indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
+        )
+
+    def check_images(self, image_count: int) -> None:
+        """Checks that the script can be rendered with the given number of images.
+
+        Args:
+            image_count: How many product images exist.
+
+        Raises:
+            ValueError: The script has no scenes, a scene has no text, or a scene
+                points at an image that does not exist.
+        """
         if not self.scenes:
             raise ValueError("Script has no scenes.")
         if image_count == 0:
@@ -63,4 +138,6 @@ class Script:
             if not s.text.strip():
                 raise ValueError(f"Scene {i + 1} has no text.")
             if not 0 <= s.image < image_count:
-                raise ValueError(f"Scene {i + 1} uses image {s.image}, but only {image_count} images exist.")
+                raise ValueError(
+                    f"Scene {i + 1} uses image {s.image}, but only {image_count} images exist."
+                )

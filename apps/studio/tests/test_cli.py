@@ -1,0 +1,244 @@
+"""The ``outreel-studio`` command line, with the LLM and the renderer replaced by fakes."""
+
+from __future__ import annotations
+
+import json
+import shutil
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+import pytest
+from typer.testing import CliRunner
+
+from outreel_llm import LLM, NoProviderAvailable
+from outreel_studio import cli
+from outreel_studio.models import Product, Script
+from outreel_studio.scriptgen import generate_script
+
+DEMO = Path(__file__).resolve().parents[1] / "examples" / "demo"
+
+IMAGES = ["a.jpg", "b.jpg", "c.jpg", "d.jpg"]
+
+runner = CliRunner()
+
+
+@pytest.fixture(autouse=True)
+def no_log_setup(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """Keeps the CLI from replacing pytest's log handlers; records the requested levels."""
+    levels: list[str] = []
+    monkeypatch.setattr(cli, "configure_logging", levels.append)
+    return levels
+
+
+@pytest.fixture
+def brief(tmp_path: Path) -> Path:
+    """A product folder with a brief and its four images."""
+    folder = tmp_path / "product"
+    folder.mkdir()
+    for name in IMAGES:
+        (folder / name).write_bytes(b"jpg")
+    return _write_brief(folder / "product.json", IMAGES)
+
+
+def _write_brief(path: Path, images: list[str]) -> Path:
+    path.write_text(
+        json.dumps({"name": "Bottle", "description": "Cold.", "images": images}), encoding="utf-8"
+    )
+    return path
+
+
+@pytest.fixture
+def renders(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
+    """Replaces the renderer; each call's arguments are recorded."""
+    calls: list[dict[str, Any]] = []
+
+    def fake_render(
+        script: Script, images: list[Path], out: Path, music: Path | None, keep_work: bool
+    ) -> Path:
+        script.check_images(len(images))
+        calls.append(
+            {"script": script, "images": images, "out": out, "music": music, "keep": keep_work}
+        )
+        return out
+
+    monkeypatch.setattr(cli, "render", fake_render)
+    return calls
+
+
+@pytest.fixture
+def fake_llm(monkeypatch: pytest.MonkeyPatch, make_llm: Callable[..., LLM]) -> None:
+    """Serves ``generate_script`` with a fake model instead of the configured providers."""
+    llm = make_llm(1)
+    monkeypatch.setattr(cli, "generate_script", lambda product: generate_script(product, llm))
+
+
+def _script_file(folder: Path) -> Path:
+    path = folder / "script.json"
+    Script.load(DEMO / "script.json").model_copy(update={"hashtags": ["#a", "b c"]}).save(path)
+    return path
+
+
+def test_help_lists_commands() -> None:
+    result = runner.invoke(cli.app, ["--help"])
+    assert result.exit_code == 0
+    for word in ("script", "render", "make", "--log-level"):
+        assert word in result.output
+
+
+def test_render_help_lists_options() -> None:
+    result = runner.invoke(cli.app, ["render", "--help"])
+    assert result.exit_code == 0
+    for word in ("--out", "-o", "--music", "--keep-work"):
+        assert word in result.output
+
+
+def test_log_level(brief: Path, no_log_setup: list[str], fake_llm: None) -> None:
+    result = runner.invoke(cli.app, ["-v", "DEBUG", "script", str(brief)])
+    assert result.exit_code == 0, result.output
+    assert no_log_setup == ["DEBUG"]
+
+
+def test_log_level_from_environment(
+    monkeypatch: pytest.MonkeyPatch, brief: Path, no_log_setup: list[str], fake_llm: None
+) -> None:
+    monkeypatch.setenv("OUTREEL_LOG_LEVEL", "WARNING")
+    assert runner.invoke(cli.app, ["script", str(brief)]).exit_code == 0
+    assert no_log_setup == ["WARNING"]
+
+
+def test_script_writes_next_to_brief(brief: Path, fake_llm: None) -> None:
+    result = runner.invoke(cli.app, ["script", str(brief)])
+    assert result.exit_code == 0, result.output
+    out = brief.with_name("script.json")
+    assert result.stdout == f"Script: {out}\n"
+    script = Script.load(out)
+    assert script.title == "Bottle"
+    assert script.scenes[0].image == 1
+
+
+def test_script_out_option(brief: Path, tmp_path: Path, fake_llm: None) -> None:
+    out = tmp_path / "elsewhere.json"
+    result = runner.invoke(cli.app, ["script", str(brief), "-o", str(out)])
+    assert result.exit_code == 0, result.output
+    assert out.exists()
+    assert not brief.with_name("script.json").exists()
+
+
+def test_script_without_keys(monkeypatch: pytest.MonkeyPatch, brief: Path) -> None:
+    def no_provider(product: Product) -> Script:
+        raise NoProviderAvailable("No API key set for any model routed to 'video_script'.")
+
+    monkeypatch.setattr(cli, "generate_script", no_provider)
+    result = runner.invoke(cli.app, ["script", str(brief)])
+    assert result.exit_code == 1
+    assert "No API key set for any model routed to 'video_script'." in result.stderr
+    assert result.exception is None or isinstance(result.exception, SystemExit)
+    assert not brief.with_name("script.json").exists()
+
+
+def test_script_with_real_config_and_no_keys(brief: Path, tmp_path: Path) -> None:
+    """The real gateway, with no keys in the environment, stops before any network call."""
+    repo = Path(__file__).resolve().parents[3]
+    result = runner.invoke(
+        cli.app,
+        ["script", str(brief)],
+        env={"OUTREEL_LLM_CONFIG": str(repo / "config" / "llm.toml")},
+    )
+    assert result.exit_code == 1
+    assert "OPENROUTER_API_KEY" in result.stderr
+    assert "Traceback" not in result.output
+
+
+def test_render(brief: Path, renders: list[dict[str, Any]]) -> None:
+    script = _script_file(brief.parent)
+    music = brief.parent / "track.mp3"
+    result = runner.invoke(
+        cli.app,
+        ["render", str(brief), str(script), "--music", str(music), "--keep-work"],
+    )
+    assert result.exit_code == 0, result.output
+    video = brief.with_name("video.mp4")
+    post = brief.with_name("video.txt")
+    (call,) = renders
+    assert call["images"] == [(brief.parent / n).resolve() for n in IMAGES]
+    assert call["out"] == video
+    assert call["music"] == music
+    assert call["keep"] is True
+    assert call["script"] == Script.load(script)
+    assert result.stdout == f"Video: {video}\nCaption: {post}\n"
+    caption = Script.load(DEMO / "script.json").caption
+    assert post.read_text(encoding="utf-8") == f"{caption}\n\n#a #bc\n"
+
+
+def test_render_out_option(brief: Path, tmp_path: Path, renders: list[dict[str, Any]]) -> None:
+    script = _script_file(brief.parent)
+    out = tmp_path / "clip.mp4"
+    result = runner.invoke(cli.app, ["render", str(brief), str(script), "-o", str(out)])
+    assert result.exit_code == 0, result.output
+    assert renders[0]["out"] == out
+    assert renders[0]["music"] is None
+    assert renders[0]["keep"] is False
+    assert (tmp_path / "clip.txt").exists()
+
+
+def test_missing_images(brief: Path, renders: list[dict[str, Any]]) -> None:
+    script = _script_file(brief.parent)
+    (brief.parent / "b.jpg").unlink()
+    result = runner.invoke(cli.app, ["render", str(brief), str(script)])
+    assert result.exit_code == 1
+    assert "Missing product images:" in result.stderr
+    assert str((brief.parent / "b.jpg").resolve()) in result.stderr
+    assert not renders
+
+
+def test_invalid_brief(brief: Path) -> None:
+    brief.write_text('{"name": "x"}', encoding="utf-8")
+    result = runner.invoke(cli.app, ["script", str(brief)])
+    assert result.exit_code == 1
+    assert f"Invalid product brief {brief}" in result.stderr
+
+
+def test_invalid_script(brief: Path, renders: list[dict[str, Any]]) -> None:
+    script = brief.with_name("script.json")
+    script.write_text('{"title": "x", "scenes": [], "extra": 1}', encoding="utf-8")
+    result = runner.invoke(cli.app, ["render", str(brief), str(script)])
+    assert result.exit_code == 1
+    assert f"Invalid script {script}" in result.stderr
+    assert not renders
+
+
+def test_render_rejects_script_that_does_not_fit(
+    brief: Path, renders: list[dict[str, Any]]
+) -> None:
+    script = _script_file(brief.parent)  # the demo script uses images 0 to 3
+    _write_brief(brief, IMAGES[:2])
+    result = runner.invoke(cli.app, ["render", str(brief), str(script)])
+    assert result.exit_code == 1
+    assert "Scene 1 uses image 2, but only 2 images exist." in result.stderr
+
+
+def test_make(brief: Path, renders: list[dict[str, Any]], fake_llm: None) -> None:
+    result = runner.invoke(cli.app, ["make", str(brief)])
+    assert result.exit_code == 0, result.output
+    script = brief.with_name("script.json")
+    video = brief.with_name("video.mp4")
+    assert result.stdout == (
+        f"Script: {script}\nVideo: {video}\nCaption: {brief.with_name('video.txt')}\n"
+    )
+    assert renders[0]["script"] == Script.load(script)
+    assert brief.with_name("video.txt").read_text(encoding="utf-8") == (
+        "Meet the bottle.\n\n#bottle #colddrinks\n"
+    )
+
+
+def test_demo_brief_resolves_images(tmp_path: Path, renders: list[dict[str, Any]]) -> None:
+    folder = tmp_path / "demo"
+    shutil.copytree(DEMO, folder, ignore=shutil.ignore_patterns("video*"))
+    for name in Product.load(folder / "product.json").images:
+        (folder / name).write_bytes(b"jpg")
+    result = runner.invoke(
+        cli.app, ["render", str(folder / "product.json"), str(folder / "script.json")]
+    )
+    assert result.exit_code == 0, result.output
+    assert len(renders[0]["images"]) == 4
