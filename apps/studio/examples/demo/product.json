@@ -1,0 +1,18 @@
+{
+  "name": "AURA Insulated Bottle 32 oz",
+  "description": "Stainless steel double-wall vacuum bottle that keeps drinks cold for 24 hours and hot for 12 hours.",
+  "features": [
+    "Cold for 24 hours, hot for 12 hours",
+    "Leak-proof lid, safe to throw in a gym bag",
+    "Fits most car cup holders",
+    "BPA-free, dishwasher-safe lid",
+    "5 colors"
+  ],
+  "price": "$24.99",
+  "offer": "15% off this week",
+  "audience": "gym-goers, students and commuters in the US",
+  "tone": "energetic, friendly, honest",
+  "language": "English",
+  "target_seconds": 30,
+  "images": ["img_hero.jpg", "img_colors.jpg", "img_ice.jpg", "img_gym.jpg"]
+}

@@ -1,0 +1,22 @@
+[project]
+name = "outreel"
+version = "0.1.0"
+description = "AI product videos plus an outreach agent that finds clients and sends them a demo."
+requires-python = ">=3.11"
+dependencies = ["outreel-llm", "outreel-studio", "outreel-agent"]
+
+[tool.uv]
+package = false
+
+[tool.uv.workspace]
+members = ["packages/*", "apps/*"]
+
+[tool.uv.sources]
+outreel-llm = { workspace = true }
+outreel-studio = { workspace = true }
+outreel-agent = { workspace = true }
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+]

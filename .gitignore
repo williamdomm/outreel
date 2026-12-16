@@ -1,0 +1,10 @@
+.venv/
+__pycache__/
+*.pyc
+.env
+data/
+*_work/
+*.mp4
+apps/studio/examples/demo/*.jpg
+apps/studio/examples/demo/video.txt
+.DS_Store

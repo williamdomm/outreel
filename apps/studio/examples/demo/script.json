@@ -1,0 +1,15 @@
+{
+  "title": "AURA Bottle - ice at 5 pm",
+  "scenes": [
+    {"text": "Still have ice in your water at five p.m.? With this bottle, you will.", "image": 2, "headline": "Ice at 5 PM?"},
+    {"text": "The AURA bottle keeps drinks cold for twenty-four hours, and hot for twelve.", "image": 0, "headline": ""},
+    {"text": "The lid is leak-proof, so you can throw it straight into your gym bag.", "image": 3, "headline": "Leak-proof"},
+    {"text": "It fits most car cup holders, and the lid goes in the dishwasher.", "image": 0, "headline": ""},
+    {"text": "Pick from five colors to match your style.", "image": 1, "headline": "5 colors"},
+    {"text": "It's fifteen percent off this week. Tap the orange cart and grab yours.", "image": 1, "headline": "15% OFF"}
+  ],
+  "caption": "Cold for 24 hours, leak-proof and fits your cup holder. 15% off this week.",
+  "hashtags": ["waterbottle", "gymessentials", "tiktokmademebuyit", "hydration", "backtoschool"],
+  "voice": "en-US-AvaMultilingualNeural",
+  "rate": "+8%"
+}

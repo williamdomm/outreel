@@ -1,0 +1,75 @@
+# Which LLM serves which task. Change providers, models or keys here; no code changes needed.
+#
+# - providers: where to send requests. kind = "anthropic" (Claude SDK) or "openai" (any OpenAI-compatible API).
+#   Keys come from the environment variable named in api_key_env (put them in .env).
+# - models: an alias -> provider + model id + price (USD per million tokens, used for the cost ledger
+#   when the provider does not report the charge itself; OpenRouter does).
+# - routes: task -> ordered list of models. The first model whose provider has a key is used;
+#   if it fails (network, rate limit, refusal, bad JSON), the next one is tried.
+#
+# Prices were copied by hand in Dec 2026 and change often: check the provider's pricing page.
+
+[ledger]
+path = "data/llm_usage.jsonl"
+
+# ---------------- providers ----------------
+
+[providers.openrouter]
+kind = "openai"
+base_url = "https://openrouter.ai/api/v1"
+api_key_env = "OPENROUTER_API_KEY"
+
+[providers.anthropic]
+kind = "anthropic"
+base_url = "https://api.anthropic.com"
+api_key_env = "ANTHROPIC_API_KEY"
+
+[providers.deepseek]
+kind = "openai"
+base_url = "https://api.deepseek.com"
+api_key_env = "DEEPSEEK_API_KEY"
+
+# ---------------- models ----------------
+
+[models.deepseek-flash]
+provider = "openrouter"
+id = "deepseek/deepseek-v4.1-flash"
+json = "object"  # set to "schema" if the routed OpenRouter provider supports strict JSON Schema
+price = { input = 0.30, output = 1.20, cache_read = 0.006 }
+# Ask OpenRouter to route only to providers that do not keep prompts for training.
+extra_body = { provider = { data_collection = "deny" } }
+
+[models.deepseek-direct]
+provider = "deepseek"
+id = "deepseek-chat"  # check api-docs.deepseek.com for the current Flash model name
+json = "object"
+price = { input = 0.15, output = 0.60, cache_read = 0.003 }
+
+[models.claude-opus]
+provider = "anthropic"
+id = "claude-opus-5-5"
+effort = "medium"
+anthropic_fallbacks = "default"
+price = { input = 4.0, output = 20.0, cache_read = 0.20 }
+
+[models.claude-sonnet]
+provider = "anthropic"
+id = "claude-sonnet-5-5"
+effort = "medium"
+anthropic_fallbacks = "default"
+price = { input = 2.0, output = 10.0, cache_read = 0.10 }
+
+[models.claude-haiku]
+provider = "anthropic"
+id = "claude-haiku-5-5"
+effort = "low"
+price = { input = 0.10, output = 0.50 }
+
+# ---------------- routes ----------------
+
+[routes]
+default          = ["deepseek-flash", "deepseek-direct", "claude-sonnet"]
+video_script     = ["deepseek-flash", "deepseek-direct", "claude-opus"]
+lead_score       = ["deepseek-flash", "deepseek-direct", "claude-haiku"]
+outreach_message = ["deepseek-flash", "deepseek-direct", "claude-opus"]
+reply_triage     = ["deepseek-flash", "deepseek-direct", "claude-haiku"]
