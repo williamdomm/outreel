@@ -1,6 +1,6 @@
 # ADR-0005: Structured JSON output with graceful degradation
 
-- **Status:** accepted
+- **Status:** accepted; mechanics superseded by [ADR-0008](0008-pydantic-ai-gateway.md) (per-model output modes and a corrective retry stand; parsing and validation now by Pydantic AI and Pydantic)
 - **Date:** 2026-12-16
 
 ## Context

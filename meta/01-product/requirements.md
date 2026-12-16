@@ -28,11 +28,13 @@ Status: ✅ done · 🚧 in progress · ⏳ planned. Priority: **M** must · **S
 | FR-L1 | One call interface for all tasks, independent of provider | M | ✅ |
 | FR-L2 | Providers, models and keys set in a config file; no code change to switch | M | ✅ |
 | FR-L3 | Per-task route: ordered list of models; skip models without a key; fall back on failure | M | ✅ |
-| FR-L4 | Structured JSON output with shape checks and one corrective retry | M | ✅ |
+| FR-L4 | Structured output validated by Pydantic against the caller's output model (nested fields included), with a corrective retry that sends the validation errors back to the model | M | ✅ |
 | FR-L5 | Ledger of tokens, cost, latency per call; summaries by task, model, provider | M | ✅ |
-| FR-L6 | Prefer the provider-reported charge (e.g. OpenRouter) over estimated cost | S | ✅ |
+| FR-L6 | Prefer the provider-reported charge (e.g. OpenRouter) over estimated cost | S | 🚧 |
 | FR-L7 | Batch mode for non-urgent bulk work at discounted rates | C | ⏳ |
 | FR-L8 | Spending cap per day / per task | S | ⏳ |
+
+FR-L6 note: the gateway already prefers a reported cost whenever a response carries one (`provider_details["cost"]`). OpenRouter is built as a plain OpenAI-compatible model (`OpenAIChatModel`), which does not pass OpenRouter's `usage.cost` through, so OpenRouter calls are priced from `config/llm.toml`.
 
 ### Agent (outreach)
 
@@ -61,4 +63,21 @@ Status: ✅ done · 🚧 in progress · ⏳ planned. Priority: **M** must · **S
 | NFR-6 Privacy | Prompts sent only to providers the operator configured; OpenRouter set to providers that do not train on prompts; keys only in `.env` | Reviewed in config |
 | NFR-7 Compliance | No re-upload of third-party video; no automated social DMs; email meets CAN-SPAM; AI-content labels where required | Enforced by design ([ADR-0006](../adr/0006-human-in-the-loop-and-compliance.md)) |
 | NFR-8 Observability | Every LLM call traceable to task, model and cost | Ledger + `outreel-llm usage` |
-| NFR-9 Testability | Core logic testable without network or keys | Fake providers in tests |
+| NFR-9 Testability | Core logic testable without network or keys | Pydantic AI test models (`TestModel`, `FunctionModel`) in tests |
+
+### Engineering requirements
+
+Standards and tools are set in [ADR-0009](../adr/0009-engineering-standards-and-tech-stack.md). Each row is a gate that must hold on every pull request.
+
+| ID | Requirement | Measure |
+|---|---|---|
+| NFR-10 Lint | No lint findings (Ruff rule set in `pyproject.toml`, pydocstyle with Google convention) | `uv run ruff check .` exits 0 |
+| NFR-11 Format | All Python formatted by the Ruff formatter, line length 100 | `uv run ruff format --check .` exits 0 |
+| NFR-12 Types | mypy strict passes on every package's `src/` and tests, with the Pydantic plugin; untyped third-party modules declared in config, no blanket `type: ignore` | `uv run mypy` exits 0 |
+| NFR-13 Test coverage | Line coverage of `outreel_llm` ≥ 85 %; combined `outreel_llm` + `outreel_studio` ≥ 80 % (network- and ffmpeg-bound `tts.py` and `render.py` excluded and covered by the demo render) | `uv run pytest --cov` with `fail_under = 80` in `pyproject.toml` |
+| NFR-14 Hermetic tests | Unit tests need no network, no API keys and no real LLM call; the full suite runs in under 60 s on a laptop | Pydantic AI test models; CI has no secrets |
+| NFR-15 Continuous integration | Every push and pull request runs lint, format check, type check and tests on Python 3.11 and 3.12, on Ubuntu and macOS | GitHub Actions workflow green |
+| NFR-16 Reproducible dependencies | Dependencies locked; updates proposed automatically; new libraries are maintained, widely used and typed | `uv lock --check` in CI; Dependabot for uv and GitHub Actions |
+| NFR-17 Secrets hygiene | Keys only from the environment or `.env`, held as `SecretStr`, never logged or written to the ledger; provider base URLs always passed from config, never inherited from the shell | Code review; tests assert keys are absent from logs and ledger |
+| NFR-18 Documentation | Public modules, classes and functions have Google-style docstrings; README and `meta/` change in the same pull request as the code they describe | Ruff `D` rules; PR template checklist |
+| NFR-19 Change history | Conventional Commits; `CHANGELOG.md` (Keep a Changelog) updated under `Unreleased` for user-visible changes | PR template checklist |

@@ -1,6 +1,6 @@
 # ADR-0002: A provider-agnostic LLM gateway with config-driven routes
 
-- **Status:** accepted
+- **Status:** accepted; partially superseded by [ADR-0008](0008-pydantic-ai-gateway.md) (the two hand-written SDK adapters and fallback loop are replaced by Pydantic AI; config-driven task routing, fallbacks and the cost ledger stand)
 - **Date:** 2026-12-16
 
 ## Context
