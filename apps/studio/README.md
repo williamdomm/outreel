@@ -34,19 +34,54 @@ uv run python apps/studio/examples/demo/make_images.py
 uv run outreel-studio render apps/studio/examples/demo/product.json apps/studio/examples/demo/script.json
 ```
 
-## script.json
+## Commands
+
+`outreel-studio` is a [Typer](https://typer.tiangolo.com/) app; `--help` works on every command.
+
+| Command | Arguments | Options |
+|---|---|---|
+| `script` | `BRIEF` (product.json) | `-o/--out` script.json (default: `script.json` next to the brief) |
+| `render` | `BRIEF` `SCRIPT` | `-o/--out` video (default: `video.mp4` next to the brief), `--music` file, `--keep-work` keep intermediate files in `<out>_work/` |
+| `make` | `BRIEF` | `-o/--out` video, `--music` file. The script is always written to `script.json` next to the brief. |
+
+Global option, placed before the command: `-v/--log-level LEVEL` (for example `uv run outreel-studio -v DEBUG render …`). Without it the level comes from `OUTREEL_LOG_LEVEL`, default `INFO`.
+
+- **stdout:** result paths only (`Script: …`, `Video: …`, `Caption: …`).
+- **stderr:** progress and diagnostics as log lines through Rich (`1/4 Voiceover…` to `4/4 Final render…`, one line per LLM call with model, tokens and cost).
+- **Exit status:** `0` on success; `1` with one message on stderr for an invalid or missing `product.json` or `script.json`, a missing image, a script that does not fit the images, or a failed LLM call (including no API key for the `video_script` route); `2` for a usage error reported by Typer (unknown option, missing argument).
+
+## Data models
+
+Both files are [Pydantic v2](https://docs.pydantic.dev/) models in `models.py`. Unknown keys and wrong types are rejected on load with the field named in the error.
+
+**`Product`** (`product.json`): `name`, `description` (required); `features`, `price`, `offer`, `audience`, `tone` (default `"energetic, friendly, honest"`), `language` (default `"English"`), `target_seconds` (default 30), `images` (paths relative to the brief file).
+
+**`Script`** (`script.json`):
 
 | Field | Meaning |
 |---|---|
+| `title` | working title |
 | `scenes[].text` | what the voice says |
-| `scenes[].image` | index into `images` in product.json |
+| `scenes[].image` | index into `images` in product.json (default 0) |
 | `scenes[].headline` | optional big on-screen text (≤5 words) |
-| `voice`, `rate` | Edge TTS voice and speed, e.g. `en-US-AndrewMultilingualNeural`, `+10%` |
+| `voice`, `rate` | Edge TTS voice and speed, e.g. `en-US-AndrewMultilingualNeural`, `+10%` (defaults `en-US-AvaMultilingualNeural`, `+8%`) |
 | `caption`, `hashtags` | post text written to `video.txt` |
+
+`Script.check_images(n)` runs before any rendering and after script generation: the script needs at least one scene, every scene needs text, and every `image` index must exist. The LLM fills `ScriptDraft` (in `scriptgen.py`), which has no voice settings, so they keep their defaults.
+
+## Tests
+
+Tests live in `apps/studio/tests/` (models, subtitles, frame composition, script generation with a Pydantic AI `FunctionModel`, the CLI with `typer.testing.CliRunner`). They need no network, keys or real renders. From the repository root:
+
+```bash
+uv run pytest apps/studio/tests
+```
+
+`tts.py` and `render.py` need network and ffmpeg; the demo render above is their check.
 
 ## Notes
 
-- Subtitle font is Arial Black from macOS (`/System/Library/Fonts/Supplemental`). On other systems, change `FONTS_DIR` in `render.py`.
+- Subtitle font is Arial Black, looked up by libass in the macOS fonts folder (`/System/Library/Fonts/Supplemental`, `FONTS_DIR` in `render.py`). Linux and Windows font folders are on the roadmap; until then, point `FONTS_DIR` at a folder that holds Arial Black (or change `FONT` in `subtitles.py`).
 
 ## Rules for client work
 

@@ -40,6 +40,8 @@ stateDiagram-v2
 | Send | Email with rate limit, real sender, unsubscribe link; DMs copied by hand | — | — |
 | Triage | Classify replies, draft answers, escalate buying signals | `reply_triage` | ~1k tokens |
 
+Each LLM stage will be one call to `outreel_llm.LLM.generate(task, instructions=..., prompt=..., output_type=...)` with a Pydantic model as `output_type` (for example a score with a reason and the product to demo), so the stage receives a validated object; routes, fallbacks and cost recording stay in the gateway ([LLM gateway](llm-gateway.md)).
+
 ## Lead store
 
 SQLite file under `data/` (planned): leads, state transitions with timestamps, demo paths, message drafts, approvals, send results, replies, unsubscribe list. Every state change is append-only so the history of each lead is auditable.

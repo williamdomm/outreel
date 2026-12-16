@@ -1,6 +1,12 @@
 # Outreel Agent
 
-The outreach pipeline. Work in progress: nothing here runs yet.
+The outreach pipeline. **Planned: nothing here runs yet.** The package (`outreel_agent`) is an empty placeholder in the workspace; it has no command line and no features today. The design is in [meta/02-architecture/agent-pipeline.md](../../meta/02-architecture/agent-pipeline.md) and the requirements are FR-A1…A10 in [meta/01-product/requirements.md](../../meta/01-product/requirements.md).
+
+## How it will be built
+
+- Every LLM step will call the gateway's one public method, `outreel_llm.LLM.generate(task, instructions=..., prompt=..., output_type=...)`, with a Pydantic model as `output_type` (for example a lead score with a reason, or a drafted intro), so each reply arrives validated and typed. Which model serves each task stays in `config/llm.toml`.
+- The command line will be a [Typer](https://typer.tiangolo.com/) app, following the same conventions as `outreel-studio` ([CLI conventions](../../meta/03-design/cli.md)).
+- Videos are rendered by calling `outreel_studio`; the agent never talks to an LLM provider directly.
 
 ## Planned pipeline
 

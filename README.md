@@ -6,9 +6,13 @@
 
 AI product-video studio + outreach agent, built on a provider-agnostic LLM layer (Claude, OpenRouter, DeepSeek, any OpenAI-compatible API).
 
+[![CI](https://github.com/williamdomm/outreel/actions/workflows/ci.yml/badge.svg)](https://github.com/williamdomm/outreel/actions/workflows/ci.yml)
 ![License: MIT](https://img.shields.io/badge/license-MIT-blue)
-![Python](https://img.shields.io/badge/python-3.11%2B-3776AB?logo=python&logoColor=white)
-![uv](https://img.shields.io/badge/managed%20with-uv-DE5FE9)
+![Python](https://img.shields.io/badge/python-3.11%20%7C%203.12-3776AB?logo=python&logoColor=white)
+[![uv](https://img.shields.io/badge/managed%20with-uv-DE5FE9)](https://docs.astral.sh/uv/)
+[![Ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json)](https://github.com/astral-sh/ruff)
+[![Checked with mypy](https://www.mypy-lang.org/static/mypy_badge.svg)](https://mypy-lang.org/)
+[![Pydantic AI](https://img.shields.io/badge/LLM-Pydantic%20AI-E92063)](https://ai.pydantic.dev/)
 ![Status](https://img.shields.io/badge/status-early%20alpha-orange)
 ![GPU](https://img.shields.io/badge/GPU-not%20required-success)
 
@@ -21,7 +25,7 @@ AI product-video studio + outreach agent, built on a provider-agnostic LLM layer
 | Part | Status | What you get |
 |---|---|---|
 | **Studio** (`apps/studio`) | Working | Product brief + photos → vertical video with a hook-first script, AI voiceover, word-by-word TikTok-style subtitles, scene headlines, caption and hashtags. ~30 s to render a 25 s video on a laptop. |
-| **LLM gateway** (`packages/llm`) | Working | One call, many providers. Per-task routing, automatic fallback, JSON output checks, and a ledger of tokens and cost for every call. |
+| **LLM gateway** (`packages/llm`) | Working | One call, many providers, with [Pydantic AI](https://ai.pydantic.dev/) underneath: `llm.generate(task, ..., output_type=MyModel)` returns a typed object validated by Pydantic (one corrective retry on invalid output), routes fall back through Pydantic AI's `FallbackModel`, and every call lands in a cost ledger (tokens, USD, seconds). |
 | **Agent** (`apps/agent`) | Planned | Finds leads, picks a product, renders a personalised demo, drafts the intro, and sorts replies, with a human approving every message that goes out. |
 
 Outreel is built for people who make product videos **for others** (freelancers, small agencies, in-house marketers) and want to produce them in volume without a GPU, a video editor, or a single-vendor AI bill.
@@ -75,11 +79,11 @@ flowchart LR
         render[final render<br/>1080×1920 H.264]
     end
 
-    subgraph gw[packages/llm]
-        router[task router<br/>+ fallbacks]
-        ledger[(cost ledger)]
+    subgraph gw[packages/llm · Pydantic AI]
+        router[LLM.generate<br/>task route → FallbackModel<br/>Pydantic-validated output]
+        ledger[(cost ledger<br/>JSONL)]
+        p2[Anthropic<br/>official SDK]
         p1[OpenRouter]
-        p2[Anthropic]
         p3[DeepSeek / any<br/>OpenAI-compatible]
     end
 
@@ -110,15 +114,19 @@ The full Software Architecture Document, requirements and design decisions live 
 
 ```
 outreel/
-├── config/llm.toml          providers, models, prices, task routes
-├── packages/llm/            outreel-llm: provider-agnostic LLM gateway
-│   ├── src/outreel_llm/     router.py · providers.py · types.py · cli.py
-│   └── tests/
-├── apps/studio/             outreel-studio: brief + photos → 9:16 video
-│   ├── src/outreel_studio/  scriptgen · tts · visuals · subtitles · render · cli
-│   └── examples/demo/
-├── apps/agent/              outreel-agent: outreach pipeline (planned)
-└── meta/                    product, requirements, architecture (SAD), design, ADRs
+├── config/llm.toml              providers, models, prices, task routes
+├── packages/llm/                outreel-llm: provider-agnostic LLM gateway on Pydantic AI
+│   ├── src/outreel_llm/         config · settings · models · gateway · ledger · log · cli
+│   └── tests/                   TestModel / FunctionModel tests, no network or keys
+├── apps/studio/                 outreel-studio: brief + photos → 9:16 video
+│   ├── src/outreel_studio/      models · scriptgen · tts · visuals · subtitles · ffmpeg · render · cli
+│   ├── tests/                   models, subtitles, frames, script generation, CLI
+│   └── examples/demo/           sample brief, script and image generator
+├── apps/agent/                  outreel-agent: outreach pipeline (planned)
+├── meta/                        product, requirements, architecture (SAD), design, ADRs
+├── .github/                     CI workflow, Dependabot, issue and PR templates, CODEOWNERS
+├── pyproject.toml               workspace, Ruff, mypy, pytest and coverage settings
+└── .pre-commit-config.yaml      the same checks as git hooks
 ```
 
 ## Configuring LLM providers
@@ -133,13 +141,15 @@ api_key_env = "OPENROUTER_API_KEY"
 [models.deepseek-flash]
 provider = "openrouter"
 id = "deepseek/deepseek-v4.1-flash"
+output = "prompted"                  # native | tool | prompted
 price = { input = 0.30, output = 1.20, cache_read = 0.006 }   # USD per 1M tokens
 
 [routes]
 video_script = ["deepseek-flash", "deepseek-direct", "claude-opus"]   # first with a key wins
 ```
 
-- Add a provider: a `[providers.x]` block with `kind = "anthropic"` or `"openai"`.
+- Add a provider: a `[providers.x]` block with `kind = "anthropic"` or `"openai"` (any OpenAI-compatible API, no code). `base_url` is always sent from config, so `ANTHROPIC_BASE_URL` / `OPENAI_BASE_URL` in your shell never redirect requests.
+- `output` picks how a model is asked for structured output: `native` (JSON Schema, the default), `tool` (a forced tool call) or `prompted` (schema in the prompt; works with any model).
 - Run everything on Claude: put a Claude model first in each route, or leave the other keys empty.
 - See where the money goes:
 
@@ -152,7 +162,7 @@ uv run outreel-llm usage --by model
 
 | Step | Tool | Notes |
 |---|---|---|
-| Script | LLM (`video_script` route) | Hook first, benefits only from the brief, clear CTA; JSON-schema output; you edit `script.json` before rendering |
+| Script | LLM (`video_script` route) | Hook first, benefits only from the brief, clear CTA; structured output validated by Pydantic; you edit `script.json` before rendering |
 | Voiceover | Edge TTS | Free, no key; per-word timings drive the subtitles |
 | Visuals | Pillow + ffmpeg `zoompan` | Product kept whole on a blurred backdrop; alternating slow zoom in/out |
 | Subtitles | ASS rendered by libass | 3 words per line, current word highlighted, pop-in animation |
@@ -160,10 +170,30 @@ uv run outreel-llm usage --by model
 
 More in [apps/studio/README.md](apps/studio/README.md).
 
+## Tech stack
+
+| Area | Choice |
+|---|---|
+| Packaging and workspace | [uv](https://docs.astral.sh/uv/) workspace, one lockfile ([ADR-0001](meta/adr/0001-monorepo-uv-workspace.md)) |
+| Language | Python 3.11 and 3.12 (both tested in CI) |
+| Data and config models | [Pydantic v2](https://docs.pydantic.dev/), [pydantic-settings](https://docs.pydantic.dev/latest/concepts/pydantic_settings/) for `OUTREEL_*` settings and `.env` |
+| LLM access | [Pydantic AI](https://ai.pydantic.dev/) (`pydantic-ai-slim[anthropic,openai]`): Anthropic via the official SDK, any OpenAI-compatible API, `FallbackModel`, typed structured output ([ADR-0008](meta/adr/0008-pydantic-ai-gateway.md)) |
+| Command lines | [Typer](https://typer.tiangolo.com/) |
+| Logging | stdlib `logging` with [Rich](https://rich.readthedocs.io/)'s `RichHandler` on stderr |
+| Images and video | [Pillow](https://python-pillow.org/), ffmpeg bundled by [imageio-ffmpeg](https://github.com/imageio/imageio-ffmpeg), subtitles rendered by libass |
+| Voiceover | [edge-tts](https://github.com/rany2/edge-tts) |
+| Lint and format | [Ruff](https://docs.astral.sh/ruff/) (Google docstring convention, line length 100) |
+| Types | [mypy](https://mypy-lang.org/) strict with the Pydantic plugin |
+| Tests | [pytest](https://docs.pytest.org/) + pytest-cov (80 % gate), Pydantic AI `TestModel` / `FunctionModel`, Typer's `CliRunner` |
+| Automation | [pre-commit](https://pre-commit.com/), GitHub Actions CI, Dependabot |
+
+Why these: [ADR-0008](meta/adr/0008-pydantic-ai-gateway.md) (Pydantic AI gateway) and [ADR-0009](meta/adr/0009-engineering-standards-and-tech-stack.md) (engineering standards and tech stack).
+
 ## Roadmap
 
 - [x] Studio: brief → script → voice → subtitles → video
 - [x] Provider-agnostic LLM gateway with fallbacks and cost ledger
+- [x] Engineering foundation: Pydantic AI gateway, typed models, Typer CLIs, Ruff, mypy strict, tests, CI
 - [ ] Hook variants: one product → N videos with different hooks for A/B testing
 - [ ] Brief from a product URL
 - [ ] Agent: demo + intro drafting from a lead list, review queue, rate-limited email with unsubscribe
@@ -184,11 +214,30 @@ Outreel is for videos about products you sell or are hired to promote.
 
 ## Contributing
 
-Issues and pull requests are welcome. Before a larger change, read [meta/](meta/README.md) and open an issue to discuss. New design decisions are recorded as ADRs in [meta/adr/](meta/adr/).
+Issues and pull requests are welcome. Before a larger change, read [meta/](meta/README.md) and open an issue to discuss; new design decisions are recorded as ADRs in [meta/adr/](meta/adr/README.md).
 
 ```bash
-uv run pytest
+uv sync                              # install every package and the dev tools
+uv run pre-commit install            # optional: run the checks on each commit
 ```
+
+A change is done when these pass; CI runs the same commands on Python 3.11 and 3.12, Ubuntu and macOS ([ADR-0009](meta/adr/0009-engineering-standards-and-tech-stack.md)):
+
+```bash
+uv lock --check                      # lockfile up to date
+uv run ruff check .                  # lint
+uv run ruff format --check .         # format
+uv run mypy                          # strict type check
+uv run pytest --cov                  # tests + coverage (fails below 80 %)
+uv run pre-commit run --all-files    # the hooks, plus whitespace / YAML / TOML checks
+```
+
+Tests never call a real LLM and need no keys. The demo render (Quick start) needs network for Edge TTS, so it is a manual check when you touch the studio.
+
+- [CONTRIBUTING.md](CONTRIBUTING.md): setup, code standards, commits and pull requests
+- [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md): how we work together
+- [SECURITY.md](SECURITY.md): report vulnerabilities privately
+- [CHANGELOG.md](CHANGELOG.md): what changed
 
 ## License
 

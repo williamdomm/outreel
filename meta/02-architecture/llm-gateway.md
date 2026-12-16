@@ -1,25 +1,47 @@
 # LLM gateway (`packages/llm`)
 
+Built on [Pydantic AI](https://ai.pydantic.dev/) ([ADR-0008](../adr/0008-pydantic-ai-gateway.md)); config-driven task routes as in [ADR-0002](../adr/0002-provider-agnostic-llm-gateway.md).
+
 ## Interface
 
 ```python
-from outreel_llm import LLM
+from pydantic import BaseModel
 
-llm = LLM.load()                                   # finds config/llm.toml, loads .env
-result = llm.complete("task", system, user)        # -> Completion (text, tokens, cost, model…)
-data = llm.json("task", system, user, schema)      # -> dict, shape-checked
+from outreel_llm import LLM, LLMError, NoProviderAvailable
+
+
+class ScriptDraft(BaseModel):
+    title: str
+    scenes: list[str]
+
+
+llm = LLM.load()  # finds config/llm.toml, resolves keys; no network
+draft = llm.generate(  # -> ScriptDraft, fully validated
+    "video_script",
+    instructions="You write short video scripts.",
+    prompt=brief_text,
+    output_type=ScriptDraft,
+)
 ```
 
-Callers name a **task**, never a provider or model.
+Signatures: `LLM.load(config_path: Path | None = None, *, model_override: Model | None = None) -> LLM` and `LLM.generate(task: str, *, instructions: str, prompt: str, output_type: type[T], output_retries: int = 1) -> T`. `LLM.has_key(provider)` tells whether a provider's key was found. The package exports `LLM`, `LLMError`, `NoProviderAvailable`, `UsageRecord` and `configure_logging`; apps use nothing else.
+
+Callers name a **task**, never a provider or model. Failures raise `LLMError` (a `RuntimeError`) carrying every attempted model's error; `NoProviderAvailable` (a subclass) means no model on the route has a key and names the environment variables to set.
+
+For tests, `LLM.load(model_override=TestModel())` (or a `FunctionModel`) serves every task without keys or network; calls are still written to the ledger with provider `test`.
 
 ## Modules
 
 | Module | Role |
 |---|---|
-| `types.py` | `Price`, `ProviderConfig`, `ModelConfig`, `Completion`, `ProviderError` |
-| `providers.py` | `AnthropicProvider` (official Anthropic SDK), `OpenAICompatibleProvider` (official OpenAI SDK with a custom `base_url`) |
-| `router.py` | Config loading, route resolution, fallback loop, JSON parsing and checks, ledger |
-| `cli.py` | `outreel-llm check`, `outreel-llm usage --by task` (or `model`, `provider`) |
+| `__init__.py` | The public surface: `LLM`, `LLMError`, `NoProviderAvailable`, `UsageRecord`, `configure_logging` |
+| `config.py` | Pydantic v2 models of `config/llm.toml`: `LLMConfig`, `ProviderConfig`, `ModelConfig`, `Price`, `LedgerConfig`; unknown keys rejected; models checked against providers and routes against models; `find_config()` |
+| `settings.py` | `Settings` (pydantic-settings, `OUTREEL_` prefix, `.env`): `llm_config`, `log_level`; `resolve_api_key()` reads the variable named by `api_key_env` from the environment, then the repository-root and working-directory `.env`, as a `SecretStr` |
+| `models.py` | Model factory: `AnthropicModel` + `AnthropicProvider` or `OpenAIChatModel` + `OpenAIProvider`, each given `base_url` and `api_key` explicitly; per-model settings; output-mode mapping |
+| `gateway.py` | `LLM`: route resolution, `FallbackModel`, `Agent.run_sync`, which alias answered, cost, ledger, one INFO log line per call |
+| `ledger.py` | `UsageRecord` and the JSONL `append()` / `read()` (old rows stay readable) |
+| `log.py` | `configure_logging()`: stdlib `logging` with `rich.logging.RichHandler` on stderr, used by the CLIs |
+| `cli.py` | Typer app: `outreel-llm check`, `outreel-llm usage --by task\|model\|provider` |
 
 ## Config model
 
@@ -30,44 +52,88 @@ classDiagram
       kind: anthropic | openai
       base_url
       api_key_env
+      headers
     }
     class Model {
       alias
       id
-      json: schema | object | prompt
+      output: native | tool | prompted
       price(input, output, cache_read)
-      effort
+      max_tokens
+      effort (Anthropic)
       extra_body
     }
     class Route {
       task
       models: ordered list
     }
+    class Ledger {
+      path
+    }
+    class LLMConfig {
+      providers
+      models
+      routes (default required)
+      ledger
+    }
     Provider "1" <-- "*" Model : served by
     Route "*" --> "*" Model : tries in order
+    LLMConfig *-- Provider
+    LLMConfig *-- Model
+    LLMConfig *-- Route
+    LLMConfig *-- Ledger
 ```
+
+Per-model settings map onto Pydantic AI model settings: `max_tokens` → `max_tokens`, `extra_body` → `extra_body`, provider `headers` → `extra_headers`, `effort` → `anthropic_effort`.
 
 ## Fallback algorithm
 
 ```
-for model in route(task) or route("default"):
-    if provider(model) has no key: note and skip
-    try: call provider
-    except ProviderError: note and continue
-    record usage; return result
-raise NoProviderAvailable if nothing had a key, else ProviderError with every failure
+models = route(task) or route("default")                  # ordered aliases from [routes]
+models = [m for m in models if key(provider(m)) is set]   # no call is made to a model without a key
+none  -> raise NoProviderAvailable (lists each skipped model and its env var)
+one   -> Agent(build_model(m), output_type=NativeOutput | ToolOutput | PromptedOutput(output_type))
+many  -> Agent(FallbackModel(*models, fallback_on=FALLBACK_ON), output_type=output_type)
+         # each model's profile carries its own output mode (default_structured_output_mode)
+result = agent.run_sync(prompt)
+alias  = the route model whose name matches result.response.model_name (exact, then substring)
+ledger.append(UsageRecord(...)); log one INFO line; return result.output
 ```
 
-`json()` wraps `complete()`: parse (strips code fences, finds the outer object), check required keys and their top-level types, and re-ask once with the error message.
+`FALLBACK_ON` is `ModelAPIError` (network, HTTP error, rate limit), `ContentFilterError` (refusal) and `OutputTokenLimitExceeded` (cut-off output): each moves `FallbackModel` to the next model. When every model fails, the `FallbackExceptionGroup` becomes one `LLMError` listing each model's error. Any other Pydantic AI run error (for example output that is still invalid after the retries) also becomes an `LLMError` naming the route's models.
+
+## Structured output and retries
+
+`output_type` is a Pydantic model (or any type Pydantic AI accepts). The reply is validated by Pydantic as a whole object, nested fields included. On a validation error Pydantic AI sends the errors back to the model and asks again, up to `output_retries` times (default 1, passed as the agent's output retry budget). Invalid output is a retry, not a fallback trigger.
+
+| `output` | Pydantic AI | Use for |
+|---|---|---|
+| `native` (default) | `NativeOutput` | Providers with JSON Schema structured output (Anthropic) |
+| `tool` | `ToolOutput` | Providers with reliable forced tool calls |
+| `prompted` | `PromptedOutput` | Any model: the schema goes in the prompt (cheap OpenAI-compatible providers) |
+
+## Base URLs and keys
+
+`models.py` builds every client with `base_url` and `api_key` taken from config and the key lookup: `AnthropicProvider(api_key=..., base_url=...)` or `OpenAIProvider(base_url=..., api_key=...)`. Nothing is read from `ANTHROPIC_BASE_URL`, `OPENAI_BASE_URL` or key variables other than the one named in `api_key_env`, so a value left in the shell by another tool never redirects requests. Keys are `SecretStr`, never copied into `os.environ`, logged or written to the ledger.
 
 ## Adding a provider
 
-- **OpenAI-compatible** (most providers, local servers): add `[providers.name]` with `kind = "openai"`, `base_url`, `api_key_env`. No code.
-- **Different wire protocol:** subclass `Provider`, implement `complete()`, register it in `KINDS`.
+- **OpenAI-compatible** (most providers, local servers): add `[providers.name]` with `kind = "openai"`, `base_url`, `api_key_env` (and `headers` if needed), then `[models.alias]` entries and route them. Config only, no code.
+- **New wire protocol:** add a value to `ProviderKind` in `config.py` and a branch in the model factory (`build_model` and `model_settings` in `models.py`) that builds the matching Pydantic AI model with an explicit base URL.
 
 ## Cost accounting
 
-`cost = (uncached_input × input + cache_read × cache_read_price + output × output) / 1e6`, unless the provider reports the charge itself (OpenRouter's `usage.cost`), which then wins. Every call appends one JSON line to the ledger with task, model, provider, tokens, cost, seconds and timestamp. Prompt text is not stored.
+`cost = (uncached_input × input + cache_read × cache_read_price + output × output) / 1e6` (`Price.cost`), using the run's usage from Pydantic AI and the served model's price from config (`cache_read_price` falls back to the input price). If a response carries a provider-reported charge in `provider_details["cost"]`, that number is used instead.
+
+OpenRouter today: the gateway builds OpenRouter as a plain OpenAI-compatible model (`OpenAIChatModel`), which does not put OpenRouter's `usage.cost` into `provider_details`, so OpenRouter calls are priced from config. FR-L6 stays in progress until the reported charge reaches the gateway.
+
+Every successful call appends one JSON line to the ledger with `task`, `model` (alias), `model_id`, `provider`, `input_tokens`, `output_tokens`, `cache_read_tokens`, `cost_usd`, `seconds` and `at`. Prompt text and keys are never stored or logged. Failed calls are not recorded.
+
+## Testing
+
+- `LLM.load(path, model_override=TestModel())` (or a `FunctionModel`) serves every task without keys or network; calls are still written to the ledger with provider `test`.
+- Fallback, key skipping and cost tests replace `build_model` with a factory that returns one `FunctionModel` per alias, so each model can succeed, fail or return bad output on cue.
+- Tests clear the provider key variables and use temporary config files; CI has no secrets.
 
 ## Defaults (December 2026)
 

@@ -14,13 +14,18 @@ flowchart LR
 
 | Module | Input → output | Key details |
 |---|---|---|
-| `models.py` | JSON ↔ `Product`, `Script`, `Scene` | `Script.validate()` checks scene text and image indexes before any work |
-| `scriptgen.py` | `Product` → `Script` | System prompt rules (hook, brief-only facts, CTA, spoken style); JSON schema; ~2.6 spoken words per second of target length |
+| `models.py` | JSON ↔ `Product`, `Script`, `Scene` | Pydantic v2 models; unknown keys and wrong types are rejected on load; `Script.save()` writes indented JSON in field order; `Script.check_images()` checks scene text and image indexes before any work |
+| `scriptgen.py` | `Product` → `Script` | System prompt rules (hook, brief-only facts, CTA, spoken style); `llm.generate("video_script", output_type=ScriptDraft)` returns a validated draft (no voice settings, so they keep their defaults); ~2.6 spoken words per second of target length |
 | `tts.py` | scene texts → `voice.wav`, scene timings, word timings | Edge TTS with `WordBoundary` events; 0.25 s gap after each scene; 44.1 kHz mono PCM joined in Python for exact timing |
 | `visuals.py` | photo → 1080×1920 frame → MP4 clip | Blurred, darkened backdrop; product contained (never cropped) in the middle band; zoom 1.00↔1.08 alternating per scene, rendered at 2× then scaled for smooth motion |
 | `subtitles.py` | word timings → `subs.ass` | 3 words per line; current word yellow and 110%; pop-in on each line; headlines in a top band |
-| `render.py` | all of the above → MP4 | ffmpeg concat demuxer; libass with system fonts dir; music at 12% volume with 1.5 s fade-out; `-movflags +faststart` |
+| `render.py` | all of the above → MP4 | ffmpeg concat demuxer; libass with the macOS fonts dir (Linux and Windows fonts are on the roadmap); music at 12% volume with 1.5 s fade-out; `-movflags +faststart`; progress (`1/4 Voiceover…` … `4/4 Final render…`) logged at INFO |
 | `ffmpeg.py` | — | Runs the ffmpeg binary bundled by `imageio-ffmpeg` |
+| `cli.py` | arguments → files | Typer app `outreel-studio` (`script`, `render`, `make`, global `--log-level/-v`); checks the brief and its images before any LLM call or rendering; errors print one message and exit with status 1 |
+
+## Logging and errors
+
+Every module logs through `logging.getLogger(__name__)`; only `cli.py` configures logging (`outreel_llm.configure_logging`, Rich handler on stderr). INFO shows the four render steps and one line per LLM call; DEBUG adds the brief's image count, each composed frame, every ffmpeg command line, per-scene speech length and the subtitle line count. Result paths are the only stdout output. `Script.check_images()` and the brief loader raise before any LLM call or ffmpeg run; ffmpeg failures raise `RuntimeError` with ffmpeg's stderr.
 
 ## Timing model
 

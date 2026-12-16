@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | System | Outreel |
-| Version | 0.1 (studio and LLM gateway implemented; agent designed) |
+| Version | 0.1 + engineering foundation (studio and LLM gateway implemented on Pydantic AI, Pydantic models, Typer CLIs, strict typing, tests and CI; agent designed) |
 | Updated | December 2026 |
 
 ## 1. Purpose and scope
@@ -15,11 +15,12 @@ This document describes the architecture of Outreel: its context, building block
 | Driver | Source | Architectural response |
 |---|---|---|
 | LLM cost per lead ≤ $0.01 | NFR-1 | LLM only for judgement and writing; everything else is code; short pre-trimmed prompts; cheap default model; prompt-cache-friendly ordering |
-| Switch providers without code changes | NFR-5, FR-L2 | Gateway with config-driven routes ([ADR-0002](../adr/0002-provider-agnostic-llm-gateway.md)) |
-| Keep working when a provider fails | NFR-4 | Ordered fallback chain per task |
+| Switch providers without code changes | NFR-5, FR-L2 | Gateway with config-driven routes ([ADR-0002](../adr/0002-provider-agnostic-llm-gateway.md)) on Pydantic AI ([ADR-0008](../adr/0008-pydantic-ai-gateway.md)) |
+| Keep working when a provider fails | NFR-4 | Ordered fallback chain per task (Pydantic AI `FallbackModel`) |
 | Runs on any laptop | NFR-3 | Bundled ffmpeg, free TTS, CPU rendering ([ADR-0004](../adr/0004-local-rendering-bundled-ffmpeg.md)) |
 | Nothing misleading or spammy leaves the system | NFR-7 | Human review gates; no social DM automation ([ADR-0006](../adr/0006-human-in-the-loop-and-compliance.md)) |
-| One person maintains it | constraint | Python only, monorepo, few dependencies ([ADR-0001](../adr/0001-monorepo-uv-workspace.md)) |
+| One person maintains it | constraint | Python only, monorepo, well-known libraries over hand-written code ([ADR-0001](../adr/0001-monorepo-uv-workspace.md), [ADR-0009](../adr/0009-engineering-standards-and-tech-stack.md)) |
+| Changes must not break what works | NFR-10…19 | Ruff, mypy strict, hermetic pytest suite with a coverage gate, CI on every push ([ADR-0009](../adr/0009-engineering-standards-and-tech-stack.md)) |
 
 ## 3. System context
 
@@ -66,13 +67,14 @@ flowchart LR
         env[".env keys"]
 
         subgraph llm[packages/llm · outreel-llm]
-            router[LLM router]
-            prov[Provider adapters<br/>Anthropic · OpenAI-compatible]
+            router[LLM gateway<br/>routes + FallbackModel]
+            prov[Pydantic AI models<br/>Anthropic · OpenAI-compatible]
             led[Ledger writer]
             lcli[CLI: check · usage]
         end
 
         subgraph studio[apps/studio · outreel-studio]
+            mod[models<br/>Product · Script]
             sg[scriptgen]
             tts2[tts]
             vis[visuals]
@@ -101,15 +103,16 @@ flowchart LR
     router --> prov
     router --> led --> data
     sg --> router
+    scli --> mod & sg & ren
     sc & msg & tri --> router
     demo --> sg & ren
 ```
 
-| Block | Responsibility | Depends on |
-|---|---|---|
-| **outreel-llm** | Load config, route a task to a model chain, call providers, validate JSON, record usage | `anthropic`, `openai` SDKs, `python-dotenv` |
-| **outreel-studio** | Brief → script → audio → clips → subtitles → MP4 | outreel-llm, `edge-tts`, Pillow, bundled ffmpeg |
-| **outreel-agent** | Lead lifecycle from import to reply | outreel-llm, outreel-studio |
+| Block | Responsibility | Modules | Depends on |
+|---|---|---|---|
+| **outreel-llm** | Load config, route a task to a model chain, call providers, validate structured output, record usage | `config` · `settings` · `models` · `gateway` · `ledger` · `log` · `cli` ([details](llm-gateway.md)) | Pydantic AI (`pydantic-ai-slim[anthropic,openai]`), Pydantic, pydantic-settings, python-dotenv, Rich, Typer |
+| **outreel-studio** | Brief → script → audio → clips → subtitles → MP4 | `models` · `scriptgen` · `tts` · `visuals` · `subtitles` · `ffmpeg` · `render` · `cli` ([details](studio-pipeline.md)) | outreel-llm, Pydantic, `edge-tts`, Pillow, `imageio-ffmpeg`, Typer |
+| **outreel-agent** | Lead lifecycle from import to reply (planned; empty package today) | — ([design](agent-pipeline.md)) | outreel-llm, outreel-studio |
 
 Dependency rule: `agent → studio → llm`. Lower layers never import higher ones. Only `outreel-llm` talks to LLM providers.
 
@@ -127,9 +130,9 @@ sequenceDiagram
     participant FF as ffmpeg
 
     Op->>CLI: script product.json
-    CLI->>GW: json("video_script", system, brief, schema)
+    CLI->>GW: generate("video_script", instructions, brief, ScriptDraft)
     loop models in route until one succeeds
-        GW->>P: request (JSON schema / JSON mode)
+        GW->>P: request (native / tool / prompted output)
         P-->>GW: reply + usage
     end
     GW-->>CLI: validated script
@@ -173,7 +176,7 @@ Lead states: `new → enriched → qualified → demoed → drafted → approved
 
 ### 5.3 Provider failure
 
-A `ProviderError` (network, HTTP error, rate limit, refusal, output cut off) moves the router to the next model in the route. A model whose key is missing is skipped without a call. If no model has a key the caller gets `NoProviderAvailable` naming the missing variables; if all fail it gets a `ProviderError` listing each failure. Invalid JSON is re-asked once with the parse error appended.
+A model API error (network, HTTP error, rate limit), a refusal or cut-off output moves Pydantic AI's `FallbackModel` to the next model in the route. A model whose key is missing is skipped without a call. If no model has a key the caller gets `NoProviderAvailable` naming the missing variables; if all fail it gets an `LLMError` listing each failure. Output that fails Pydantic validation is re-asked once with the validation errors.
 
 ## 6. Deployment view
 
@@ -185,41 +188,55 @@ A `ProviderError` (network, HTTP error, rate limit, refusal, output cut off) mov
 
 No server component exists today; nothing is exposed to the internet.
 
-## 7. Cross-cutting concepts
+## 7. Technology
+
+| Area | Choice | Why |
+|---|---|---|
+| Language and packaging | Python 3.11 / 3.12, uv workspace with one lockfile | [ADR-0001](../adr/0001-monorepo-uv-workspace.md) |
+| LLM access | Pydantic AI: Anthropic model (official SDK), OpenAI chat model for OpenAI-compatible APIs, `FallbackModel`, `NativeOutput` / `ToolOutput` / `PromptedOutput` | [ADR-0008](../adr/0008-pydantic-ai-gateway.md) |
+| Data, config and settings | Pydantic v2 models, pydantic-settings | [ADR-0008](../adr/0008-pydantic-ai-gateway.md), [ADR-0009](../adr/0009-engineering-standards-and-tech-stack.md) |
+| Command lines | Typer | [ADR-0009](../adr/0009-engineering-standards-and-tech-stack.md) |
+| Logging | stdlib `logging` + Rich `RichHandler` | [ADR-0009](../adr/0009-engineering-standards-and-tech-stack.md) |
+| Media | Pillow, ffmpeg from `imageio-ffmpeg`, libass, Edge TTS | [ADR-0004](../adr/0004-local-rendering-bundled-ffmpeg.md) |
+| Quality | Ruff, mypy strict (Pydantic plugin), pytest + pytest-cov, pre-commit, GitHub Actions, Dependabot | [ADR-0009](../adr/0009-engineering-standards-and-tech-stack.md) |
+
+## 8. Cross-cutting concepts
 
 | Concern | Approach |
 |---|---|
-| **Configuration** | `config/llm.toml` (non-secret, committed) + `.env` (secret, ignored). Config is found by walking up from the working directory or via `OUTREEL_LLM_CONFIG`. |
-| **Secrets** | Only environment variables named in config. The Anthropic base URL is set explicitly so a stray `ANTHROPIC_BASE_URL` in the shell is not used by accident. |
-| **Cost control** | Ledger per call; provider-reported cost preferred; prices in config for estimates; cheap default routes; stable prompt prefixes for caching. |
-| **Structured output** | JSON Schema where the provider supports it; JSON mode plus schema in the prompt otherwise; parse, shape-check, re-ask once ([ADR-0005](../adr/0005-json-output-strategy.md)). |
-| **Error handling** | Provider errors are recoverable (fallback); input errors (missing images, bad script) stop with a clear message before any expensive work. |
+| **Configuration** | `config/llm.toml` (non-secret, committed), validated by Pydantic models that reject unknown keys. Found by walking up from the working directory or via `OUTREEL_LLM_CONFIG`. |
+| **Settings and secrets** | `Settings` (pydantic-settings, `OUTREEL_` prefix, `.env`) holds the config path and log level. Provider keys are looked up by the variable each provider names in `api_key_env`: process environment first, then the repository-root and working-directory `.env`; held as `SecretStr`, never copied into `os.environ`, logged or written to the ledger. Every provider's base URL is passed from config, so `ANTHROPIC_BASE_URL` / `OPENAI_BASE_URL` in the shell are never used. |
+| **Logging** | Libraries log through `logging.getLogger(__name__)`; only the command lines call `configure_logging()`, which installs a Rich handler on stderr. Level: `outreel-studio --log-level/-v`, else `OUTREEL_LOG_LEVEL`, default `INFO`. Results go to stdout. Each LLM call logs one INFO line (task, model, tokens, cost, seconds); prompt text is not logged. |
+| **Cost control** | Ledger per call; provider-reported cost used when the response carries it; prices in config otherwise; cheap default routes; stable prompt prefixes for caching. |
+| **Structured output** | A Pydantic model per call; per-model mode `native`, `tool` or `prompted`; Pydantic validates the whole object and Pydantic AI re-asks once on errors ([ADR-0008](../adr/0008-pydantic-ai-gateway.md)). Studio files (`product.json`, `script.json`) are Pydantic models too. |
+| **Error handling** | Provider errors are recoverable (fallback). Gateway failures surface as `LLMError` / `NoProviderAvailable`. Input errors (missing images, invalid brief or script) stop the CLI with one message and exit status 1 before any expensive work. |
 | **Privacy** | Only public lead data is processed; OpenRouter routed to providers that do not train on prompts; nothing leaves except to configured providers. |
 | **Compliance** | Human gates for scripts and outgoing messages; no social DM automation; unsubscribe honoured; no re-uploads. |
-| **Testing** | Router logic tested with fake providers (no network, no keys). Rendering checked by producing the demo video. |
+| **Testing strategy** | Unit tests in `packages/llm/tests` and `apps/studio/tests`, hermetic: no network, no keys, no real LLM call. The gateway is tested with Pydantic AI `TestModel` / `FunctionModel` (fallback, key skipping, retries, cost, ledger); studio script generation with a `FunctionModel` behind `LLM.load(model_override=...)`; command lines with Typer's `CliRunner`. `tts.py` and `render.py` (network and ffmpeg) are excluded from coverage and checked by rendering the demo video. |
+| **Quality gates and CI** | `uv lock --check`, `ruff check`, `ruff format --check`, `mypy` (strict), `pytest --cov` (fails below 80 %), locally (also as pre-commit hooks) and in GitHub Actions on Python 3.11 and 3.12, Ubuntu and macOS. Dependabot proposes uv and Actions updates weekly ([ADR-0009](../adr/0009-engineering-standards-and-tech-stack.md)). |
 
-## 8. Quality scenarios
+## 9. Quality scenarios
 
 | Scenario | Expected response |
 |---|---|
 | OpenRouter returns 503 during a script request | The next model in `video_script` handles it; the ledger shows which model answered |
 | The operator wants every task on Claude | Edit routes or remove the other keys; no code change |
 | A month of daily runs on 1,000 leads | Ledger shows cost by task; default routes keep it within NFR-1 |
-| A model returns prose around the JSON | The JSON is extracted; if still invalid, one corrective retry, then a clear error |
+| A model returns output that does not validate | One corrective retry with the validation errors, then a clear `LLMError` |
 | A new team member runs the demo | `uv sync` + two commands; no GPU or system packages |
 
-## 9. Risks and technical debt
+## 10. Risks and technical debt
 
 | Risk / debt | Impact | Mitigation |
 |---|---|---|
 | Edge TTS is an unofficial free endpoint | Voiceover could stop working | Add a TTS provider interface with paid fallbacks (ElevenLabs, Azure, OpenAI) |
 | Subtitle font path is macOS-specific | Wrong font on Linux/Windows | Bundle an open font or make the font dir configurable |
 | Provider price tables in config go stale | Wrong cost estimates | Prefer provider-reported cost; review prices monthly |
-| Light JSON shape check (top level only) | Bad nested data could pass | Validate nested fields in the caller (`Script.validate`); consider full JSON Schema validation |
+| OpenRouter's reported charge does not reach the gateway (OpenRouter is built as a plain OpenAI-compatible model) | Ledger cost is an estimate from config prices (FR-L6 in progress) | Review prices monthly; switch to the reported charge when available |
 | Platforms ship free generators | Studio alone has little value | Service positioning, hook variants, outreach demos ([ADR-0007](../adr/0007-service-first-positioning.md)) |
 | Deliverability of cold email | Domain lands in spam | Low daily volume, warmed domain, unsubscribe, personal content |
 
-## 10. Glossary
+## 11. Glossary
 
 | Term | Meaning |
 |---|---|
