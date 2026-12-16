@@ -1,0 +1,65 @@
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from outreel_llm.settings import Settings, env_files, resolve_api_key
+
+
+def test_key_from_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("TEST_A_KEY", " sk-env ")
+    key = resolve_api_key("TEST_A_KEY")
+    assert key is not None
+    assert key.get_secret_value() == "sk-env"
+
+
+def test_environment_wins_over_dotenv(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    dotenv = tmp_path / ".env"
+    dotenv.write_text("TEST_A_KEY=sk-file\n", encoding="utf-8")
+    monkeypatch.setenv("TEST_A_KEY", "sk-env")
+    key = resolve_api_key("TEST_A_KEY", [dotenv])
+    assert key is not None
+    assert key.get_secret_value() == "sk-env"
+
+
+def test_key_from_dotenv_not_exported(tmp_path: Path) -> None:
+    import os
+
+    first, second = tmp_path / "a.env", tmp_path / "b.env"
+    first.write_text("OTHER=1\n", encoding="utf-8")
+    second.write_text("TEST_A_KEY=sk-file\n", encoding="utf-8")
+    key = resolve_api_key("TEST_A_KEY", [tmp_path / "missing.env", first, second])
+    assert key is not None
+    assert key.get_secret_value() == "sk-file"
+    assert "TEST_A_KEY" not in os.environ
+
+
+@pytest.mark.parametrize("blank", ["", "   "])
+def test_blank_is_missing(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, blank: str) -> None:
+    dotenv = tmp_path / ".env"
+    dotenv.write_text(f"TEST_A_KEY={blank}\n", encoding="utf-8")
+    monkeypatch.setenv("TEST_A_KEY", blank)
+    assert resolve_api_key("TEST_A_KEY", [dotenv]) is None
+
+
+def test_secret_repr_hides_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("TEST_A_KEY", "sk-very-secret")
+    key = resolve_api_key("TEST_A_KEY")
+    assert "sk-very-secret" not in repr(key)
+    assert "sk-very-secret" not in str(key)
+
+
+def test_env_files_order(tmp_path: Path) -> None:
+    files = env_files(tmp_path)
+    assert files == [tmp_path / ".env", Path.cwd() / ".env"]
+    assert env_files(None) == [Path.cwd() / ".env"]
+    assert env_files(Path.cwd()) == [Path.cwd() / ".env"]
+
+
+def test_settings_from_env_and_dotenv(monkeypatch: pytest.MonkeyPatch) -> None:
+    Path(".env").write_text("OUTREEL_LOG_LEVEL=DEBUG\n", encoding="utf-8")
+    monkeypatch.setenv("OUTREEL_LLM_CONFIG", "/x/llm.toml")
+    settings = Settings()
+    assert settings.llm_config == Path("/x/llm.toml")
+    assert settings.log_level == "DEBUG"

@@ -1,0 +1,67 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from outreel_llm import UsageRecord
+from outreel_llm.ledger import append, read
+
+
+def test_round_trip(tmp_path: Path) -> None:
+    path = tmp_path / "nested" / "usage.jsonl"
+    first = UsageRecord(
+        task="t",
+        model="cheap",
+        model_id="alpha/cheap-1",
+        provider="alpha",
+        input_tokens=10,
+        output_tokens=5,
+        cache_read_tokens=2,
+        cost_usd=0.001,
+        seconds=1.5,
+    )
+    append(path, first)
+    append(path, first.model_copy(update={"task": "u"}))
+    rows = read(path)
+    assert rows == [first, first.model_copy(update={"task": "u"})]
+    assert set(json.loads(path.read_text().splitlines()[0])) == {
+        "task",
+        "model",
+        "model_id",
+        "provider",
+        "input_tokens",
+        "output_tokens",
+        "cache_read_tokens",
+        "cost_usd",
+        "seconds",
+        "at",
+    }
+    assert rows[0].at.endswith("+00:00")
+
+
+def test_missing_file_reads_empty(tmp_path: Path) -> None:
+    assert read(tmp_path / "none.jsonl") == []
+
+
+def test_reads_old_rows(tmp_path: Path) -> None:
+    path = tmp_path / "old.jsonl"
+    old = {
+        "task": "video_script",
+        "model": "deepseek-flash",
+        "model_id": "deepseek/x",
+        "provider": "openrouter",
+        "input_tokens": 100,
+        "output_tokens": 50,
+        "cache_read_tokens": 0,
+        "cost_usd": 0.0002,
+        "seconds": 2.0,
+        "at": "2026-12-01T10:00:00+00:00",
+        "text_chars": 123,  # a field this version does not know
+    }
+    minimal = {"task": "lead_score", "model": "m"}
+    path.write_text(json.dumps(old) + "\n\n" + json.dumps(minimal) + "\n", encoding="utf-8")
+    rows = read(path)
+    assert [r.task for r in rows] == ["video_script", "lead_score"]
+    assert rows[0].at == "2026-12-01T10:00:00+00:00"
+    assert rows[1].input_tokens == 0
+    assert rows[1].cost_usd == 0.0

@@ -1,13 +1,17 @@
-"""One interface over several LLM providers.
+"""One interface over several LLM providers, built on Pydantic AI.
 
-    from outreel_llm import LLM
-    llm = LLM.load()                      # reads config/llm.toml + .env
-    data = llm.json("video_script", system=..., user=..., schema=...)
+Example:
+    >>> from outreel_llm import LLM
+    >>> llm = LLM.load()  # reads config/llm.toml and keys; no network
+    >>> script = llm.generate(
+    ...     "video_script", instructions=SYSTEM, prompt=brief, output_type=ScriptDraft
+    ... )
 
 Which provider and model serve a task is set in config/llm.toml, not in code.
 """
 
-from .router import LLM, NoProviderAvailable
-from .types import Completion
+from .gateway import LLM, LLMError, NoProviderAvailable
+from .ledger import UsageRecord
+from .log import configure_logging
 
-__all__ = ["LLM", "Completion", "NoProviderAvailable"]
+__all__ = ["LLM", "LLMError", "NoProviderAvailable", "UsageRecord", "configure_logging"]

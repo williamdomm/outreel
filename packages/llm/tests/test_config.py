@@ -1,0 +1,113 @@
+from __future__ import annotations
+
+import tomllib
+from pathlib import Path
+from typing import Any
+
+import pytest
+from pydantic import ValidationError
+
+from outreel_llm.config import LLMConfig, Price, find_config
+
+
+def _raw(config_path: Path) -> dict[str, Any]:
+    return tomllib.loads(config_path.read_text(encoding="utf-8"))
+
+
+def test_loads_and_fills_names(config_path: Path) -> None:
+    cfg = LLMConfig.from_toml(config_path)
+    assert cfg.providers["alpha"].name == "alpha"
+    assert cfg.models["cheap"].alias == "cheap"
+    assert cfg.models["cheap"].output == "prompted"
+    assert cfg.models["smart"].output == "native"
+    assert cfg.models["smart"].max_tokens == 8000
+    assert cfg.ledger.path == Path("data/usage.jsonl")
+
+
+def test_route_falls_back_to_default(config_path: Path) -> None:
+    cfg = LLMConfig.from_toml(config_path)
+    assert [m.alias for m in cfg.route("solo")] == ["smart"]
+    assert [m.alias for m in cfg.route("unknown_task")] == ["cheap", "smart"]
+
+
+def test_unknown_provider_rejected(config_path: Path) -> None:
+    raw = _raw(config_path)
+    raw["models"]["cheap"]["provider"] = "nope"
+    with pytest.raises(ValidationError, match="unknown provider 'nope'"):
+        LLMConfig.model_validate(raw)
+
+
+def test_unknown_route_model_rejected(config_path: Path) -> None:
+    raw = _raw(config_path)
+    raw["routes"]["solo"] = ["ghost"]
+    with pytest.raises(ValidationError, match="unknown model 'ghost'"):
+        LLMConfig.model_validate(raw)
+
+
+def test_empty_route_rejected(config_path: Path) -> None:
+    raw = _raw(config_path)
+    raw["routes"]["solo"] = []
+    with pytest.raises(ValidationError, match="empty"):
+        LLMConfig.model_validate(raw)
+
+
+def test_missing_default_rejected(config_path: Path) -> None:
+    raw = _raw(config_path)
+    del raw["routes"]["default"]
+    with pytest.raises(ValidationError, match=r"routes\.default"):
+        LLMConfig.model_validate(raw)
+
+
+@pytest.mark.parametrize(
+    ("table", "key"),
+    [("models.cheap", "json"), ("models.smart", "anthropic_fallbacks"), ("providers.alpha", "x")],
+)
+def test_extra_keys_rejected(config_path: Path, table: str, key: str) -> None:
+    raw = _raw(config_path)
+    section, name = table.split(".")
+    raw[section][name][key] = "object"
+    with pytest.raises(ValidationError, match="Extra inputs are not permitted"):
+        LLMConfig.model_validate(raw)
+
+
+def test_extra_top_level_key_rejected(config_path: Path) -> None:
+    raw = _raw(config_path)
+    raw["surprise"] = {}
+    with pytest.raises(ValidationError):
+        LLMConfig.model_validate(raw)
+
+
+def test_bad_output_mode_rejected(config_path: Path) -> None:
+    raw = _raw(config_path)
+    raw["models"]["cheap"]["output"] = "object"
+    with pytest.raises(ValidationError):
+        LLMConfig.model_validate(raw)
+
+
+def test_price_cost_formula() -> None:
+    price = Price(input=1.0, output=2.0, cache_read=0.1)
+    # 1000 uncached input, 500 cached, 200 output.
+    assert price.cost(1500, 200, 500) == pytest.approx((1000 * 1.0 + 500 * 0.1 + 200 * 2.0) / 1e6)
+
+
+def test_price_cache_defaults_to_input_rate() -> None:
+    price = Price(input=3.0, output=15.0)
+    assert price.cost(1000, 100, 400) == pytest.approx((1000 * 3.0 + 100 * 15.0) / 1e6)
+    assert price.cost(10, 0, 50) == pytest.approx(50 * 3.0 / 1e6)
+
+
+def test_find_config_uses_env_override(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    target = tmp_path / "elsewhere.toml"
+    monkeypatch.setenv("OUTREEL_LLM_CONFIG", str(target))
+    assert find_config() == target
+
+
+def test_find_config_walks_up(repo: Path) -> None:
+    nested = repo / "apps" / "x"
+    nested.mkdir(parents=True)
+    assert find_config(nested) == repo / "config" / "llm.toml"
+
+
+def test_find_config_missing(tmp_path: Path) -> None:
+    with pytest.raises(FileNotFoundError, match="OUTREEL_LLM_CONFIG"):
+        find_config(tmp_path / "cwd")

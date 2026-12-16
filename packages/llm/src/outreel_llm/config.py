@@ -1,0 +1,213 @@
+"""Typed view of ``config/llm.toml``: providers, models, prices, routes and the ledger path."""
+
+from __future__ import annotations
+
+import tomllib
+from pathlib import Path
+from typing import Any, Literal, Self
+
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+from .settings import Settings
+
+CONFIG_NAME = Path("config") / "llm.toml"
+"""Where the config file lives, relative to the repository root."""
+
+DEFAULT_ROUTE = "default"
+"""The route used for tasks that have no route of their own."""
+
+OutputMode = Literal["native", "tool", "prompted"]
+"""How a model is asked for structured output (see ADR-0008)."""
+
+ProviderKind = Literal["anthropic", "openai"]
+"""API style of a provider: the Anthropic Messages API or an OpenAI-compatible chat API."""
+
+
+class _Strict(BaseModel):
+    """Base for config tables: unknown keys are errors, values are immutable."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+
+class Price(_Strict):
+    """Model price in USD per million tokens.
+
+    Attributes:
+        input: Price of one million uncached input tokens.
+        output: Price of one million output tokens.
+        cache_read: Price of one million cache-read input tokens; ``None`` means the input price.
+    """
+
+    input: float = Field(default=0.0, ge=0)
+    output: float = Field(default=0.0, ge=0)
+    cache_read: float | None = Field(default=None, ge=0)
+
+    def cost(self, input_tokens: int, output_tokens: int, cache_read_tokens: int = 0) -> float:
+        """Returns the USD cost of one call.
+
+        Args:
+            input_tokens: All input tokens, including the cache-read ones.
+            output_tokens: Output tokens.
+            cache_read_tokens: The part of ``input_tokens`` read from the prompt cache.
+
+        Returns:
+            The cost in USD.
+        """
+        cache_rate = self.cache_read if self.cache_read is not None else self.input
+        uncached = max(0, input_tokens - cache_read_tokens)
+        return (
+            uncached * self.input + cache_read_tokens * cache_rate + output_tokens * self.output
+        ) / 1e6
+
+
+class ProviderConfig(_Strict):
+    """One ``[providers.<name>]`` table.
+
+    Attributes:
+        name: Provider name used by models, e.g. ``"openrouter"``; filled from the table key.
+        kind: API style: ``"anthropic"`` or ``"openai"`` (any OpenAI-compatible API).
+        base_url: API base URL; always passed to the client so nothing is inherited from the shell.
+        api_key_env: Name of the environment variable that holds the API key.
+        headers: Extra HTTP headers sent with every request.
+    """
+
+    name: str
+    kind: ProviderKind
+    base_url: str
+    api_key_env: str
+    headers: dict[str, str] = Field(default_factory=dict)
+
+
+class ModelConfig(_Strict):
+    """One ``[models.<alias>]`` table.
+
+    Attributes:
+        alias: Name used in routes, e.g. ``"deepseek-flash"``; filled from the table key.
+        provider: Name of the provider that serves the model.
+        id: The provider's model id.
+        price: Token prices used for the cost ledger.
+        output: Structured output mode: ``"native"``, ``"tool"`` or ``"prompted"``.
+        max_tokens: Output token limit per request.
+        effort: Anthropic effort level (Anthropic models only).
+        extra_body: Extra JSON fields sent with every request, e.g. OpenRouter routing options.
+    """
+
+    alias: str
+    provider: str
+    id: str
+    price: Price = Field(default_factory=Price)
+    output: OutputMode = "native"
+    max_tokens: int = Field(default=8000, gt=0)
+    effort: Literal["low", "medium", "high", "xhigh", "max"] | None = None
+    extra_body: dict[str, Any] = Field(default_factory=dict)
+
+
+class LedgerConfig(_Strict):
+    """The ``[ledger]`` table.
+
+    Attributes:
+        path: JSON Lines file for the cost ledger, relative to the repository root;
+            ``None`` disables it.
+    """
+
+    path: Path | None = None
+
+
+class LLMConfig(_Strict):
+    """The whole ``config/llm.toml`` file, validated.
+
+    Attributes:
+        providers: Providers by name.
+        models: Models by alias.
+        routes: Ordered model aliases by task name; ``"default"`` is required.
+        ledger: Where the cost ledger is written.
+    """
+
+    providers: dict[str, ProviderConfig]
+    models: dict[str, ModelConfig]
+    routes: dict[str, list[str]]
+    ledger: LedgerConfig = Field(default_factory=LedgerConfig)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _fill_names(cls, data: Any) -> Any:
+        """Copies each table key into the table as its ``name`` / ``alias``."""
+        if not isinstance(data, dict):
+            return data
+        data = dict(data)
+        for key, field in (("providers", "name"), ("models", "alias")):
+            tables = data.get(key)
+            if isinstance(tables, dict):
+                data[key] = {
+                    k: ({field: k, **v} if isinstance(v, dict) else v) for k, v in tables.items()
+                }
+        return data
+
+    @model_validator(mode="after")
+    def _check_references(self) -> Self:
+        """Checks that models name known providers and routes name known models."""
+        for alias, model in self.models.items():
+            if model.provider not in self.providers:
+                raise ValueError(f"model {alias!r}: unknown provider {model.provider!r}")
+        for task, aliases in self.routes.items():
+            if not aliases:
+                raise ValueError(f"route {task!r} is empty")
+            for alias in aliases:
+                if alias not in self.models:
+                    raise ValueError(f"route {task!r}: unknown model {alias!r}")
+        if DEFAULT_ROUTE not in self.routes:
+            raise ValueError(f"config needs a routes.{DEFAULT_ROUTE} entry")
+        return self
+
+    @classmethod
+    def from_toml(cls, path: Path) -> LLMConfig:
+        """Reads and validates a config file.
+
+        Args:
+            path: The TOML file.
+
+        Returns:
+            The validated config.
+
+        Raises:
+            pydantic.ValidationError: The file does not match the schema.
+            tomllib.TOMLDecodeError: The file is not valid TOML.
+        """
+        return cls.model_validate(tomllib.loads(path.read_text(encoding="utf-8")))
+
+    def route(self, task: str) -> list[ModelConfig]:
+        """Returns the models routed to ``task`` in order, or the default route's.
+
+        Args:
+            task: Task name, e.g. ``"video_script"``.
+
+        Returns:
+            The models to try, first to last.
+        """
+        aliases = self.routes.get(task) or self.routes[DEFAULT_ROUTE]
+        return [self.models[a] for a in aliases]
+
+
+def find_config(start: Path | None = None) -> Path:
+    """Finds ``config/llm.toml``.
+
+    Uses ``OUTREEL_LLM_CONFIG`` (environment or ``.env``) if set, otherwise searches ``start``
+    and its parents.
+
+    Args:
+        start: Folder to start searching from; defaults to the working directory.
+
+    Returns:
+        The path of the config file.
+
+    Raises:
+        FileNotFoundError: No config file was found.
+    """
+    override = Settings().llm_config
+    if override is not None:
+        return override
+    here = (start or Path.cwd()).resolve()
+    for folder in (here, *here.parents):
+        if (folder / CONFIG_NAME).exists():
+            return folder / CONFIG_NAME
+    raise FileNotFoundError(f"Could not find {CONFIG_NAME} above {here}; set OUTREEL_LLM_CONFIG.")

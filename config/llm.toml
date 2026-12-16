@@ -1,11 +1,19 @@
 # Which LLM serves which task. Change providers, models or keys here; no code changes needed.
 #
-# - providers: where to send requests. kind = "anthropic" (Claude SDK) or "openai" (any OpenAI-compatible API).
-#   Keys come from the environment variable named in api_key_env (put them in .env).
-# - models: an alias -> provider + model id + price (USD per million tokens, used for the cost ledger
-#   when the provider does not report the charge itself; OpenRouter does).
-# - routes: task -> ordered list of models. The first model whose provider has a key is used;
-#   if it fails (network, rate limit, refusal, bad JSON), the next one is tried.
+# - providers: where to send requests. kind = "anthropic" (Claude via the Anthropic API) or
+#   "openai" (any OpenAI-compatible chat API). base_url is always sent explicitly, so
+#   ANTHROPIC_BASE_URL / OPENAI_BASE_URL left in the shell are ignored. The key is read from the
+#   environment variable named in api_key_env (or from .env). Optional: headers = { ... }.
+# - models: an alias -> provider + model id + price (USD per million tokens, used for the cost
+#   ledger). Optional keys:
+#     output     = "native" (JSON Schema structured output, the default), "tool" (a forced
+#                  output tool call) or "prompted" (schema in the prompt; works with any model)
+#     max_tokens = output token limit per request (default 8000)
+#     effort     = Anthropic effort level: "low" | "medium" | "high" | "xhigh" | "max"
+#     extra_body = extra JSON fields sent with every request (e.g. OpenRouter routing options)
+# - routes: task -> ordered list of models. Models whose provider has no key are skipped; if a
+#   model fails (network, rate limit, refusal, cut-off output), the next one is tried. Invalid
+#   output is sent back to the same call for one corrective retry.
 #
 # Prices were copied by hand in Dec 2026 and change often: check the provider's pricing page.
 
@@ -34,7 +42,7 @@ api_key_env = "DEEPSEEK_API_KEY"
 [models.deepseek-flash]
 provider = "openrouter"
 id = "deepseek/deepseek-v4.1-flash"
-json = "object"  # set to "schema" if the routed OpenRouter provider supports strict JSON Schema
+output = "prompted"  # set to "native" if the routed OpenRouter provider supports strict JSON Schema
 price = { input = 0.30, output = 1.20, cache_read = 0.006 }
 # Ask OpenRouter to route only to providers that do not keep prompts for training.
 extra_body = { provider = { data_collection = "deny" } }
@@ -42,26 +50,27 @@ extra_body = { provider = { data_collection = "deny" } }
 [models.deepseek-direct]
 provider = "deepseek"
 id = "deepseek-chat"  # check api-docs.deepseek.com for the current Flash model name
-json = "object"
+output = "prompted"
 price = { input = 0.15, output = 0.60, cache_read = 0.003 }
 
 [models.claude-opus]
 provider = "anthropic"
 id = "claude-opus-5-5"
+output = "native"
 effort = "medium"
-anthropic_fallbacks = "default"
 price = { input = 4.0, output = 20.0, cache_read = 0.20 }
 
 [models.claude-sonnet]
 provider = "anthropic"
 id = "claude-sonnet-5-5"
+output = "native"
 effort = "medium"
-anthropic_fallbacks = "default"
 price = { input = 2.0, output = 10.0, cache_read = 0.10 }
 
 [models.claude-haiku]
 provider = "anthropic"
 id = "claude-haiku-5-5"
+output = "native"
 effort = "low"
 price = { input = 0.10, output = 0.50 }
 

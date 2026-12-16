@@ -1,0 +1,262 @@
+from __future__ import annotations
+
+import json
+import logging
+from collections.abc import Callable, Iterator
+from pathlib import Path
+from typing import Any
+
+import pytest
+from pydantic import BaseModel, SecretStr
+from pydantic_ai.messages import (
+    ModelMessage,
+    ModelResponse,
+    ModelResponsePart,
+    TextPart,
+    ToolCallPart,
+)
+from pydantic_ai.models import Model
+from pydantic_ai.models.function import AgentInfo, FunctionModel
+from pydantic_ai.models.test import TestModel
+from pydantic_ai.profiles import ModelProfile
+from pydantic_ai.usage import RequestUsage
+
+from outreel_llm import LLM, LLMError, NoProviderAvailable
+from outreel_llm import gateway as gateway_module
+from outreel_llm.config import ModelConfig, ProviderConfig
+from outreel_llm.gateway import _Candidate, _reported_cost, _served_by
+from outreel_llm.ledger import read
+
+SECRET_A = "sk-test-alpha-0123456789"
+SECRET_B = "sk-test-beta-9876543210"
+
+
+class Out(BaseModel):
+    x: int
+    label: str
+
+
+Behaviour = Callable[[list[ModelMessage], AgentInfo], ModelResponse]
+
+
+def answer(data: dict[str, Any], **response_kwargs: Any) -> Behaviour:
+    """A model function that returns ``data`` through whichever output channel is requested."""
+
+    def fn(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        part: ModelResponsePart
+        if info.output_tools:
+            part = ToolCallPart(info.output_tools[0].name, data)
+        else:
+            part = TextPart(json.dumps(data))
+        return ModelResponse(parts=[part], **response_kwargs)
+
+    return fn
+
+
+def fail(status: int = 503) -> Behaviour:
+    from pydantic_ai.exceptions import ModelHTTPError
+
+    def fn(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        raise ModelHTTPError(status, "fake", body={"error": "unavailable"})
+
+    return fn
+
+
+class FakeFactory:
+    """Stands in for `build_model`: a FunctionModel per alias, recording the keys it was given."""
+
+    def __init__(self, behaviours: dict[str, Behaviour]) -> None:
+        self.behaviours = behaviours
+        self.built: list[str] = []
+        self.calls: dict[str, int] = {}
+
+    def __call__(self, cfg: ModelConfig, provider: ProviderConfig, api_key: SecretStr) -> Model:
+        self.built.append(cfg.alias)
+        behaviour = self.behaviours.get(cfg.alias, fail())
+
+        def counted(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+            self.calls[cfg.alias] = self.calls.get(cfg.alias, 0) + 1
+            return behaviour(messages, info)
+
+        return FunctionModel(
+            counted,
+            model_name=cfg.id,
+            profile=ModelProfile(
+                default_structured_output_mode=cfg.output, supports_json_schema_output=True
+            ),
+        )
+
+
+@pytest.fixture
+def both_keys(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("TEST_A_KEY", SECRET_A)
+    monkeypatch.setenv("TEST_B_KEY", SECRET_B)
+
+
+def use(monkeypatch: pytest.MonkeyPatch, behaviours: dict[str, Behaviour]) -> FakeFactory:
+    factory = FakeFactory(behaviours)
+    monkeypatch.setattr(gateway_module, "build_model", factory)
+    return factory
+
+
+def generate(llm: LLM, task: str = "default", **kwargs: Any) -> Out:
+    return llm.generate(task, instructions="Be brief.", prompt="Go.", output_type=Out, **kwargs)
+
+
+def test_no_key_raises_with_env_vars(config_path: Path) -> None:
+    llm = LLM.load(config_path)
+    with pytest.raises(NoProviderAvailable) as exc:
+        generate(llm)
+    message = str(exc.value)
+    assert "'default'" in message
+    assert "cheap: no key in $TEST_A_KEY" in message
+    assert "smart: no key in $TEST_B_KEY" in message
+    assert isinstance(exc.value, LLMError)
+
+
+def test_skips_models_without_key(
+    config_path: Path, monkeypatch: pytest.MonkeyPatch, repo: Path
+) -> None:
+    monkeypatch.setenv("TEST_B_KEY", SECRET_B)
+    factory = use(monkeypatch, {"smart": answer({"x": 1, "label": "ok"})})
+    llm = LLM.load(config_path)
+    assert not llm.has_key("alpha")
+    assert llm.has_key("beta")
+    assert generate(llm) == Out(x=1, label="ok")
+    assert factory.built == ["smart"]
+    [row] = read(repo / "data" / "usage.jsonl")
+    assert (row.task, row.model, row.model_id, row.provider) == (
+        "default",
+        "smart",
+        "claude-smart",
+        "beta",
+    )
+
+
+def test_key_from_repo_dotenv(config_path: Path, repo: Path) -> None:
+    (repo / ".env").write_text(f"TEST_A_KEY={SECRET_A}\nTEST_B_KEY=\n", encoding="utf-8")
+    llm = LLM.load(config_path)
+    assert llm.has_key("alpha")
+    assert not llm.has_key("beta")
+
+
+def test_records_usage_and_cost(
+    config_path: Path, monkeypatch: pytest.MonkeyPatch, repo: Path, both_keys: None
+) -> None:
+    usage = RequestUsage(input_tokens=1000, output_tokens=200, cache_read_tokens=400)
+    use(monkeypatch, {"cheap": answer({"x": 2, "label": "y"}, usage=usage)})
+    llm = LLM.load(config_path)
+    generate(llm, "cheap_only_route_absent")  # unknown task -> default route
+    [row] = read(repo / "data" / "usage.jsonl")
+    assert row.task == "cheap_only_route_absent"
+    assert row.model == "cheap"
+    assert (row.input_tokens, row.output_tokens, row.cache_read_tokens) == (1000, 200, 400)
+    assert row.cost_usd == pytest.approx((600 * 1.0 + 400 * 0.1 + 200 * 2.0) / 1e6)
+    assert row.seconds >= 0
+
+
+def test_prefers_reported_cost(
+    config_path: Path, monkeypatch: pytest.MonkeyPatch, repo: Path, both_keys: None
+) -> None:
+    use(monkeypatch, {"cheap": answer({"x": 2, "label": "y"}, provider_details={"cost": 0.25})})
+    generate(LLM.load(config_path))
+    [row] = read(repo / "data" / "usage.jsonl")
+    assert row.cost_usd == 0.25
+
+
+def test_retries_invalid_output_once(
+    config_path: Path, monkeypatch: pytest.MonkeyPatch, both_keys: None
+) -> None:
+    bad, good = {"x": "not a number", "label": "y"}, {"x": 3, "label": "y"}
+    replies: Iterator[dict[str, Any]] = iter([bad, good])
+
+    def flaky(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        return answer(next(replies))(messages, info)
+
+    factory = use(monkeypatch, {"cheap": flaky, "smart": fail()})
+    assert generate(LLM.load(config_path), "default") == Out(x=3, label="y")
+    assert factory.calls["cheap"] == 2
+
+
+def test_invalid_output_without_retries_is_llm_error(
+    config_path: Path, monkeypatch: pytest.MonkeyPatch, both_keys: None
+) -> None:
+    use(monkeypatch, {"smart": answer({"x": "nope", "label": "y"})})
+    with pytest.raises(LLMError, match="smart"):
+        generate(LLM.load(config_path), "solo", output_retries=0)
+
+
+def test_falls_back_to_next_model(
+    config_path: Path, monkeypatch: pytest.MonkeyPatch, repo: Path, both_keys: None
+) -> None:
+    factory = use(monkeypatch, {"cheap": fail(), "smart": answer({"x": 4, "label": "z"})})
+    assert generate(LLM.load(config_path)) == Out(x=4, label="z")
+    assert factory.calls["cheap"] >= 1
+    assert factory.calls["smart"] == 1
+    [row] = read(repo / "data" / "usage.jsonl")
+    assert (row.model, row.provider) == ("smart", "beta")
+
+
+def test_every_model_failing_is_llm_error(
+    config_path: Path, monkeypatch: pytest.MonkeyPatch, repo: Path, both_keys: None
+) -> None:
+    use(monkeypatch, {"cheap": fail(503), "smart": fail(429)})
+    with pytest.raises(LLMError, match="Every model for 'default' failed") as exc:
+        generate(LLM.load(config_path))
+    assert str(exc.value).count("ModelHTTPError") + str(exc.value).count("Error") >= 2
+    assert not (repo / "data" / "usage.jsonl").exists()
+
+
+def test_model_override_serves_every_task(config_path: Path, repo: Path) -> None:
+    llm = LLM.load(config_path, model_override=TestModel())
+    result = generate(llm, "anything")
+    assert isinstance(result, Out)
+    [row] = read(repo / "data" / "usage.jsonl")
+    assert (row.task, row.provider, row.model) == ("anything", "test", "test")
+
+
+def test_no_ledger_when_unset(config_path: Path, repo: Path) -> None:
+    config_path.write_text(
+        config_path.read_text().replace('path = "data/usage.jsonl"', ""), encoding="utf-8"
+    )
+    llm = LLM.load(config_path, model_override=TestModel())
+    assert llm.ledger_path is None
+    generate(llm)
+    assert not (repo / "data").exists()
+
+
+def test_keys_never_logged_or_recorded(
+    config_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    repo: Path,
+    both_keys: None,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    use(monkeypatch, {"cheap": fail(), "smart": answer({"x": 5, "label": "k"})})
+    with caplog.at_level(logging.DEBUG):
+        generate(LLM.load(config_path))
+    assert "default: smart" in caplog.text
+    ledger_text = (repo / "data" / "usage.jsonl").read_text()
+    for secret in (SECRET_A, SECRET_B):
+        assert secret not in caplog.text
+        assert secret not in ledger_text
+
+
+def _candidate(alias: str, model_name: str) -> _Candidate:
+    return _Candidate(alias, model_name, "p", None, TestModel(model_name=model_name))
+
+
+def test_served_by_matches_names(caplog: pytest.LogCaptureFixture) -> None:
+    cands = [_candidate("a", "vendor/a-1"), _candidate("b", "b-2")]
+    assert _served_by(ModelResponse(parts=[], model_name="b-2"), cands).alias == "b"
+    assert _served_by(ModelResponse(parts=[], model_name="b-2-20261201"), cands).alias == "b"
+    with caplog.at_level(logging.WARNING):
+        assert _served_by(ModelResponse(parts=[], model_name="mystery"), cands).alias == "a"
+    assert "Could not tell" in caplog.text
+
+
+def test_reported_cost_only_numbers() -> None:
+    assert _reported_cost(ModelResponse(parts=[], provider_details={"cost": 1})) == 1.0
+    assert _reported_cost(ModelResponse(parts=[], provider_details={"cost": "1"})) is None
+    assert _reported_cost(ModelResponse(parts=[], provider_details={"cost": True})) is None
+    assert _reported_cost(ModelResponse(parts=[])) is None

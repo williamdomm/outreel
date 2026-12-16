@@ -1,0 +1,87 @@
+# outreel-llm
+
+One interface over several LLM providers, built on [Pydantic AI](https://ai.pydantic.dev/). Callers name a **task**; `config/llm.toml` decides which models serve it, in which order, at what price. Design: [meta/02-architecture/llm-gateway.md](../../meta/02-architecture/llm-gateway.md), decisions: [ADR-0002](../../meta/adr/0002-provider-agnostic-llm-gateway.md), [ADR-0008](../../meta/adr/0008-pydantic-ai-gateway.md).
+
+- Anthropic through Pydantic AI's Anthropic model (official `anthropic` SDK), and any OpenAI-compatible API (OpenRouter, DeepSeek, local servers) through its OpenAI chat model.
+- Per-task routes with fallback: models without a key are skipped, failures move to the next model (Pydantic AI `FallbackModel`).
+- Structured output validated by Pydantic, with a corrective retry on invalid output.
+- A JSON Lines cost ledger: tokens, USD and seconds per call.
+
+## Public API
+
+```python
+from pydantic import BaseModel
+
+from outreel_llm import LLM, LLMError, NoProviderAvailable
+
+
+class Verdict(BaseModel):
+    score: int
+    reason: str
+
+
+llm = LLM.load()  # finds config/llm.toml, reads keys from the environment or .env; no network
+try:
+    verdict = llm.generate(
+        "lead_score",
+        instructions="Score this lead from 0 to 10 and say why.",
+        prompt=lead_summary,
+        output_type=Verdict,  # the return value is a validated Verdict
+    )
+except NoProviderAvailable as e:  # no model on the route has a key; names the env vars to set
+    ...
+except LLMError as e:  # every model failed, or no valid output came back
+    ...
+```
+
+| Name | What it is |
+|---|---|
+| `LLM.load(config_path=None, *, model_override=None)` | Builds the gateway from `config/llm.toml` (found by walking up from the working directory, or `OUTREEL_LLM_CONFIG`). Keys come from the environment, then the repository-root and working-directory `.env`, held as `SecretStr`. |
+| `LLM.generate(task, *, instructions, prompt, output_type, output_retries=1)` | Runs the task's route and returns an `output_type` instance. Tasks without a route use `routes.default`. |
+| `LLM.has_key(provider)` | Whether a provider's key is set. |
+| `LLMError` | A `RuntimeError`: every model failed, or no valid output came back. |
+| `NoProviderAvailable` | Subclass of `LLMError`: no model on the route has a key. |
+| `UsageRecord` | One ledger row (task, model alias, model id, provider, tokens, cost, seconds, time). |
+| `configure_logging(level)` | Rich log handler on stderr, for command lines; the library itself only logs through `logging.getLogger(__name__)`. |
+
+### Testing code that calls the gateway
+
+Pass a Pydantic AI test model; it serves every task with no keys and no network, and calls are still written to the ledger with provider `test`:
+
+```python
+from pydantic_ai.models.test import TestModel
+
+llm = LLM.load(config_path, model_override=TestModel())
+```
+
+Use `pydantic_ai.models.function.FunctionModel` when a test needs to control the reply.
+
+## Configuration (`config/llm.toml`)
+
+| Table | Keys |
+|---|---|
+| `[providers.<name>]` | `kind` (`"anthropic"` or `"openai"`), `base_url`, `api_key_env`, optional `headers` |
+| `[models.<alias>]` | `provider`, `id`, `price = { input, output, cache_read }` (USD per million tokens), `output` (`"native"` default, `"tool"`, `"prompted"`), `max_tokens` (default 8000), `effort` (Anthropic: `low` … `max`), `extra_body` |
+| `[routes]` | task = ordered list of model aliases; `default` is required |
+| `[ledger]` | `path` of the JSON Lines ledger, relative to the repository root |
+
+Unknown keys are errors. `base_url` is always passed to the client, so `ANTHROPIC_BASE_URL` or `OPENAI_BASE_URL` set in the shell never change where requests go.
+
+Settings (environment or `.env`): `OUTREEL_LLM_CONFIG` (config path), `OUTREEL_LOG_LEVEL` (default `INFO`).
+
+## Command line
+
+```bash
+uv run outreel-llm check                  # providers, whether their keys are set, each task's route
+uv run outreel-llm usage --by task        # calls, tokens and USD from the ledger; also --by model / provider
+```
+
+Neither command makes network calls. Logs go to stderr at `OUTREEL_LOG_LEVEL`.
+
+## Tests
+
+```bash
+uv run pytest packages/llm/tests
+```
+
+Tests use Pydantic AI `TestModel` / `FunctionModel` and temporary config files: no network, no keys.

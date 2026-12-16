@@ -1,58 +1,80 @@
-"""`outreel-llm check` shows which models can run; `outreel-llm usage` sums the cost ledger."""
+"""``outreel-llm check`` shows which models can run; ``outreel-llm usage`` sums the cost ledger.
+
+Neither command makes network calls.
+"""
 
 from __future__ import annotations
 
-import argparse
-import json
 from collections import defaultdict
+from enum import StrEnum
+from typing import Annotated
 
-from .router import LLM
+import typer
+
+from . import ledger
+from .gateway import LLM
+from .log import configure_logging
+from .settings import Settings
+
+app = typer.Typer(
+    name="outreel-llm",
+    help="Inspect LLM providers, routes and spending (config/llm.toml).",
+    no_args_is_help=True,
+    add_completion=False,
+)
 
 
-def check(llm: LLM) -> None:
-    print("Providers:")
-    for name, p in llm.providers.items():
-        state = "ready" if p.available else f"no key (set {p.cfg.api_key_env})"
-        print(f"  {name:12} {p.cfg.kind:9} {state}")
-    print("\nRoutes (first model with a key is used, the rest are fallbacks):")
-    for task, names in llm.routes.items():
-        marks = [f"{n}{'' if llm.providers[llm.models[n].provider].available else ' (no key)'}" for n in names]
-        print(f"  {task:18} " + " -> ".join(marks))
+class GroupBy(StrEnum):
+    """Ledger field that ``usage`` groups by."""
+
+    TASK = "task"
+    MODEL = "model"
+    PROVIDER = "provider"
 
 
-def usage(llm: LLM, by: str) -> None:
-    if not llm.ledger or not llm.ledger.exists():
-        print("No usage recorded yet.")
+@app.callback()
+def _main() -> None:
+    """Inspect LLM providers, routes and spending (config/llm.toml)."""
+    configure_logging(Settings().log_level)
+
+
+@app.command()
+def check() -> None:
+    """Show providers, whether their keys are set, and each task's route."""
+    llm = LLM.load()
+    typer.echo("Providers:")
+    for name, p in llm.config.providers.items():
+        state = "ready" if llm.has_key(name) else f"no key (set {p.api_key_env})"
+        typer.echo(f"  {name:12} {p.kind:9} {state}")
+    typer.echo("\nRoutes (first model with a key is used, the rest are fallbacks):")
+    for task, aliases in llm.config.routes.items():
+        marks = [
+            a + ("" if llm.has_key(llm.config.models[a].provider) else " (no key)") for a in aliases
+        ]
+        typer.echo(f"  {task:18} " + " -> ".join(marks))
+
+
+@app.command()
+def usage(
+    by: Annotated[GroupBy, typer.Option(help="Ledger field to group by.")] = GroupBy.TASK,
+) -> None:
+    """Sum calls, tokens and cost from the ledger."""
+    llm = LLM.load()
+    records = ledger.read(llm.ledger_path) if llm.ledger_path is not None else []
+    if not records:
+        typer.echo("No usage recorded yet.")
         return
     totals: dict[str, list[float]] = defaultdict(lambda: [0, 0, 0, 0.0])
-    for line in llm.ledger.read_text(encoding="utf-8").splitlines():
-        row = json.loads(line)
-        t = totals[row[by]]
+    for r in records:
+        t = totals[getattr(r, by.value)]
         t[0] += 1
-        t[1] += row["input_tokens"]
-        t[2] += row["output_tokens"]
-        t[3] += row["cost_usd"]
-    print(f"{by:20} {'calls':>6} {'in tok':>10} {'out tok':>10} {'USD':>10}")
+        t[1] += r.input_tokens
+        t[2] += r.output_tokens
+        t[3] += r.cost_usd
+    typer.echo(f"{by.value:20} {'calls':>6} {'in tok':>10} {'out tok':>10} {'USD':>10}")
     for key, (n, i, o, c) in sorted(totals.items(), key=lambda kv: -kv[1][3]):
-        print(f"{key:20} {n:>6.0f} {i:>10.0f} {o:>10.0f} {c:>10.4f}")
-    print(f"{'total':20} {sum(t[0] for t in totals.values()):>6.0f} {'':>10} {'':>10} "
-          f"{sum(t[3] for t in totals.values()):>10.4f}")
-
-
-def main() -> None:
-    p = argparse.ArgumentParser(prog="outreel-llm")
-    sub = p.add_subparsers(dest="cmd", required=True)
-    sub.add_parser("check", help="show providers, keys and routes")
-    u = sub.add_parser("usage", help="sum token use and cost from the ledger")
-    u.add_argument("--by", choices=["task", "model", "provider"], default="task")
-    a = p.parse_args()
-
-    llm = LLM.load(verbose=False)
-    if a.cmd == "check":
-        check(llm)
-    else:
-        usage(llm, a.by)
-
-
-if __name__ == "__main__":
-    main()
+        typer.echo(f"{key:20} {n:>6.0f} {i:>10.0f} {o:>10.0f} {c:>10.4f}")
+    typer.echo(
+        f"{'total':20} {sum(t[0] for t in totals.values()):>6.0f} {'':>10} {'':>10} "
+        f"{sum(t[3] for t in totals.values()):>10.4f}"
+    )
