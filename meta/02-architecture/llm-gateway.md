@@ -39,9 +39,9 @@ For tests, `LLM.load(model_override=TestModel())` (or a `FunctionModel`) serves 
 | `settings.py` | `Settings` (pydantic-settings, `OUTREEL_` prefix, `.env`): `llm_config`, `log_level`; `resolve_api_key()` reads the variable named by `api_key_env` from the environment, then the repository-root and working-directory `.env`, as a `SecretStr` |
 | `models.py` | Model factory: `AnthropicModel` + `AnthropicProvider` or `OpenAIChatModel` + `OpenAIProvider`, each given `base_url` and `api_key` explicitly; per-model settings; output-mode mapping |
 | `gateway.py` | `LLM`: `generate()` and `ping()` (a one-word connectivity call returning the reply and its `UsageRecord`), spending-cap check (`check_budget`, `BudgetExceeded`), route resolution, `FallbackModel`, `Agent.run_sync`, which alias answered, cost, ledger, one INFO log line per call |
-| `ledger.py` | `UsageRecord` (with its UTC `day`), the JSONL `append()` / `read()` (old rows stay readable), `today()`, `on_day()` and `spent()` for the caps |
+| `ledger.py` | `UsageRecord` (with its UTC `day`), the JSONL `append()` / `read()` (old rows stay readable), `today()`, `on_day()` and `spent()` for the caps, `since()` and `group()` (`Totals` / `GroupTotals`) for `usage` |
 | `log.py` | `configure_logging()`: stdlib `logging` with `rich.logging.RichHandler` on stderr, used by the CLIs |
-| `cli.py` | Typer app: `outreel-llm check`, `outreel-llm usage --by task\|model\|provider [--today]`, `outreel-llm ping [TASK]` (one real, billed call through `LLM.ping`) |
+| `cli.py` | Typer app: `outreel-llm check`, `outreel-llm usage --by task\|model\|provider [--today \| --since YYYY-MM-DD] [--json]`, `outreel-llm ping [TASK]` (one real, billed call through `LLM.ping`) |
 
 ## Config model
 

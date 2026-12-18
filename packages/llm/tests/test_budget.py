@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from datetime import UTC, date, datetime
 from pathlib import Path
 
@@ -175,3 +176,35 @@ def test_usage_today_empty_without_caps(ledger_file: Path, config_path: Path) ->
         "",
         "No spending cap set ([limits] in config/llm.toml).",
     ]
+
+
+def test_usage_today_json_includes_caps(
+    capped: Path, ledger_file: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("OUTREEL_LLM_CONFIG", str(capped))
+    spend(ledger_file, "video_script", 0.5)
+    spend(ledger_file, "lead_score", 7.0, at=YESTERDAY)
+    result = runner.invoke(app, ["usage", "--today", "--json"])
+    assert result.exit_code == 0, result.output
+    data = json.loads(result.stdout)
+    assert data["day"] == "2026-12-18"
+    assert data["since"] is None
+    assert data["total"]["cost_usd"] == 0.5
+    assert data["caps"] == [
+        {"name": "daily", "cap_usd": 1.0, "spent_usd": 0.5, "left_usd": 0.5, "reached": False},
+        {
+            "name": "task video_script",
+            "cap_usd": 0.5,
+            "spent_usd": 0.5,
+            "left_usd": 0.0,
+            "reached": True,
+        },
+    ]
+
+
+def test_usage_today_json_without_caps(ledger_file: Path, config_path: Path) -> None:
+    result = runner.invoke(
+        app, ["usage", "--today", "--json"], env={"OUTREEL_LLM_CONFIG": str(config_path)}
+    )
+    assert result.exit_code == 0, result.output
+    assert json.loads(result.stdout)["caps"] == []

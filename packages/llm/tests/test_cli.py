@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import re
 from pathlib import Path
 
@@ -176,3 +177,97 @@ def test_ping_help_says_it_is_billed() -> None:
     result = runner.invoke(app, ["ping", "--help"])
     assert result.exit_code == 0
     assert "real, billed call" in result.output
+
+
+def _write(ledger: Path, *rows: tuple[str, str, float, str]) -> None:
+    for task, model, cost, at in rows:
+        append(
+            ledger,
+            UsageRecord(
+                task=task,
+                model=model,
+                provider="p",
+                input_tokens=100,
+                output_tokens=10,
+                cost_usd=cost,
+                at=at,
+            ),
+        )
+
+
+def test_usage_since_is_inclusive_utc(repo: Path) -> None:
+    _write(
+        repo / "data" / "usage.jsonl",
+        ("old", "cheap", 9.0, "2026-11-30T23:59:59+00:00"),
+        # 23:30 at -02:00 is already 1 December in UTC.
+        ("edge", "cheap", 0.25, "2026-11-30T23:30:00-02:00"),
+        ("new", "smart", 0.5, "2026-12-05T08:00:00+00:00"),
+        ("bad", "cheap", 1.0, "yesterday"),
+    )
+    result = runner.invoke(app, ["usage", "--since", "2026-12-01"])
+    assert result.exit_code == 0, result.output
+    lines = result.output.splitlines()
+    assert lines[0] == "Since 2026-12-01 (UTC)"
+    assert lines[2].split() == ["new", "1", "100", "10", "0.5000"]
+    assert lines[3].split() == ["edge", "1", "100", "10", "0.2500"]
+    assert lines[4].split() == ["total", "2", "0.7500"]
+
+
+def test_usage_since_empty(repo: Path) -> None:
+    _write(repo / "data" / "usage.jsonl", ("t", "m", 1.0, "2026-01-01T00:00:00+00:00"))
+    result = runner.invoke(app, ["usage", "--since", "2026-02-01"])
+    assert result.exit_code == 0, result.output
+    assert result.output.splitlines() == [
+        "Since 2026-02-01 (UTC)",
+        "No usage recorded since 2026-02-01.",
+    ]
+
+
+@pytest.mark.parametrize("value", ["2026-13-01", "01/12/2026", "2026-12-01T00:00"])
+def test_usage_since_rejects_bad_dates(value: str) -> None:
+    result = runner.invoke(app, ["usage", "--since", value])
+    assert result.exit_code == 2
+    assert "--since" in result.output
+
+
+def test_usage_since_and_today_conflict() -> None:
+    result = runner.invoke(app, ["usage", "--since", "2026-12-01", "--today"])
+    assert result.exit_code == 2
+    assert "cannot be combined with --today" in result.output
+
+
+def test_usage_json(repo: Path) -> None:
+    _write(
+        repo / "data" / "usage.jsonl",
+        ("a", "cheap", 0.01, "2026-12-01T00:00:00+00:00"),
+        ("b", "smart", 0.5, "2026-12-02T00:00:00+00:00"),
+        ("a", "cheap", 0.02, "2026-12-03T00:00:00+00:00"),
+    )
+    result = runner.invoke(app, ["usage", "--by", "model", "--since", "2026-12-02", "--json"])
+    assert result.exit_code == 0, result.output
+    data = json.loads(result.stdout)
+    assert data == {
+        "by": "model",
+        "since": "2026-12-02",
+        "day": None,
+        "groups": [
+            {"calls": 1, "input_tokens": 100, "output_tokens": 10, "cost_usd": 0.5, "key": "smart"},
+            {
+                "calls": 1,
+                "input_tokens": 100,
+                "output_tokens": 10,
+                "cost_usd": 0.02,
+                "key": "cheap",
+            },
+        ],
+        "total": {"calls": 2, "input_tokens": 200, "output_tokens": 20, "cost_usd": 0.52},
+        "caps": None,
+    }
+
+
+def test_usage_json_empty() -> None:
+    result = runner.invoke(app, ["usage", "--json"])
+    assert result.exit_code == 0, result.output
+    data = json.loads(result.stdout)
+    assert data["groups"] == []
+    assert data["total"] == {"calls": 0, "input_tokens": 0, "output_tokens": 0, "cost_usd": 0.0}

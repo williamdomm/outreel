@@ -78,6 +78,8 @@ Settings (environment or `.env`): `OUTREEL_LLM_CONFIG` (config path), `OUTREEL_L
 uv run outreel-llm check                  # providers, whether their keys are set, each task's route
 uv run outreel-llm usage --by task        # calls, tokens and USD from the ledger; also --by model / provider
 uv run outreel-llm usage --today          # only today's (UTC) calls, plus spending against each [limits] cap
+uv run outreel-llm usage --since 2026-12-01  # only calls on or after that UTC day (inclusive)
+uv run outreel-llm usage --json           # the same totals as JSON (groups, total, caps with --today)
 uv run outreel-llm ping [TASK]            # one tiny REAL request through TASK's route (default: "default")
 ```
 

@@ -34,7 +34,7 @@ Status: ✅ done · 🚧 in progress · ⏳ planned. Priority: **M** must · **S
 | FR-L2 | Providers, models and keys set in a config file; no code change to switch | M | ✅ |
 | FR-L3 | Per-task route: ordered list of models; skip models without a key; fall back on failure | M | ✅ |
 | FR-L4 | Structured output validated by Pydantic against the caller's output model (nested fields included), with a corrective retry that sends the validation errors back to the model | M | ✅ |
-| FR-L5 | Ledger of tokens, cost, latency per call; summaries by task, model, provider | M | ✅ |
+| FR-L5 | Ledger of tokens, cost, latency per call; summaries by task, model, provider, from a given UTC day (`--since`), as a table or JSON (`--json`) | M | ✅ |
 | FR-L6 | Prefer the provider-reported charge (e.g. OpenRouter) over estimated cost | S | 🚧 |
 | FR-L7 | Batch mode for non-urgent bulk work at discounted rates | C | ⏳ |
 | FR-L8 | Spending cap per day / per task | S | ✅ |

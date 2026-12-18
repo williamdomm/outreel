@@ -6,7 +6,7 @@ from collections.abc import Iterable
 from datetime import UTC, date, datetime
 from pathlib import Path
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_serializer
 
 
 def _now() -> str:
@@ -101,6 +101,77 @@ def on_day(records: Iterable[UsageRecord], day: date) -> list[UsageRecord]:
         The matching records, in order.
     """
     return [r for r in records if r.day == day]
+
+
+def since(records: Iterable[UsageRecord], day: date) -> list[UsageRecord]:
+    """Returns the records written on or after one UTC day.
+
+    Args:
+        records: Ledger records.
+        day: The first UTC date to keep (inclusive).
+
+    Returns:
+        The matching records, in order. Records whose `at` is not an ISO 8601 time are dropped.
+    """
+    return [r for r in records if (d := r.day) is not None and d >= day]
+
+
+class Totals(BaseModel):
+    """Calls, tokens and cost summed over ledger records.
+
+    Attributes:
+        calls: Number of calls.
+        input_tokens: Input tokens.
+        output_tokens: Output tokens.
+        cost_usd: Cost in USD (serialized rounded to 6 decimals, hiding float sum noise).
+    """
+
+    calls: int = 0
+    input_tokens: int = 0
+    output_tokens: int = 0
+    cost_usd: float = 0.0
+
+    @field_serializer("cost_usd")
+    def _round_cost(self, value: float) -> float:
+        return round(value, 6)
+
+    def add(self, record: UsageRecord) -> None:
+        """Adds one record to the totals.
+
+        Args:
+            record: The record to count.
+        """
+        self.calls += 1
+        self.input_tokens += record.input_tokens
+        self.output_tokens += record.output_tokens
+        self.cost_usd += record.cost_usd
+
+
+class GroupTotals(Totals):
+    """Totals for one value of the grouping field.
+
+    Attributes:
+        key: The value of the field the records were grouped by.
+    """
+
+    key: str
+
+
+def group(records: Iterable[UsageRecord], field: str) -> list[GroupTotals]:
+    """Sums records per value of one field, most expensive first.
+
+    Args:
+        records: Ledger records.
+        field: A `UsageRecord` field name, such as ``"task"``, ``"model"`` or ``"provider"``.
+
+    Returns:
+        One `GroupTotals` per distinct value; ties in cost keep first-seen order.
+    """
+    groups: dict[str, GroupTotals] = {}
+    for r in records:
+        key = str(getattr(r, field))
+        groups.setdefault(key, GroupTotals(key=key)).add(r)
+    return sorted(groups.values(), key=lambda g: -g.cost_usd)
 
 
 def spent(records: Iterable[UsageRecord], *, task: str | None = None) -> float:

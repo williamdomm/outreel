@@ -5,7 +5,7 @@ from datetime import date
 from pathlib import Path
 
 from outreel_llm import UsageRecord
-from outreel_llm.ledger import append, on_day, read, spent, today
+from outreel_llm.ledger import Totals, append, group, on_day, read, since, spent, today
 
 
 def test_round_trip(tmp_path: Path) -> None:
@@ -86,3 +86,26 @@ def test_today_and_on_day_and_spent() -> None:
     assert spent(todays) == 0.75
     assert spent(todays, task="a") == 0.5
     assert spent([], task="a") == 0
+
+
+def test_since_and_group() -> None:
+    rows = [
+        UsageRecord(task="a", model="m", cost_usd=1.0, at="2026-11-30T12:00:00+00:00"),
+        UsageRecord(task="a", model="m", cost_usd=0.5, input_tokens=3, at="2026-12-01T00:00:00Z"),
+        UsageRecord(task="b", model="m", cost_usd=0.75, output_tokens=2, at="2026-12-02T00:00"),
+        UsageRecord(task="c", model="m", cost_usd=5.0, at="not a time"),
+    ]
+    kept = since(rows, date(2026, 12, 1))
+    assert kept == rows[1:3]
+    groups = group(kept, "task")
+    assert [(g.key, g.calls, g.cost_usd) for g in groups] == [("b", 1, 0.75), ("a", 1, 0.5)]
+    assert groups[1].input_tokens == 3
+    assert groups[0].output_tokens == 2
+    assert group([], "task") == []
+
+
+def test_totals_serialize_rounded_cost() -> None:
+    totals = Totals()
+    for _ in range(3):
+        totals.add(UsageRecord(task="t", model="m", cost_usd=0.1))
+    assert totals.model_dump()["cost_usd"] == 0.3
