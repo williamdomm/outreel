@@ -1,5 +1,7 @@
 """End-to-end render of a 2-scene video with the real bundled ffmpeg and a stubbed TTS.
 
+The test runs once per aspect ratio (9:16, 1:1, 16:9) and checks each output size.
+
 Edge TTS is replaced by a fake that writes a short sine-tone MP3 with ffmpeg and returns
 made-up word timings, so the test needs no network. The subtitle font is looked up in an
 empty folder, so libass substitutes whatever font the machine has: the test checks the
@@ -75,10 +77,10 @@ def images(tmp_path: Path) -> list[Path]:
     return paths
 
 
+@pytest.mark.parametrize("aspect", list(Aspect))
 def test_render_two_scenes_end_to_end(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, images: list[Path]
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, images: list[Path], aspect: Aspect
 ) -> None:
-    aspect = Aspect.PORTRAIT
     monkeypatch.setattr(tts, "_speak", fake_speak)
     script = Script(
         title="Bottle",
