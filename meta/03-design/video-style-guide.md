@@ -4,7 +4,15 @@ The default look of a studio video. Values are the ones in code; change both tog
 
 ## Canvas and layout
 
-1080 × 1920 (9:16), 30 fps. The frame has three horizontal bands so text never covers the product:
+30 fps. Three canvases, picked with `--aspect` on `render` and `make` (geometry in `apps/studio/src/outreel_studio/layout.py`):
+
+| Aspect | Canvas | Use |
+|---|---|---|
+| `9:16` (default) | 1080 × 1920 | TikTok, Reels, Shorts |
+| `1:1` | 1080 × 1080 | Feed posts |
+| `16:9` | 1920 × 1080 | YouTube, websites |
+
+Every frame has three horizontal bands so text never covers the product. 9:16:
 
 ```
 ┌──────────────────────┐ 0
@@ -14,13 +22,25 @@ The default look of a studio video. Values are the ones in code; change both tog
 │   PRODUCT band       │ centred at 40% height, max 48% of frame height,
 │   (never cropped)    │ max width 1000 px
 │                      │
-├──────────────────────┤ ~1270 px
+├──────────────────────┤ ~1260 px
 │   SUBTITLE band      │ bottom-aligned, margin 560 (lower third,
 │                      │ clear of platform UI at the very bottom)
 └──────────────────────┘ 1920
 ```
 
-Background: the same photo, cover-fitted, Gaussian blur 40, brightness 55%.
+The shorter canvases keep the same bands with smaller text and margins (platform UI does not cover the bottom of square and landscape feeds, so the subtitle margin is small):
+
+| | 9:16 | 1:1 | 16:9 |
+|---|---|---|---|
+| Headline band (px from top) | 120–230 | 50–133 | 50–133 |
+| Product box: max width × max height | 1000 × 921 | 1000 × 700 | 1600 × 700 |
+| Product centre (px from top) | 768 | 535 | 535 |
+| Subtitle band (px from top) | 1261–1360 | 942–1020 | 942–1020 |
+| Side text margin | 60 | 50 | 80 |
+
+Band edges count one line of text as 1.15 × the font size. A tall photo fills the product box height; a wide one its width; the tallest product leaves at least 30 px to either text band (tested in `test_layout.py`).
+
+Background: the same photo, cover-fitted to the canvas, Gaussian blur 40, brightness 55%.
 
 ## Motion
 
@@ -32,8 +52,10 @@ Background: the same photo, cover-fitted, Gaussian blur 40, brightness 55%.
 
 | Element | Font | Size | Colour | Outline / shadow | Case |
 |---|---|---|---|---|---|
-| Subtitle | Arial Black | 86 px | white; current word `#FFF200`-ish yellow at 110% | 7 px black / 3 px | UPPERCASE |
-| Headline | Arial Black | 96 px | white | 8 px black / 4 px | UPPERCASE |
+| Subtitle | Arial Black | 86 px (1:1 and 16:9: 68 px) | white; current word `#FFF200`-ish yellow at 110% | 7 px black / 3 px (1:1 and 16:9: 6 / 3) | UPPERCASE |
+| Headline | Arial Black | 96 px (1:1 and 16:9: 72 px) | white | 8 px black / 4 px (1:1 and 16:9: 6 / 3) | UPPERCASE |
+
+Sizes are in ASS script pixels: `PlayResX` / `PlayResY` are set to the canvas size, so they are output pixels too.
 
 - The font family is configurable with `OUTREEL_SUBTITLE_FONT` (default Arial Black); pick a heavy sans-serif so the outlined uppercase text stays readable.
 - Subtitles: 3 words per line; a line pops in from 80% to 100% over 90 ms.

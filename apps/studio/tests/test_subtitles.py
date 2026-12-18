@@ -6,7 +6,17 @@ from pathlib import Path
 
 import pytest
 
-from outreel_studio.subtitles import HEADER, HIGHLIGHT, POP, RESET, _clean, _ts, write_ass
+from outreel_studio.layout import Aspect, layout_for
+from outreel_studio.subtitles import (
+    HEADER,
+    HIGHLIGHT,
+    POP,
+    RESET,
+    _clean,
+    _ts,
+    header,
+    write_ass,
+)
 from outreel_studio.tts import SceneAudio, Word
 
 
@@ -85,3 +95,48 @@ def test_group_ends_at_next_start_when_close(tmp_path: Path) -> None:
 def test_headlines_must_match_scenes(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="zip"):
         write_ass([], [SceneAudio(0.0, 1.0)], [], tmp_path / "subs.ass")
+
+
+def _style(text: str, name: str) -> list[str]:
+    (line,) = [ln for ln in text.splitlines() if ln.startswith(f"Style: {name},")]
+    return line.split(",")
+
+
+def test_default_header_is_portrait() -> None:
+    assert "PlayResX: 1080\nPlayResY: 1920\n" in HEADER
+    assert header(layout=layout_for(Aspect.PORTRAIT)) == HEADER
+    sub = _style(HEADER, "Sub")
+    assert (sub[2], sub[16], sub[17], sub[19], sub[20], sub[21]) == (
+        "86",
+        "7",
+        "3",
+        "60",
+        "60",
+        "560",
+    )
+    head = _style(HEADER, "Head")
+    assert (head[2], head[16], head[17], head[21]) == ("96", "8", "4", "120")
+
+
+@pytest.mark.parametrize("aspect", list(Aspect))
+def test_header_follows_layout(aspect: Aspect) -> None:
+    layout = layout_for(aspect)
+    text = header(layout=layout)
+    assert f"PlayResX: {layout.width}\nPlayResY: {layout.height}\n" in text
+    for name, style, alignment in (("Sub", layout.subtitle, "2"), ("Head", layout.headline, "8")):
+        fields = _style(text, name)
+        assert len(fields) == 23
+        assert fields[2] == str(style.size)
+        assert (fields[16], fields[17]) == (str(style.outline), str(style.shadow))
+        assert fields[18] == alignment  # 2 = bottom centre, 8 = top centre
+        assert (fields[19], fields[20]) == (str(layout.margin_h), str(layout.margin_h))
+        assert fields[21] == str(style.margin_v)
+
+
+def test_write_ass_uses_layout(tmp_path: Path) -> None:
+    layout = layout_for(Aspect.LANDSCAPE)
+    out = tmp_path / "subs.ass"
+    write_ass([Word("hi", 0.0, 0.5)], [SceneAudio(0.0, 1.0)], ["Wow"], out, layout=layout)
+    text = out.read_text(encoding="utf-8")
+    assert text.startswith(header(layout=layout))
+    assert "PlayResX: 1920\nPlayResY: 1080\n" in text

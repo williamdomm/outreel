@@ -8,6 +8,7 @@ from pathlib import Path
 
 from . import ffmpeg, subtitles, tts, visuals
 from .images import check_images
+from .layout import Aspect, layout_for
 from .models import Script
 from .settings import StudioSettings, check_font
 
@@ -21,8 +22,9 @@ def render(
     music: Path | None = None,
     keep_work: bool = False,
     settings: StudioSettings | None = None,
+    aspect: Aspect = Aspect.PORTRAIT,
 ) -> Path:
-    """Renders a script into a vertical 9:16 MP4.
+    """Renders a script into an MP4 of the given aspect ratio (vertical 9:16 by default).
 
     Args:
         script: The reviewed script.
@@ -31,6 +33,7 @@ def render(
         music: Optional background music, mixed under the voice and faded out.
         keep_work: Keep the intermediate files in ``<out>_work/``.
         settings: Fonts folder and subtitle font; read from ``OUTREEL_*`` when ``None``.
+        aspect: Output aspect ratio: 9:16 (1080x1920), 1:1 (1080x1080) or 16:9 (1920x1080).
 
     Returns:
         The path of the rendered video.
@@ -45,6 +48,8 @@ def render(
     settings = settings if settings is not None else StudioSettings()
     fonts_dir = settings.resolved_fonts_dir()
     check_font(fonts_dir, settings.subtitle_font)
+    layout = layout_for(aspect)
+    logger.debug("Aspect %s: %dx%d", aspect.value, layout.width, layout.height)
     work = out.with_suffix("").with_name(out.stem + "_work")
     work.mkdir(parents=True, exist_ok=True)
 
@@ -57,18 +62,22 @@ def render(
     frames: dict[int, Path] = {}
     for idx in sorted({s.image for s in script.scenes}):
         frames[idx] = work / f"frame_{idx:02d}.jpg"
-        visuals.compose_frame(images[idx], frames[idx])
+        visuals.compose_frame(images[idx], frames[idx], layout)
 
     clip_list = work / "clips.txt"
     with clip_list.open("w") as f:
         for i, (scene, audio) in enumerate(zip(script.scenes, scene_audio, strict=True)):
             clip = work / f"clip_{i:02d}.mp4"
-            visuals.make_clip(frames[scene.image], audio.duration, clip, zoom_in=i % 2 == 0)
+            visuals.make_clip(
+                frames[scene.image], audio.duration, clip, zoom_in=i % 2 == 0, layout=layout
+            )
             f.write(f"file '{clip.name}'\n")
 
     logger.info("3/4 Subtitles…")
     headlines = [s.headline for s in script.scenes]
-    subtitles.write_ass(words, scene_audio, headlines, work / "subs.ass", settings.subtitle_font)
+    subtitles.write_ass(
+        words, scene_audio, headlines, work / "subs.ass", settings.subtitle_font, layout
+    )
 
     logger.info("4/4 Final render…")
     total = sum(a.duration for a in scene_audio)

@@ -19,6 +19,7 @@ from outreel_llm import ConfigError, LLMError, configure_logging
 from outreel_llm.settings import Settings
 
 from .images import ImageCheckError, check_images
+from .layout import Aspect, layout_for
 from .models import Product, Script
 from .plan import plan_scenes
 from .render import render
@@ -29,7 +30,7 @@ logger = logging.getLogger(__name__)
 
 app = typer.Typer(
     name="outreel-studio",
-    help="Product brief + photos -> 9:16 promo video.",
+    help="Product brief + photos -> promo video (9:16, 1:1 or 16:9).",
     no_args_is_help=True,
     add_completion=False,
 )
@@ -96,6 +97,13 @@ RateOpt = Annotated[
         help="Edge TTS speaking rate for this run, e.g. +8% or -5% (default: the script's rate).",
         callback=_check_rate,
         show_default=False,
+    ),
+]
+AspectOpt = Annotated[
+    Aspect,
+    typer.Option(
+        "--aspect",
+        help="Output aspect ratio: 9:16 is 1080x1920, 1:1 is 1080x1080, 16:9 is 1920x1080.",
     ),
 ]
 
@@ -177,7 +185,12 @@ def _write_script(product: Product, out: Path) -> Script:
 
 
 def _render(
-    script: Script, images: list[Path], out: Path, music: Path | None, keep_work: bool
+    script: Script,
+    images: list[Path],
+    out: Path,
+    music: Path | None,
+    keep_work: bool,
+    aspect: Aspect,
 ) -> None:
     """Renders the video and writes the post text next to it.
 
@@ -187,12 +200,13 @@ def _render(
         out: Destination video file.
         music: Optional background music.
         keep_work: Keep the intermediate files.
+        aspect: Output aspect ratio.
 
     Raises:
         typer.Exit: The script does not fit the images (status 1).
     """
     try:
-        render(script, images, out, music=music, keep_work=keep_work)
+        render(script, images, out, music=music, keep_work=keep_work, aspect=aspect)
     except ValueError as e:
         raise _fail(str(e)) from e
     typer.echo(f"Video: {out}")
@@ -202,12 +216,13 @@ def _render(
     typer.echo(f"Caption: {post}")
 
 
-def _show_plan(script: Script, images: list[Path]) -> None:
-    """Prints the scene table and the estimated length; nothing is rendered.
+def _show_plan(script: Script, images: list[Path], aspect: Aspect) -> None:
+    """Prints the scene table, the output size and the estimated length; nothing is rendered.
 
     Args:
         script: The script, with any overrides applied.
         images: Product photos, by index.
+        aspect: Output aspect ratio.
 
     Raises:
         typer.Exit: The script does not fit the images, or its rate cannot be read
@@ -225,6 +240,8 @@ def _show_plan(script: Script, images: list[Path]) -> None:
             str(p.index), p.image.name, p.headline or "-", str(p.words), f"{p.seconds:.1f}"
         )
     Console().print(table)
+    layout = layout_for(aspect)
+    typer.echo(f"Output: {aspect.value}, {layout.width}x{layout.height}")
     total = sum(p.seconds for p in plans)
     typer.echo(
         f"Estimated total: {total:.1f} s ({len(plans)} scenes, {script.voice} at {script.rate})"
@@ -244,7 +261,7 @@ def _main(
         ),
     ] = None,
 ) -> None:
-    """Product brief + photos -> 9:16 promo video."""
+    """Product brief + photos -> promo video (9:16, 1:1 or 16:9)."""
     configure_logging(log_level or Settings().log_level)
 
 
@@ -286,6 +303,7 @@ def render_cmd(
             "estimated length; no voiceover or video is made.",
         ),
     ] = False,
+    aspect: AspectOpt = Aspect.PORTRAIT,
 ) -> None:
     """Render a video from a brief and a (reviewed) script.
 
@@ -300,9 +318,9 @@ def render_cmd(
         raise _fail(f"Invalid script {script}:\n{e}") from e
     loaded = _override_voice(loaded, voice, rate)
     if dry_run:
-        _show_plan(loaded, images)
+        _show_plan(loaded, images, aspect)
         return
-    _render(loaded, images, out or brief.with_name("video.mp4"), music, keep_work)
+    _render(loaded, images, out or brief.with_name("video.mp4"), music, keep_work, aspect)
 
 
 @app.command()
@@ -315,6 +333,7 @@ def make(
     music: MusicOpt = None,
     voice: VoiceOpt = None,
     rate: RateOpt = None,
+    aspect: AspectOpt = Aspect.PORTRAIT,
 ) -> None:
     """Script + render in one go (no review step).
 
@@ -324,7 +343,14 @@ def make(
     product, images = _load_product(brief)
     generated = _write_script(product, brief.with_name("script.json"))
     generated = _override_voice(generated, voice, rate)
-    _render(generated, images, out or brief.with_name("video.mp4"), music, keep_work=False)
+    _render(
+        generated,
+        images,
+        out or brief.with_name("video.mp4"),
+        music,
+        keep_work=False,
+        aspect=aspect,
+    )
 
 
 @app.command()

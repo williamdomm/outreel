@@ -26,7 +26,7 @@ Exit criterion: 100 leads taken through the pipeline; reply rate measured.
 ## Later
 
 - Reply triage (FR-A10)
-- Client footage support (FR-S11), other aspect ratios (FR-S12)
+- Client footage support (FR-S11), other aspect ratios (FR-S12, done)
 - Bundle an open-licensed subtitle font so every platform renders the same look without installing Arial Black
 - Batch LLM mode (FR-L7)
 - Web UI; white-label mode for agencies

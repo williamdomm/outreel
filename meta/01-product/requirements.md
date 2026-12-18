@@ -14,12 +14,12 @@ Status: ✅ done · 🚧 in progress · ⏳ planned. Priority: **M** must · **S
 | FR-S4 | Voiceover from the script, with per-word timings | M | ✅ |
 | FR-S5 | Word-by-word subtitles with the current word highlighted; optional headline per scene | M | ✅ |
 | FR-S6 | Turn each product photo into a motion clip without cropping the product | M | ✅ |
-| FR-S7 | Output 1080×1920 H.264/AAC MP4 plus a caption-and-hashtags text file | M | ✅ |
+| FR-S7 | Output 1080×1920 (default) H.264/AAC MP4 plus a caption-and-hashtags text file | M | ✅ |
 | FR-S8 | Optional background music, ducked under the voice and faded out | S | ✅ |
 | FR-S9 | Hook variants: N videos for one product, each with a different hook | S | ⏳ |
 | FR-S10 | Build the brief from a product URL or pasted description | S | ⏳ |
 | FR-S11 | Use client footage (video clips), not only stills | C | ⏳ |
-| FR-S12 | Other aspect ratios (1:1, 16:9) | C | ⏳ |
+| FR-S12 | Other aspect ratios: `--aspect 9:16\|1:1\|16:9` on `render` and `make` (1080×1920, 1080×1080, 1920×1080); frame, zoom clips and subtitle layout scale so text stays clear of the product | C | ✅ |
 | FR-S13 | Subtitle font and fonts folder configurable (`OUTREEL_SUBTITLE_FONT`, `OUTREEL_FONTS_DIR`), with a per-platform default folder on macOS, Linux and Windows and a warning when the font cannot be found | S | ✅ |
 | FR-S14 | Check every product image before any LLM call, TTS or rendering: a missing or unreadable image is an error listing all bad images; an image under 400 px on its shorter side is a warning | S | ✅ |
 | FR-S15 | Override the script's Edge TTS voice and rate for one run (`--voice`, `--rate` on `render` and `make`) without editing `script.json`; a rate not in the `+N%` / `-N%` form is a usage error | S | ✅ |

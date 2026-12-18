@@ -8,6 +8,7 @@ from __future__ import annotations
 import logging
 from pathlib import Path
 
+from .layout import DEFAULT_LAYOUT, Layout
 from .settings import DEFAULT_FONT
 from .tts import SceneAudio, Word
 
@@ -18,35 +19,44 @@ WORDS_PER_LINE = 3
 
 _HEADER = """[Script Info]
 ScriptType: v4.00+
-PlayResX: 1080
-PlayResY: 1920
+PlayResX: {width}
+PlayResY: {height}
 WrapStyle: 2
 ScaledBorderAndShadow: yes
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Sub,{font},86,&H00FFFFFF,&H00FFFFFF,&H00000000,&H64000000,0,0,0,0,100,100,0,0,1,7,3,2,60,60,560,1
-Style: Head,{font},96,&H00FFFFFF,&H00FFFFFF,&H00000000,&H64000000,0,0,0,0,100,100,0,0,1,8,4,8,60,60,120,1
+Style: Sub,{font},{sub.size},&H00FFFFFF,&H00FFFFFF,&H00000000,&H64000000,0,0,0,0,100,100,0,0,1,{sub.outline},{sub.shadow},2,{margin_h},{margin_h},{sub.margin_v},1
+Style: Head,{font},{head.size},&H00FFFFFF,&H00FFFFFF,&H00000000,&H64000000,0,0,0,0,100,100,0,0,1,{head.outline},{head.shadow},8,{margin_h},{margin_h},{head.margin_v},1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 """
 
 
-def header(font: str = FONT) -> str:
-    """Returns the ASS header (script info and styles) with a given font family.
+def header(font: str = FONT, layout: Layout = DEFAULT_LAYOUT) -> str:
+    """Returns the ASS header (script info and styles) with a given font family and layout.
 
     Args:
         font: Font family of the subtitles and headlines.
+        layout: Canvas size (``PlayResX`` / ``PlayResY``), font sizes and margins; 9:16 by
+            default.
 
     Returns:
         The header, ending with the ``[Events]`` format line.
     """
-    return _HEADER.format(font=font.replace(",", ""))
+    return _HEADER.format(
+        font=font.replace(",", ""),
+        width=layout.width,
+        height=layout.height,
+        margin_h=layout.margin_h,
+        sub=layout.subtitle,
+        head=layout.headline,
+    )
 
 
 HEADER = header()
-"""The header with the default font."""
+"""The header with the default font and the 9:16 layout."""
 
 HIGHLIGHT = r"{\c&H00F2FF&\fscx110\fscy110}"  # yellow (ASS colours are BGR), slightly larger
 RESET = r"{\c&HFFFFFF&\fscx100\fscy100}"
@@ -71,6 +81,7 @@ def write_ass(
     headlines: list[str],
     out: Path,
     font: str = FONT,
+    layout: Layout = DEFAULT_LAYOUT,
 ) -> None:
     """Writes an ASS subtitle file with highlighted words and scene headlines.
 
@@ -80,8 +91,9 @@ def write_ass(
         headlines: Headline per scene; blank ones are skipped.
         out: Destination ``.ass`` file.
         font: Font family of the subtitles and headlines.
+        layout: Canvas size, font sizes and margins; 9:16 by default.
     """
-    lines = [header(font)]
+    lines = [header(font, layout)]
 
     for scene, headline in zip(scenes, headlines, strict=True):
         if headline.strip():

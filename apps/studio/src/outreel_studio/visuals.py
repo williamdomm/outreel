@@ -1,4 +1,4 @@
-"""Turn product photos into moving 9:16 clips (blurred backdrop + slow zoom)."""
+"""Turn product photos into moving clips (blurred backdrop + slow zoom) at any output aspect."""
 
 from __future__ import annotations
 
@@ -8,55 +8,61 @@ from pathlib import Path
 from PIL import Image, ImageEnhance, ImageFilter, ImageOps
 
 from . import ffmpeg
+from .layout import DEFAULT_LAYOUT, Layout
 
 logger = logging.getLogger(__name__)
 
-W, H = 1080, 1920
 FPS = 30
 
 
-def compose_frame(src: Path, out: Path) -> None:
-    """Fits any product photo into a 1080x1920 frame without cropping the product.
+def compose_frame(src: Path, out: Path, layout: Layout = DEFAULT_LAYOUT) -> None:
+    """Fits any product photo into a frame of the layout's size without cropping the product.
 
     Args:
         src: The product photo.
         out: Destination JPEG.
+        layout: Canvas size and product box; 9:16 by default.
     """
     img = ImageOps.exif_transpose(Image.open(src)).convert("RGB")
 
-    backdrop = ImageOps.fit(img, (W, H), Image.Resampling.LANCZOS).filter(
+    backdrop = ImageOps.fit(img, layout.size, Image.Resampling.LANCZOS).filter(
         ImageFilter.GaussianBlur(40)
     )
     backdrop = ImageEnhance.Brightness(backdrop).enhance(0.55)
 
-    # Keep the product between the headline band (top ~230px) and the subtitle band
-    # (from ~1270px).
-    product = ImageOps.contain(img, (W - 80, int(H * 0.48)), Image.Resampling.LANCZOS)
-    x = (W - product.width) // 2
-    y = int(H * 0.40) - product.height // 2
+    # Keep the product between the headline band and the subtitle band.
+    product = ImageOps.contain(
+        img, (layout.product_max_width, layout.product_max_height), Image.Resampling.LANCZOS
+    )
+    x = (layout.width - product.width) // 2
+    y = layout.product_center_y - product.height // 2
     backdrop.paste(product, (x, y))
     backdrop.save(out, quality=95)
     logger.debug("Frame %s -> %s", src.name, out)
 
 
-def make_clip(frame: Path, seconds: float, out: Path, zoom_in: bool) -> None:
+def make_clip(
+    frame: Path, seconds: float, out: Path, zoom_in: bool, layout: Layout = DEFAULT_LAYOUT
+) -> None:
     """Turns a still frame into an H.264 clip with a slow zoom.
 
     Args:
-        frame: The composed 1080x1920 frame.
+        frame: The frame composed by `compose_frame` with the same layout.
         seconds: Clip length.
         out: Destination MP4.
         zoom_in: Zoom in when true, out when false.
+        layout: Canvas size of the clip; 9:16 by default.
 
     Raises:
         RuntimeError: ffmpeg failed.
     """
     frames = max(1, round(seconds * FPS))
     z = f"1+0.08*on/{frames}" if zoom_in else f"1.08-0.08*on/{frames}"
+    w, h = layout.size
     vf = (
-        f"scale={W * 2}:{H * 2},"
+        f"scale={w * 2}:{h * 2},"
         f"zoompan=z='{z}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)'"
-        f":d={frames}:s={W}x{H}:fps={FPS},"
+        f":d={frames}:s={w}x{h}:fps={FPS},"
         "scale=out_range=tv,format=yuv420p"
     )
     ffmpeg.run(

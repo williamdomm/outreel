@@ -1,7 +1,7 @@
 """Check the product photos before any work: each must exist and be an image Pillow reads.
 
 A photo whose shorter side is under ``MIN_SIDE`` pixels still renders, but it is scaled
-up and may look soft in a 1080x1920 video, so it only gets a warning.
+up and may look soft in a 1080-pixel-wide video, so it only gets a warning.
 """
 
 from __future__ import annotations

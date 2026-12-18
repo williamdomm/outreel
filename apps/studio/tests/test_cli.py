@@ -15,8 +15,10 @@ from typer.testing import CliRunner
 from outreel_llm import LLM, NoProviderAvailable
 from outreel_studio import cli, ffmpeg, tts
 from outreel_studio import render as render_module
+from outreel_studio.layout import Aspect
 from outreel_studio.models import Product, Script
 from outreel_studio.scriptgen import generate_script
+from outreel_studio.tts import SceneAudio, Word
 
 DEMO = Path(__file__).resolve().parents[1] / "examples" / "demo"
 
@@ -60,11 +62,23 @@ def renders(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
     calls: list[dict[str, Any]] = []
 
     def fake_render(
-        script: Script, images: list[Path], out: Path, music: Path | None, keep_work: bool
+        script: Script,
+        images: list[Path],
+        out: Path,
+        music: Path | None,
+        keep_work: bool,
+        aspect: Aspect,
     ) -> Path:
         script.check_images(len(images))
         calls.append(
-            {"script": script, "images": images, "out": out, "music": music, "keep": keep_work}
+            {
+                "script": script,
+                "images": images,
+                "out": out,
+                "music": music,
+                "keep": keep_work,
+                "aspect": aspect,
+            }
         )
         return out
 
@@ -95,7 +109,16 @@ def test_help_lists_commands() -> None:
 def test_render_help_lists_options() -> None:
     result = runner.invoke(cli.app, ["render", "--help"])
     assert result.exit_code == 0
-    for word in ("--out", "-o", "--music", "--keep-work", "--voice", "--rate", "--dry-run"):
+    for word in (
+        "--out",
+        "-o",
+        "--music",
+        "--keep-work",
+        "--voice",
+        "--rate",
+        "--dry-run",
+        "--aspect",
+    ):
         assert word in result.output
 
 
@@ -207,6 +230,7 @@ def test_render_out_option(brief: Path, tmp_path: Path, renders: list[dict[str, 
     assert renders[0]["out"] == out
     assert renders[0]["music"] is None
     assert renders[0]["keep"] is False
+    assert renders[0]["aspect"] is Aspect.PORTRAIT
     assert (tmp_path / "clip.txt").exists()
 
 
@@ -475,3 +499,89 @@ def test_render_dry_run_rejects_bad_script_rate(brief: Path, no_rendering: None)
     result = runner.invoke(cli.app, ["render", str(brief), str(script), "--dry-run"])
     assert result.exit_code == 1
     assert "Rate 'fast' is not a signed percentage" in result.stderr
+
+
+@pytest.mark.parametrize(
+    ("value", "aspect"),
+    [("9:16", Aspect.PORTRAIT), ("1:1", Aspect.SQUARE), ("16:9", Aspect.LANDSCAPE)],
+)
+def test_render_aspect(
+    brief: Path, renders: list[dict[str, Any]], value: str, aspect: Aspect
+) -> None:
+    script = _script_file(brief.parent)
+    result = runner.invoke(cli.app, ["render", str(brief), str(script), "--aspect", value])
+    assert result.exit_code == 0, result.output
+    assert renders[0]["aspect"] is aspect
+
+
+def test_make_aspect(brief: Path, renders: list[dict[str, Any]], fake_llm: None) -> None:
+    result = runner.invoke(cli.app, ["make", str(brief), "--aspect", "16:9"])
+    assert result.exit_code == 0, result.output
+    assert renders[0]["aspect"] is Aspect.LANDSCAPE
+
+
+@pytest.mark.parametrize("value", ["4:5", "square", ""])
+def test_unknown_aspect_is_a_usage_error(
+    brief: Path, renders: list[dict[str, Any]], value: str
+) -> None:
+    script = _script_file(brief.parent)
+    result = runner.invoke(cli.app, ["render", str(brief), str(script), "--aspect", value])
+    assert result.exit_code == 2
+    assert not renders
+
+
+@pytest.mark.parametrize(
+    ("value", "line"),
+    [
+        (None, "Output: 9:16, 1080x1920"),
+        ("1:1", "Output: 1:1, 1080x1080"),
+        ("16:9", "Output: 16:9, 1920x1080"),
+    ],
+)
+def test_render_dry_run_shows_output_size(
+    brief: Path, no_rendering: None, value: str | None, line: str
+) -> None:
+    script = _script_file(brief.parent)
+    args = ["render", str(brief), str(script), "--dry-run"]
+    if value is not None:
+        args += ["--aspect", value]
+    result = runner.invoke(cli.app, args)
+    assert result.exit_code == 0, result.output
+    lines = result.stdout.rstrip().splitlines()
+    assert lines[-2] == line
+    assert lines[-1].startswith("Estimated total: ")
+
+
+def test_aspect_reaches_frames_clips_and_subtitles(
+    monkeypatch: pytest.MonkeyPatch, brief: Path, tmp_path: Path
+) -> None:
+    """With the real renderer and faked TTS and ffmpeg, every step gets the 1:1 geometry."""
+
+    def fake_synthesize(
+        texts: list[str], voice: str, rate: str, workdir: Path
+    ) -> tuple[Path, list[SceneAudio], list[Word]]:
+        scenes = [SceneAudio(start=float(i), duration=1.0) for i in range(len(texts))]
+        return workdir / "voice.wav", scenes, [Word("hi", 0.0, 0.5)]
+
+    ffmpeg_calls: list[list[str]] = []
+    monkeypatch.setattr(tts, "synthesize", fake_synthesize)
+    monkeypatch.setattr(ffmpeg, "run", lambda args, cwd=None: ffmpeg_calls.append(args))
+    monkeypatch.setattr(render_module, "check_font", lambda fonts_dir, family: None)
+    script = _script_file(brief.parent)
+    out = tmp_path / "square.mp4"
+    result = runner.invoke(
+        cli.app,
+        ["render", str(brief), str(script), "-o", str(out), "--aspect", "1:1", "--keep-work"],
+    )
+    assert result.exit_code == 0, result.output
+    work = tmp_path / "square_work"
+    frames = sorted(work.glob("frame_*.jpg"))
+    assert frames
+    for frame in frames:
+        with Image.open(frame) as img:
+            assert img.size == (1080, 1080)
+    clip_filters = [a[a.index("-vf") + 1] for a in ffmpeg_calls if "-frames:v" in a]
+    assert clip_filters
+    assert all(":s=1080x1080:" in vf for vf in clip_filters)
+    subs = (work / "subs.ass").read_text(encoding="utf-8")
+    assert "PlayResX: 1080\nPlayResY: 1080\n" in subs
