@@ -9,8 +9,10 @@ dependencies = [
     "edge-tts>=7.4.2",
     "imageio-ffmpeg>=0.8.2",
     "pillow>=13.0.0",
+    "aiohttp>=3.9",
     "pydantic>=2",
     "pydantic-settings>=2.16.4",
+    "rich>=15.0.0",
     "typer>=0.29.3",
 ]
 

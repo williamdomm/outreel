@@ -23,7 +23,8 @@ flowchart LR
 | `subtitles.py` | word timings → `subs.ass` | Styles use the configured font family; 3 words per line; current word yellow and 110%; pop-in on each line; headlines in a top band |
 | `render.py` | all of the above → MP4 | ffmpeg concat demuxer; libass with the configured fonts folder (escaped for the filtergraph, so Windows drive letters work); music at 12% volume with 1.5 s fade-out; `-movflags +faststart`; progress (`1/4 Voiceover…` … `4/4 Final render…`) logged at INFO |
 | `ffmpeg.py` | — | Runs the ffmpeg binary bundled by `imageio-ffmpeg`; `filter_value()` escapes option values inside a filter string |
-| `cli.py` | arguments → files | Typer app `outreel-studio` (`script`, `render`, `make`, global `--log-level/-v`); checks the brief and opens its images with Pillow before any LLM call, TTS or rendering, logging small-image warnings; `--voice` / `--rate` on `render` and `make` replace the script's voice settings in memory for that run (`--rate` must match Edge TTS's `[+-]N%`, checked by a Typer callback, exit 2); errors print one message and exit with status 1 |
+| `voices.py` | locale, gender → voices | Fetches the Edge TTS voice list (`edge_tts.list_voices`) and filters it by locale or language and gender; `outreel-studio voices` prints it as a Rich table |
+| `cli.py` | arguments → files | Typer app `outreel-studio` (`script`, `render`, `make`, `voices`, global `--log-level/-v`); checks the brief and opens its images with Pillow before any LLM call, TTS or rendering, logging small-image warnings; `--voice` / `--rate` on `render` and `make` replace the script's voice settings in memory for that run (`--rate` must match Edge TTS's `[+-]N%`, checked by a Typer callback, exit 2); errors print one message and exit with status 1 |
 
 ## Logging and errors
 

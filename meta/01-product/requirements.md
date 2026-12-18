@@ -23,6 +23,7 @@ Status: ✅ done · 🚧 in progress · ⏳ planned. Priority: **M** must · **S
 | FR-S13 | Subtitle font and fonts folder configurable (`OUTREEL_SUBTITLE_FONT`, `OUTREEL_FONTS_DIR`), with a per-platform default folder on macOS, Linux and Windows and a warning when the font cannot be found | S | ✅ |
 | FR-S14 | Check every product image before any LLM call, TTS or rendering: a missing or unreadable image is an error listing all bad images; an image under 400 px on its shorter side is a warning | S | ✅ |
 | FR-S15 | Override the script's Edge TTS voice and rate for one run (`--voice`, `--rate` on `render` and `make`) without editing `script.json`; a rate not in the `+N%` / `-N%` form is a usage error | S | ✅ |
+| FR-S16 | List the available Edge TTS voices as a table, filtered by locale or language and by gender (`outreel-studio voices`) | C | ✅ |
 
 ### LLM gateway
 

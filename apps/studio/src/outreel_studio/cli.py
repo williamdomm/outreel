@@ -1,4 +1,4 @@
-"""Command line: ``outreel-studio script | render | make``.
+"""Command line: ``outreel-studio script | render | make | voices``.
 
 Result paths go to stdout; progress and diagnostics are log records on stderr.
 """
@@ -12,6 +12,8 @@ from typing import Annotated
 
 import typer
 from pydantic import ValidationError
+from rich.console import Console
+from rich.table import Table
 
 from outreel_llm import ConfigError, LLMError, configure_logging
 from outreel_llm.settings import Settings
@@ -20,6 +22,7 @@ from .images import ImageCheckError, check_images
 from .models import Product, Script
 from .render import render
 from .scriptgen import generate_script
+from .voices import Gender, VoiceListError, fetch_voices, filter_voices
 
 logger = logging.getLogger(__name__)
 
@@ -279,6 +282,41 @@ def make(
     generated = _write_script(product, brief.with_name("script.json"))
     generated = _override_voice(generated, voice, rate)
     _render(generated, images, out or brief.with_name("video.mp4"), music, keep_work=False)
+
+
+@app.command()
+def voices(
+    locale: Annotated[
+        str | None,
+        typer.Option(
+            "--locale",
+            help="Only this locale (en-US) or language (en); case is ignored.",
+            show_default=False,
+        ),
+    ] = None,
+    gender: Annotated[
+        Gender | None,
+        typer.Option(
+            "--gender", help="Only this gender.", case_sensitive=False, show_default=False
+        ),
+    ] = None,
+) -> None:
+    """List the Edge TTS voices for --voice and script.json's voice (needs network)."""
+    try:
+        found = filter_voices(fetch_voices(), locale, gender)
+    except VoiceListError as e:
+        raise _fail(str(e)) from e
+    if not found:
+        raise _fail("No Edge TTS voices match the given --locale and --gender.")
+    table = Table("Voice", "Gender", "Locale", "Personalities")
+    table.columns[0].no_wrap = True
+    for v in found:
+        tag = v.get("VoiceTag") or {}
+        table.add_row(
+            v["ShortName"], v["Gender"], v["Locale"], ", ".join(tag.get("VoicePersonalities", []))
+        )
+    Console().print(table)
+    logger.info("%d voices", len(found))
 
 
 if __name__ == "__main__":

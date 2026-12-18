@@ -88,7 +88,7 @@ def _script_file(folder: Path) -> Path:
 def test_help_lists_commands() -> None:
     result = runner.invoke(cli.app, ["--help"])
     assert result.exit_code == 0
-    for word in ("script", "render", "make", "--log-level"):
+    for word in ("script", "render", "make", "voices", "--log-level"):
         assert word in result.output
 
 

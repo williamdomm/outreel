@@ -43,12 +43,13 @@ uv run outreel-studio render apps/studio/examples/demo/product.json apps/studio/
 | `script` | `BRIEF` (product.json) | `-o/--out` script.json (default: `script.json` next to the brief) |
 | `render` | `BRIEF` `SCRIPT` | `-o/--out` video (default: `video.mp4` next to the brief), `--music` file, `--keep-work` keep intermediate files in `<out>_work/`, `--voice NAME` and `--rate ±N%` replace the script's `voice` and `rate` for this run (the file is not changed) |
 | `make` | `BRIEF` | `-o/--out` video, `--music` file, `--voice NAME`, `--rate ±N%` (as for `render`; the saved `script.json` keeps the generated values). The script is always written to `script.json` next to the brief. |
+| `voices` | none | `--locale` a locale (`en-US`) or a language (`en`), case ignored; `--gender Female\|Male`. Prints a table of Edge TTS voice names (for `--voice` and `script.json`'s `voice`), gender, locale and personalities, sorted by name. Needs network. |
 
 Global option, placed before the command: `-v/--log-level LEVEL` (for example `uv run outreel-studio -v DEBUG render …`). Without it the level comes from `OUTREEL_LOG_LEVEL`, default `INFO`.
 
 - **stdout:** result paths only (`Script: …`, `Video: …`, `Caption: …`).
 - **stderr:** progress and diagnostics as log lines through Rich (`1/4 Voiceover…` to `4/4 Final render…`, one line per LLM call with model, tokens and cost).
-- **Exit status:** `0` on success; `1` with one message on stderr for an invalid or missing `product.json` or `script.json`, a missing image or a file Pillow cannot read as an image (all such images are listed in one message), a script that does not fit the images, or a failed LLM call (including no API key for the `video_script` route); `2` for a usage error reported by Typer (unknown option, missing argument, a `--rate` that is not a signed percentage such as `+8%` or `-5%`, an empty `--voice`), before any LLM call or rendering.
+- **Exit status:** `0` on success; `1` with one message on stderr for an invalid or missing `product.json` or `script.json`, a missing image or a file Pillow cannot read as an image (all such images are listed in one message), a script that does not fit the images, a failed LLM call (including no API key for the `video_script` route), a voice list that cannot be fetched, or no voice matching the `voices` filters; `2` for a usage error reported by Typer (unknown option, missing argument, a `--rate` that is not a signed percentage such as `+8%` or `-5%`, an empty `--voice`, a `--gender` other than `Female` or `Male`), before any LLM call or rendering.
 
 ## Data models
 
