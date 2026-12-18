@@ -18,6 +18,12 @@ AI product-video studio + outreach agent, built on a provider-agnostic LLM layer
 
 </div>
 
+<p align="center">
+  <img src="docs/assets/demo-preview.png" alt="Four frames from the rendered demo video: scene headlines, a product photo and word-by-word subtitles" width="760">
+  <br>
+  <sub>Four frames from the bundled demo (<code>apps/studio/examples/demo</code>), rendered on a laptop with no API key: scene headline, product photo with gentle motion, and word-by-word subtitles in sync with the voiceover.</sub>
+</p>
+
 ---
 
 ## What it does
