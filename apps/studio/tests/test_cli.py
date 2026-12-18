@@ -13,7 +13,8 @@ from PIL import Image
 from typer.testing import CliRunner
 
 from outreel_llm import LLM, NoProviderAvailable
-from outreel_studio import cli
+from outreel_studio import cli, tts
+from outreel_studio import render as render_module
 from outreel_studio.models import Product, Script
 from outreel_studio.scriptgen import generate_script
 
@@ -94,7 +95,7 @@ def test_help_lists_commands() -> None:
 def test_render_help_lists_options() -> None:
     result = runner.invoke(cli.app, ["render", "--help"])
     assert result.exit_code == 0
-    for word in ("--out", "-o", "--music", "--keep-work"):
+    for word in ("--out", "-o", "--music", "--keep-work", "--voice", "--rate"):
         assert word in result.output
 
 
@@ -306,3 +307,102 @@ def test_demo_brief_resolves_images(tmp_path: Path, renders: list[dict[str, Any]
     )
     assert result.exit_code == 0, result.output
     assert len(renders[0]["images"]) == 4
+
+
+def test_render_voice_and_rate_override(brief: Path, renders: list[dict[str, Any]]) -> None:
+    script = _script_file(brief.parent)
+    before = script.read_text(encoding="utf-8")
+    result = runner.invoke(
+        cli.app,
+        ["render", str(brief), str(script), "--voice", "en-GB-SoniaNeural", "--rate", "-5%"],
+    )
+    assert result.exit_code == 0, result.output
+    used = renders[0]["script"]
+    assert (used.voice, used.rate) == ("en-GB-SoniaNeural", "-5%")
+    assert used.scenes == Script.load(script).scenes
+    assert script.read_text(encoding="utf-8") == before  # the file is not changed
+
+
+def test_render_rate_only_keeps_script_voice(brief: Path, renders: list[dict[str, Any]]) -> None:
+    script = _script_file(brief.parent)
+    result = runner.invoke(cli.app, ["render", str(brief), str(script), "--rate", "+12%"])
+    assert result.exit_code == 0, result.output
+    used = renders[0]["script"]
+    assert used.voice == Script.load(script).voice
+    assert used.rate == "+12%"
+
+
+def test_render_without_overrides_uses_script(brief: Path, renders: list[dict[str, Any]]) -> None:
+    script = _script_file(brief.parent)
+    assert runner.invoke(cli.app, ["render", str(brief), str(script)]).exit_code == 0
+    assert renders[0]["script"] == Script.load(script)
+
+
+@pytest.mark.parametrize("rate", ["8%", "+8", "fast", "+8.5%", "+ 8%", ""])
+def test_invalid_rate_is_a_usage_error(
+    brief: Path, renders: list[dict[str, Any]], rate: str
+) -> None:
+    script = _script_file(brief.parent)
+    result = runner.invoke(cli.app, ["render", str(brief), str(script), "--rate", rate])
+    assert result.exit_code == 2
+    assert "--rate" in result.stderr
+    assert "signed percentage" in result.stderr
+    assert not renders
+
+
+def test_empty_voice_is_a_usage_error(brief: Path, renders: list[dict[str, Any]]) -> None:
+    script = _script_file(brief.parent)
+    result = runner.invoke(cli.app, ["render", str(brief), str(script), "--voice", "  "])
+    assert result.exit_code == 2
+    assert "--voice" in result.stderr
+    assert not renders
+
+
+def test_make_invalid_rate_stops_before_the_llm(
+    monkeypatch: pytest.MonkeyPatch, brief: Path
+) -> None:
+    def unreachable(product: Product) -> Script:
+        raise AssertionError("the LLM must not be called")
+
+    monkeypatch.setattr(cli, "generate_script", unreachable)
+    result = runner.invoke(cli.app, ["make", str(brief), "--rate", "10%"])
+    assert result.exit_code == 2
+    assert not brief.with_name("script.json").exists()
+
+
+def test_make_voice_and_rate_override(
+    brief: Path, renders: list[dict[str, Any]], fake_llm: None
+) -> None:
+    result = runner.invoke(
+        cli.app, ["make", str(brief), "--voice", "en-US-AndrewMultilingualNeural", "--rate", "+0%"]
+    )
+    assert result.exit_code == 0, result.output
+    used = renders[0]["script"]
+    assert (used.voice, used.rate) == ("en-US-AndrewMultilingualNeural", "+0%")
+    saved = Script.load(brief.with_name("script.json"))
+    assert (saved.voice, saved.rate) == (Script.model_fields["voice"].default, "+8%")
+
+
+class _StopAfterTTSError(Exception):
+    """Ends a real render right after the voiceover call."""
+
+
+def test_override_reaches_edge_tts(monkeypatch: pytest.MonkeyPatch, brief: Path) -> None:
+    """With the real renderer, the overridden voice and rate are what TTS receives."""
+    calls: list[tuple[list[str], str, str]] = []
+
+    def fake_synthesize(texts: list[str], voice: str, rate: str, workdir: Path) -> None:
+        calls.append((texts, voice, rate))
+        raise _StopAfterTTSError
+
+    monkeypatch.setattr(tts, "synthesize", fake_synthesize)
+    monkeypatch.setattr(render_module, "check_font", lambda fonts_dir, family: None)
+    script = _script_file(brief.parent)
+    result = runner.invoke(
+        cli.app,
+        ["render", str(brief), str(script), "--voice", "vi-VN-HoaiMyNeural", "--rate", "-10%"],
+    )
+    assert isinstance(result.exception, _StopAfterTTSError)
+    ((texts, voice, rate),) = calls
+    assert texts == [s.text for s in Script.load(script).scenes]
+    assert (voice, rate) == ("vi-VN-HoaiMyNeural", "-10%")

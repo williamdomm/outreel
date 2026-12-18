@@ -6,6 +6,7 @@ Result paths go to stdout; progress and diagnostics are log records on stderr.
 from __future__ import annotations
 
 import logging
+import re
 from pathlib import Path
 from typing import Annotated
 
@@ -33,6 +34,84 @@ BriefArg = Annotated[Path, typer.Argument(help="product.json", show_default=Fals
 MusicOpt = Annotated[
     Path | None, typer.Option("--music", help="Background music you have the rights to.")
 ]
+
+# The rate format Edge TTS accepts (edge_tts.config.TTSConfig): a sign, digits, a percent sign.
+_RATE_PATTERN = re.compile(r"[+-]\d+%")
+
+
+def _check_rate(value: str | None) -> str | None:
+    """Checks a ``--rate`` value before any work is done.
+
+    Args:
+        value: The option value, or ``None`` when it was not given.
+
+    Returns:
+        The value, unchanged.
+
+    Raises:
+        typer.BadParameter: The value is not a signed percentage such as ``+8%`` (status 2).
+    """
+    if value is not None and not _RATE_PATTERN.fullmatch(value):
+        raise typer.BadParameter(f"{value!r} is not a signed percentage such as +8% or -5%.")
+    return value
+
+
+def _check_voice(value: str | None) -> str | None:
+    """Checks a ``--voice`` value before any work is done.
+
+    Args:
+        value: The option value, or ``None`` when it was not given.
+
+    Returns:
+        The value with surrounding spaces removed.
+
+    Raises:
+        typer.BadParameter: The value is empty (status 2).
+    """
+    if value is None:
+        return None
+    if not value.strip():
+        raise typer.BadParameter("must not be empty.")
+    return value.strip()
+
+
+VoiceOpt = Annotated[
+    str | None,
+    typer.Option(
+        "--voice",
+        help="Edge TTS voice for this run, e.g. en-US-AndrewMultilingualNeural "
+        "(default: the script's voice).",
+        callback=_check_voice,
+        show_default=False,
+    ),
+]
+RateOpt = Annotated[
+    str | None,
+    typer.Option(
+        "--rate",
+        help="Edge TTS speaking rate for this run, e.g. +8% or -5% (default: the script's rate).",
+        callback=_check_rate,
+        show_default=False,
+    ),
+]
+
+
+def _override_voice(script: Script, voice: str | None, rate: str | None) -> Script:
+    """Applies ``--voice`` and ``--rate`` to a script for this run only.
+
+    Args:
+        script: The loaded or generated script.
+        voice: Edge TTS voice to use instead of the script's, if given.
+        rate: Edge TTS rate to use instead of the script's, if given.
+
+    Returns:
+        A copy of the script with the given values; the script file is not changed.
+    """
+    update = {k: v for k, v in (("voice", voice), ("rate", rate)) if v is not None}
+    if not update:
+        return script
+    logger.info("Voice settings for this run: %s", ", ".join(f"{k} {v}" for k, v in update.items()))
+    return script.model_copy(update=update)
 
 
 def _fail(message: str) -> typer.Exit:
@@ -163,13 +242,20 @@ def render_cmd(
     keep_work: Annotated[bool, typer.Option("--keep-work", help="Keep intermediate files.")] = (
         False
     ),
+    voice: VoiceOpt = None,
+    rate: RateOpt = None,
 ) -> None:
-    """Render a video from a brief and a (reviewed) script."""
+    """Render a video from a brief and a (reviewed) script.
+
+    --voice and --rate replace the script's voice settings for this run; script.json is
+    not changed.
+    """
     _, images = _load_product(brief)
     try:
         loaded = Script.load(script)
     except (OSError, ValidationError) as e:
         raise _fail(f"Invalid script {script}:\n{e}") from e
+    loaded = _override_voice(loaded, voice, rate)
     _render(loaded, images, out or brief.with_name("video.mp4"), music, keep_work)
 
 
@@ -181,10 +267,17 @@ def make(
         typer.Option("-o", "--out", help="video.mp4 (default: next to the brief)."),
     ] = None,
     music: MusicOpt = None,
+    voice: VoiceOpt = None,
+    rate: RateOpt = None,
 ) -> None:
-    """Script + render in one go (no review step)."""
+    """Script + render in one go (no review step).
+
+    --voice and --rate replace the script's voice settings for this run; the saved
+    script.json keeps the generated values.
+    """
     product, images = _load_product(brief)
     generated = _write_script(product, brief.with_name("script.json"))
+    generated = _override_voice(generated, voice, rate)
     _render(generated, images, out or brief.with_name("video.mp4"), music, keep_work=False)
 
 
