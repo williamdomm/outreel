@@ -26,6 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `outreel-llm usage --since YYYY-MM-DD` counts only calls on or after that UTC day (inclusive; rows whose time cannot be parsed are left out), and `--json` prints the totals as one JSON object (`by`, `since`, `day`, `groups` with `key` / `calls` / `input_tokens` / `output_tokens` / `cost_usd`, `total`, and `caps` with `--today`) for scripts. `--since` works with `--by` and `--json`; a malformed date or `--since` together with `--today` is a usage error (exit status 2). New `ledger.since()`, `ledger.group()`, `ledger.Totals` and `ledger.GroupTotals`.
 - Hermetic end-to-end render test (`apps/studio/tests/test_render_e2e.py`, pytest marker `render`): two scenes rendered at 9:16 with the bundled ffmpeg and a stubbed Edge TTS (sine-tone MP3 and fake word timings), then probed for 1080×1920, H.264, AAC and duration; runs in CI on Ubuntu and macOS without depending on a specific font. `render.py` is no longer excluded from coverage.
 - Unit tests for `outreel_studio`: models, subtitles, frame composition, script generation with a fake model and the CLI with `typer.testing.CliRunner`; no network, keys or real renders.
+- Root `Makefile` with documented developer targets, all run through uv: `help` (default), `install`, `fmt`, `lint`, `type`, `test`, `cov`, `check` (lint, type, test), `demo` (demo images and render) and `clean` (caches, coverage files, `*_work/` folders, demo outputs).
 
 ### Changed
 

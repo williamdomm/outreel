@@ -128,6 +128,7 @@ outreel/
 ├── meta/                        product, requirements, architecture (SAD), design, ADRs
 ├── .github/                     CI workflow, Dependabot, issue and PR templates, CODEOWNERS
 ├── pyproject.toml               workspace, Ruff, mypy, pytest and coverage settings
+├── Makefile                     developer shortcuts over uv (make help)
 └── .pre-commit-config.yaml      the same checks as git hooks
 ```
 
@@ -235,6 +236,8 @@ uv run mypy                          # strict type check
 uv run pytest --cov                  # tests + coverage (fails below 80 %)
 uv run pre-commit run --all-files    # the hooks, plus whitespace / YAML / TOML checks
 ```
+
+The [`Makefile`](Makefile) wraps these in shortcuts: `make check` (lint, type, test), `make cov`, `make fmt`, `make demo`, `make clean`; `make help` lists them all.
 
 Tests never call a real LLM and need no keys or network. They include a short end-to-end render through the bundled ffmpeg with a stubbed voiceover (marker `render`). The demo render with real Edge TTS (Quick start) needs network, so it is a manual check when you touch the studio.
 

@@ -30,12 +30,32 @@ uv run pre-commit run --all-files   # everything above that runs as a hook, plus
 
 `uv run ruff check . --fix` and `uv run ruff format .` fix most lint and format findings for you.
 
+### Make shortcuts
+
+The root [`Makefile`](Makefile) wraps the same uv commands; run `make` (or `make help`) to list the targets:
+
+| Target | Runs |
+| --- | --- |
+| `make install` | `uv sync` |
+| `make fmt` | `ruff check . --fix`, then `ruff format .` |
+| `make lint` | `uv lock --check`, `ruff check .`, `ruff format --check .` |
+| `make type` | `mypy` (strict) |
+| `make test` | `pytest` |
+| `make cov` | `pytest --cov` (fails below 80 %) |
+| `make check` | `lint`, `type` and `test`, stopping at the first failure |
+| `make demo` | the demo images, then the demo render (needs network for Edge TTS) |
+| `make clean` | caches, coverage files, `*_work/` folders and the generated demo images and video |
+
+`make` is optional: every target is a plain `uv run` command you can type yourself.
+
 `uv run pytest` includes a hermetic end-to-end render (`apps/studio/tests/test_render_e2e.py`, marker `render`, a few seconds; skip it with `-m "not render"`): two scenes through the bundled ffmpeg with a stubbed TTS, then the output is probed for size, H.264, AAC and duration. The demo render with real Edge TTS needs network, so it stays a manual check. Run it when you touch `outreel_studio`:
 
 ```bash
 uv run python apps/studio/examples/demo/make_images.py
 uv run outreel-studio render apps/studio/examples/demo/product.json apps/studio/examples/demo/script.json
 ```
+
+or simply `make demo`.
 
 ## Code standards
 
