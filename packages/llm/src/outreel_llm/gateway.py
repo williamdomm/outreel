@@ -24,7 +24,7 @@ from pydantic_ai.models.fallback import FallbackModel
 from pydantic_ai.output import OutputSpec
 
 from . import ledger
-from .config import LLMConfig, ModelConfig, ProviderConfig, find_config
+from .config import DEFAULT_ROUTE, LLMConfig, ModelConfig, ProviderConfig, find_config
 from .models import build_model, output_spec
 from .settings import env_files, resolve_api_key
 
@@ -37,6 +37,13 @@ TEST_PROVIDER = "test"
 
 FALLBACK_ON = (ModelAPIError, ContentFilterError, OutputTokenLimitExceeded)
 """Model failures that move a route on to its next model: API errors, refusals, cut-off output."""
+
+
+PING_INSTRUCTIONS = "You are a connectivity check. Reply with the single word: pong"
+"""System instructions of `LLM.ping`, kept short so the call costs almost nothing."""
+
+PING_PROMPT = "ping"
+"""User prompt of `LLM.ping`."""
 
 
 class LLMError(RuntimeError):
@@ -189,6 +196,41 @@ class LLM:
             NoProviderAvailable: No model on the route has an API key.
             LLMError: Every model failed, or no valid output came back.
         """
+        output, _ = self._run(task, instructions, prompt, output_type, output_retries)
+        return output
+
+    def ping(self, task: str = DEFAULT_ROUTE) -> tuple[str, ledger.UsageRecord]:
+        """Sends one tiny request through ``task``'s route to check that its keys work.
+
+        This is a real call: the provider bills it, and it is written to the ledger and
+        counted against the ``[limits]`` caps like any other call.
+
+        Args:
+            task: Task whose route is tried; unknown tasks use the default route.
+
+        Returns:
+            The model's reply and the ledger record (model, tokens, cost, seconds).
+
+        Raises:
+            BudgetExceeded: A daily cap in ``[limits]`` is reached; no model is called.
+            NoProviderAvailable: No model on the route has an API key.
+            LLMError: Every model failed.
+        """
+        return self._run(task, PING_INSTRUCTIONS, PING_PROMPT, str, 0)
+
+    def _run(
+        self,
+        task: str,
+        instructions: str,
+        prompt: str,
+        output_type: type[T],
+        output_retries: int,
+    ) -> tuple[T, ledger.UsageRecord]:
+        """Runs one routed call and records it; see `generate` for the arguments and errors.
+
+        Returns:
+            The validated output and its ledger record.
+        """
         self.check_budget(task)
         candidates = self._candidates(task)
         model: Model
@@ -251,7 +293,7 @@ class LLM:
         )
         if self.ledger_path is not None:
             ledger.append(self.ledger_path, record)
-        return result.output
+        return result.output, record
 
     def check_budget(self, task: str) -> None:
         """Checks today's (UTC) ledger spending against the ``[limits]`` caps.

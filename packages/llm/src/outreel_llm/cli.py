@@ -1,6 +1,7 @@
 """``outreel-llm check`` shows which models can run; ``outreel-llm usage`` sums the cost ledger.
 
-Neither command makes network calls.
+Neither makes network calls. ``outreel-llm ping`` is the exception: it sends one real, billed
+request to check that a route's keys work.
 """
 
 from __future__ import annotations
@@ -12,8 +13,8 @@ from typing import Annotated
 import typer
 
 from . import ledger
-from .config import ConfigError
-from .gateway import LLM
+from .config import DEFAULT_ROUTE, ConfigError
+from .gateway import LLM, LLMError
 from .log import configure_logging
 from .settings import Settings
 
@@ -69,6 +70,28 @@ def check() -> None:
             a + ("" if llm.has_key(llm.config.models[a].provider) else " (no key)") for a in aliases
         ]
         typer.echo(f"  {task:18} " + " -> ".join(marks))
+
+
+@app.command()
+def ping(
+    task: Annotated[
+        str, typer.Argument(help="Task whose route is tried; unknown tasks use the default.")
+    ] = DEFAULT_ROUTE,
+) -> None:
+    """Send one tiny request to check keys. This is a real, billed call (it is in the ledger)."""
+    llm = _load()
+    if task not in llm.config.routes:
+        typer.echo(f"No route for {task!r}; using the {DEFAULT_ROUTE!r} route.", err=True)
+    try:
+        reply, record = llm.ping(task)
+    except LLMError as e:
+        typer.echo(str(e), err=True)
+        raise typer.Exit(code=1) from e
+    typer.echo(f"Answered by  {record.model} ({record.provider}: {record.model_id})")
+    typer.echo(f"Latency      {record.seconds:.2f} s")
+    typer.echo(f"Tokens       {record.input_tokens} in, {record.output_tokens} out")
+    typer.echo(f"Cost         ${record.cost_usd:.6f}")
+    typer.echo(f"Reply        {' '.join(reply.split())[:80]}")
 
 
 def _cap_line(label: str, spent: float, cap: float) -> str:

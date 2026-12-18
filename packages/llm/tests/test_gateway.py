@@ -260,3 +260,27 @@ def test_reported_cost_only_numbers() -> None:
     assert _reported_cost(ModelResponse(parts=[], provider_details={"cost": "1"})) is None
     assert _reported_cost(ModelResponse(parts=[], provider_details={"cost": True})) is None
     assert _reported_cost(ModelResponse(parts=[])) is None
+
+
+def reply(text: str, **response_kwargs: Any) -> Behaviour:
+    """A model function that answers with plain text."""
+
+    def fn(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        return ModelResponse(parts=[TextPart(text)], **response_kwargs)
+
+    return fn
+
+
+def test_ping_reports_the_model_that_answered(
+    config_path: Path, monkeypatch: pytest.MonkeyPatch, repo: Path, both_keys: None
+) -> None:
+    usage = RequestUsage(input_tokens=20, output_tokens=2)
+    factory = use(monkeypatch, {"cheap": fail(), "smart": reply("pong", usage=usage)})
+    llm = LLM.load(config_path)
+    text, record = llm.ping()
+    assert text == "pong"
+    assert factory.calls == {"cheap": 1, "smart": 1}
+    assert (record.task, record.model, record.provider) == ("default", "smart", "beta")
+    assert (record.input_tokens, record.output_tokens) == (20, 2)
+    assert record.cost_usd == pytest.approx((20 * 3.0 + 2 * 15.0) / 1e6)
+    assert read(repo / "data" / "usage.jsonl") == [record]

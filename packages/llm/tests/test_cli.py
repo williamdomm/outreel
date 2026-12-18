@@ -1,13 +1,15 @@
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import pytest
+from pydantic_ai.models.test import TestModel
 from typer.testing import CliRunner
 
-from outreel_llm import UsageRecord
+from outreel_llm import LLM, UsageRecord
 from outreel_llm.cli import app
-from outreel_llm.ledger import append
+from outreel_llm.ledger import append, read
 
 runner = CliRunner()
 
@@ -122,3 +124,55 @@ def test_invalid_config_is_one_line(config_path: Path) -> None:
         f"Invalid config file {config_path}: 1 validation error: providers.alpha.kind: "
     )
     assert result.stderr.count("\n") == 1
+
+
+@pytest.fixture
+def test_model(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Makes the CLI's gateway answer every task with Pydantic AI's ``TestModel``."""
+    load = LLM.load
+
+    def fake_load(config_path: Path | None = None, **_: object) -> LLM:
+        return load(config_path, model_override=TestModel(custom_output_text="pong"))
+
+    monkeypatch.setattr(LLM, "load", fake_load)
+
+
+@pytest.mark.usefixtures("test_model")
+def test_ping_prints_model_latency_tokens_and_cost(repo: Path) -> None:
+    result = runner.invoke(app, ["ping"])
+    assert result.exit_code == 0, result.output
+    assert "Answered by  test (test: test)" in result.stdout
+    assert "Latency      " in result.stdout
+    assert re.search(r"Tokens       \d+ in, \d+ out", result.stdout)
+    assert "Cost         $0.000000" in result.stdout
+    assert "Reply        pong" in result.stdout
+    records = read(repo / "data" / "usage.jsonl")
+    assert [(r.task, r.provider) for r in records] == [("default", "test")]
+
+
+@pytest.mark.usefixtures("test_model")
+def test_ping_named_task_is_recorded_under_it(repo: Path) -> None:
+    result = runner.invoke(app, ["ping", "solo"])
+    assert result.exit_code == 0, result.output
+    assert "No route" not in result.stderr
+    assert [r.task for r in read(repo / "data" / "usage.jsonl")] == ["solo"]
+
+
+@pytest.mark.usefixtures("test_model")
+def test_ping_unknown_task_warns_and_uses_default() -> None:
+    result = runner.invoke(app, ["ping", "nope"])
+    assert result.exit_code == 0, result.output
+    assert result.stderr.startswith("No route for 'nope'; using the 'default' route.\n")
+
+
+def test_ping_without_keys_is_one_error() -> None:
+    result = runner.invoke(app, ["ping"])
+    assert result.exit_code == 1
+    assert result.stderr.startswith("No API key set for any model routed to 'default'.")
+    assert result.stdout == ""
+
+
+def test_ping_help_says_it_is_billed() -> None:
+    result = runner.invoke(app, ["ping", "--help"])
+    assert result.exit_code == 0
+    assert "real, billed call" in result.output

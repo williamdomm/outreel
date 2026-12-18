@@ -78,9 +78,10 @@ Settings (environment or `.env`): `OUTREEL_LLM_CONFIG` (config path), `OUTREEL_L
 uv run outreel-llm check                  # providers, whether their keys are set, each task's route
 uv run outreel-llm usage --by task        # calls, tokens and USD from the ledger; also --by model / provider
 uv run outreel-llm usage --today          # only today's (UTC) calls, plus spending against each [limits] cap
+uv run outreel-llm ping [TASK]            # one tiny REAL request through TASK's route (default: "default")
 ```
 
-Neither command makes network calls. Logs go to stderr at `OUTREEL_LOG_LEVEL`.
+`check` and `usage` make no network calls. `ping` does: it sends one short prompt ("reply with pong") through the task's route, with the usual key skipping and fallbacks, and prints which model answered, the latency, the tokens and the cost. It is billed by the provider, written to the ledger and counted against the `[limits]` caps, like any other call. An unknown task uses the default route (with a note on stderr); no key, a reached cap or every model failing exits with status 1. In code: `reply, record = LLM.load().ping("video_script")`. Logs go to stderr at `OUTREEL_LOG_LEVEL`.
 
 ## Tests
 

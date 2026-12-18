@@ -50,6 +50,7 @@ To let an LLM write the script, add a key for at least one provider:
 ```bash
 cp .env.example .env          # OPENROUTER_API_KEY, ANTHROPIC_API_KEY or DEEPSEEK_API_KEY
 uv run outreel-llm check      # which providers are ready, which model serves each task
+uv run outreel-llm ping       # one tiny real (billed) request: which model answered, latency, tokens, cost
 uv run outreel-studio script apps/studio/examples/demo/product.json   # writes script.json for you to review
 uv run outreel-studio script apps/studio/examples/demo/product.json --variants 3   # or script.v1..v3.json, three different hooks
 ```
