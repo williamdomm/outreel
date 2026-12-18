@@ -79,7 +79,7 @@ Standards and tools are set in [ADR-0009](../adr/0009-engineering-standards-and-
 | NFR-10 Lint | No lint findings (Ruff rule set in `pyproject.toml`, pydocstyle with Google convention) | `uv run ruff check .` exits 0 |
 | NFR-11 Format | All Python formatted by the Ruff formatter, line length 100 | `uv run ruff format --check .` exits 0 |
 | NFR-12 Types | mypy strict passes on every package's `src/` and tests, with the Pydantic plugin; untyped third-party modules declared in config, no blanket `type: ignore` | `uv run mypy` exits 0 |
-| NFR-13 Test coverage | Line coverage of `outreel_llm` ≥ 85 %; combined `outreel_llm` + `outreel_studio` ≥ 80 % (network- and ffmpeg-bound `tts.py` and `render.py` excluded and covered by the demo render) | `uv run pytest --cov` with `fail_under = 80` in `pyproject.toml` |
+| NFR-13 Test coverage | Line coverage of `outreel_llm` ≥ 85 %; combined `outreel_llm` + `outreel_studio` ≥ 80 % (network-bound `tts.py` excluded; `render.py` covered by a hermetic end-to-end render with the bundled ffmpeg and a stubbed TTS) | `uv run pytest --cov` with `fail_under = 80` in `pyproject.toml` |
 | NFR-14 Hermetic tests | Unit tests need no network, no API keys and no real LLM call; the full suite runs in under 60 s on a laptop | Pydantic AI test models; CI has no secrets |
 | NFR-15 Continuous integration | Every push and pull request runs lint, format check, type check and tests on Python 3.11 and 3.12 on Ubuntu and on Python 3.12 on macOS | GitHub Actions workflow green |
 | NFR-16 Reproducible dependencies | Dependencies locked; updates proposed automatically; new libraries are maintained, widely used and typed | `uv lock --check` in CI; Dependabot for uv and GitHub Actions |

@@ -30,7 +30,7 @@ uv run pre-commit run --all-files   # everything above that runs as a hook, plus
 
 `uv run ruff check . --fix` and `uv run ruff format .` fix most lint and format findings for you.
 
-The end-to-end demo render needs network (Edge TTS) and macOS fonts, so it is a manual check rather than a CI job. Run it when you touch `outreel_studio`:
+`uv run pytest` includes a hermetic end-to-end render (`apps/studio/tests/test_render_e2e.py`, marker `render`, a few seconds; skip it with `-m "not render"`): two scenes through the bundled ffmpeg with a stubbed TTS, then the output is probed for size, H.264, AAC and duration. The demo render with real Edge TTS needs network, so it stays a manual check. Run it when you touch `outreel_studio`:
 
 ```bash
 uv run python apps/studio/examples/demo/make_images.py

@@ -1,0 +1,115 @@
+"""End-to-end render of a 2-scene video with the real bundled ffmpeg and a stubbed TTS.
+
+Edge TTS is replaced by a fake that writes a short sine-tone MP3 with ffmpeg and returns
+made-up word timings, so the test needs no network. The subtitle font is looked up in an
+empty folder, so libass substitutes whatever font the machine has: the test checks the
+container, codecs, size and length of the output, never how the text looks.
+"""
+
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+import pytest
+from PIL import Image
+
+from outreel_studio import ffmpeg, tts
+from outreel_studio.layout import Aspect, layout_for
+from outreel_studio.models import Scene, Script
+from outreel_studio.render import render
+from outreel_studio.settings import StudioSettings
+
+pytestmark = pytest.mark.render
+
+WORD_SECONDS = 0.3
+"""Length of each fake spoken word."""
+
+
+async def fake_speak(text: str, voice: str, rate: str, mp3: Path) -> list[tuple[str, float, float]]:
+    """Stands in for `tts._speak`: a 440 Hz tone as long as the words, plus their timings."""
+    words = text.split()
+    ffmpeg.run(
+        [
+            "-f",
+            "lavfi",
+            "-i",
+            f"sine=frequency=440:duration={len(words) * WORD_SECONDS:.2f}",
+            "-c:a",
+            "libmp3lame",
+            "-b:a",
+            "64k",
+            str(mp3),
+        ]
+    )
+    return [(w, i * WORD_SECONDS, (i + 1) * WORD_SECONDS) for i, w in enumerate(words)]
+
+
+def probe(video: Path) -> str:
+    """Returns ffmpeg's description of a media file (``ffmpeg -i`` stderr).
+
+    imageio-ffmpeg bundles no ffprobe; ``ffmpeg -i`` with no output prints the same stream
+    summary and exits with status 1, so the error is expected and its message is the result.
+    """
+    with pytest.raises(RuntimeError) as info:
+        ffmpeg.run(["-loglevel", "info", "-i", str(video)])
+    return str(info.value)
+
+
+def duration(info: str) -> float:
+    """Reads the ``Duration: HH:MM:SS.ss`` line of `probe` output in seconds."""
+    match = re.search(r"Duration: (\d+):(\d+):(\d+(?:\.\d+)?)", info)
+    assert match is not None, info
+    hours, minutes, seconds = match.groups()
+    return int(hours) * 3600 + int(minutes) * 60 + float(seconds)
+
+
+@pytest.fixture
+def images(tmp_path: Path) -> list[Path]:
+    """Two plain product photos, large enough to pass the image check."""
+    paths = []
+    for i, color in enumerate(["#d0402b", "#2b6fd0"]):
+        path = tmp_path / f"img_{i}.png"
+        Image.new("RGB", (600, 600), color).save(path)
+        paths.append(path)
+    return paths
+
+
+def test_render_two_scenes_end_to_end(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, images: list[Path]
+) -> None:
+    aspect = Aspect.PORTRAIT
+    monkeypatch.setattr(tts, "_speak", fake_speak)
+    script = Script(
+        title="Bottle",
+        scenes=[
+            Scene(text="Cold all day", image=0, headline="Ice"),
+            Scene(text="Hot all night long", image=1),
+        ],
+    )
+    empty_fonts = tmp_path / "fonts"
+    empty_fonts.mkdir()
+    out = tmp_path / "video.mp4"
+
+    result = render(
+        script,
+        images,
+        out,
+        settings=StudioSettings(fonts_dir=empty_fonts),
+        aspect=aspect,
+    )
+
+    assert result == out
+    assert out.stat().st_size > 0
+    assert not (tmp_path / "video_work").exists()
+    info = probe(out)
+    width, height = layout_for(aspect).size
+    video = re.search(r"Video: (\w+).*?, (\d+)x(\d+)", info)
+    assert video is not None, info
+    assert video.group(1) == "h264"
+    assert (int(video.group(2)), int(video.group(3))) == (width, height)
+    assert re.search(r"Audio: aac", info), info
+    # Each scene is its words plus the gap after it.
+    words = sum(len(s.text.split()) for s in script.scenes)
+    expected = words * WORD_SECONDS + len(script.scenes) * tts.GAP_SECONDS
+    assert duration(info) == pytest.approx(expected, abs=0.25)

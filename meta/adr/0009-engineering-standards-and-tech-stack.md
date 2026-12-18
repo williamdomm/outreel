@@ -40,7 +40,7 @@ structlog was considered for logging; it is excellent for services shipping JSON
 | CI | GitHub Actions: lint, format check, type check, tests on Python 3.11 and 3.12 on Ubuntu, Python 3.12 on macOS | required on every push and pull request |
 | Dependency updates | Dependabot (uv and GitHub Actions ecosystems, weekly) | |
 
-Unit tests never touch the network, never need API keys and never call a real LLM (Pydantic AI `TestModel` / `FunctionModel`). The end-to-end demo render needs network (Edge TTS) and macOS fonts (libass `fontsdir`), so it is a documented manual check, not a CI job.
+Unit tests never touch the network, never need API keys and never call a real LLM (Pydantic AI `TestModel` / `FunctionModel`). The demo render with real Edge TTS needs network, so it stays a documented manual check; CI instead runs a hermetic end-to-end render (`apps/studio/tests/test_render_e2e.py`, marker `render`) with the bundled ffmpeg, a stubbed TTS and whatever font libass substitutes.
 
 **Project hygiene**
 

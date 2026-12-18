@@ -70,11 +70,15 @@ ignore_missing_imports = true
 testpaths = ["packages/llm/tests", "apps/studio/tests"]
 addopts = "--import-mode=importlib -ra"
 xfail_strict = true
+markers = [
+    "render: end-to-end render with the bundled ffmpeg and a stubbed TTS (deselect with -m 'not render')",
+]
 
 [tool.coverage.run]
 source = ["outreel_llm", "outreel_studio"]
 branch = true
-omit = ["*/outreel_studio/tts.py", "*/outreel_studio/render.py"]
+# The Edge TTS call in tts.py needs network; render.py is covered by test_render_e2e.py.
+omit = ["*/outreel_studio/tts.py"]
 
 [tool.coverage.report]
 # The gate from NFR-13: `pytest --cov` fails below this total, locally and in CI.

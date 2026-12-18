@@ -1,6 +1,7 @@
 # Lint, type check and test on every push and pull request (ADR-0009, NFR-15).
-# The end-to-end demo render is NOT run here: it needs network access (Edge TTS) and
-# macOS system fonts (libass fontsdir), so it stays a documented manual check.
+# pytest includes a hermetic end-to-end render (marker `render`: bundled ffmpeg, stubbed
+# TTS, substituted font) on every OS. The demo render with real Edge TTS needs network,
+# so it stays a documented manual check.
 name: CI
 
 on:

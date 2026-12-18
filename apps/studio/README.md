@@ -82,7 +82,7 @@ Tests live in `apps/studio/tests/` (models, image checks on temporary images, su
 uv run pytest apps/studio/tests
 ```
 
-`tts.py` and `render.py` need network and ffmpeg; the demo render above is their check.
+The suite includes `tests/test_render_e2e.py` (marker `render`, a few seconds): a 2-scene render through the bundled ffmpeg with a stubbed TTS, probed for size, H.264, AAC and duration. Only the Edge TTS call in `tts.py` needs network; the demo render above is its check.
 
 ## Notes
 

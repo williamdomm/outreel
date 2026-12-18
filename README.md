@@ -236,7 +236,7 @@ uv run pytest --cov                  # tests + coverage (fails below 80 %)
 uv run pre-commit run --all-files    # the hooks, plus whitespace / YAML / TOML checks
 ```
 
-Tests never call a real LLM and need no keys. The demo render (Quick start) needs network for Edge TTS, so it is a manual check when you touch the studio.
+Tests never call a real LLM and need no keys or network. They include a short end-to-end render through the bundled ffmpeg with a stubbed voiceover (marker `render`). The demo render with real Edge TTS (Quick start) needs network, so it is a manual check when you touch the studio.
 
 - [CONTRIBUTING.md](CONTRIBUTING.md): setup, code standards, commits and pull requests
 - [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md): how we work together
