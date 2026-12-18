@@ -221,7 +221,7 @@ uv sync                              # install every package and the dev tools
 uv run pre-commit install            # optional: run the checks on each commit
 ```
 
-A change is done when these pass; CI runs the same commands on Python 3.11 and 3.12, Ubuntu and macOS ([ADR-0009](meta/adr/0009-engineering-standards-and-tech-stack.md)):
+A change is done when these pass; CI runs the same commands on Python 3.11 and 3.12 on Ubuntu and on Python 3.12 on macOS ([ADR-0009](meta/adr/0009-engineering-standards-and-tech-stack.md)):
 
 ```bash
 uv lock --check                      # lockfile up to date

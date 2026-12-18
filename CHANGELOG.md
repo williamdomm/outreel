@@ -10,7 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - Development tooling as the definition of done (ADR-0009): Ruff lint and format, mypy in strict mode with the Pydantic plugin, pytest with pytest-cov, and pre-commit hooks, all configured in the root `pyproject.toml`.
-- GitHub Actions CI: lint, format check, `uv lock --check`, type check, and tests on Python 3.11 and 3.12 on Ubuntu and macOS.
+- GitHub Actions CI: lint, format check, `uv lock --check`, type check, and tests on Python 3.11 and 3.12 on Ubuntu and on Python 3.12 on macOS.
 - Dependabot updates for uv and GitHub Actions, weekly.
 - Project standards files: `.editorconfig`, `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md` (Contributor Covenant 2.1), `SECURITY.md`, `.github/CODEOWNERS`, issue templates and a pull request template.
 - `py.typed` markers in `outreel_llm`, `outreel_studio` and `outreel_agent`.

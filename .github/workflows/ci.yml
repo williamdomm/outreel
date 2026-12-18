@@ -51,6 +51,11 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest]
         python-version: ["3.11", "3.12"]
+        # One macOS job only: a second concurrent macOS job is never assigned a
+        # runner and gets cancelled. Python 3.11 is still covered on Ubuntu.
+        exclude:
+          - os: macos-latest
+            python-version: "3.11"
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10.4.2
