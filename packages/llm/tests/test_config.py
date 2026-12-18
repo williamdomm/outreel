@@ -159,3 +159,38 @@ def test_from_toml_model_validator_error_has_no_prefix(config_path: Path) -> Non
 
 def test_config_error_is_a_value_error() -> None:
     assert issubclass(ConfigError, ValueError)
+
+
+def test_limits_default_off(config_path: Path) -> None:
+    limits = LLMConfig.from_toml(config_path).limits
+    assert limits.daily_usd is None
+    assert limits.tasks == {}
+    assert not limits.enabled
+
+
+def test_limits_parsed(config_path: Path) -> None:
+    data = _raw(config_path)
+    data["limits"] = {"daily_usd": 5, "tasks": {"video_script": 2.5}}
+    limits = LLMConfig.model_validate(data).limits
+    assert limits.daily_usd == 5.0
+    assert limits.tasks == {"video_script": 2.5}
+    assert limits.enabled
+
+
+@pytest.mark.parametrize(
+    "limits",
+    [{"daily_usd": 0}, {"daily_usd": -1}, {"tasks": {"t": 0}}, {"monthly_usd": 9}],
+)
+def test_bad_limits_rejected(config_path: Path, limits: dict[str, Any]) -> None:
+    data = _raw(config_path)
+    data["limits"] = limits
+    with pytest.raises(ValidationError):
+        LLMConfig.model_validate(data)
+
+
+def test_limits_need_a_ledger(config_path: Path) -> None:
+    data = _raw(config_path)
+    data["limits"] = {"daily_usd": 1.0}
+    del data["ledger"]
+    with pytest.raises(ValidationError, match=r"limits need a ledger"):
+        LLMConfig.model_validate(data)

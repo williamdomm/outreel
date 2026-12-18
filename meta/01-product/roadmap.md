@@ -21,7 +21,7 @@ Exit criterion: 100 leads taken through the pipeline; reply rate measured.
 
 - Rate-limited email sending with unsubscribe (FR-A8)
 - Website enrichment and rule filters (FR-A2, A3), lead scoring (FR-A4)
-- Spending caps (FR-L8)
+- Spending caps (FR-L8, done)
 
 ## Later
 

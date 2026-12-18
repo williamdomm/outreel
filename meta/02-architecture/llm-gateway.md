@@ -24,9 +24,9 @@ draft = llm.generate(  # -> ScriptDraft, fully validated
 )
 ```
 
-Signatures: `LLM.load(config_path: Path | None = None, *, model_override: Model | None = None) -> LLM` and `LLM.generate(task: str, *, instructions: str, prompt: str, output_type: type[T], output_retries: int = 1) -> T`. `LLM.has_key(provider)` tells whether a provider's key was found. The package exports `LLM`, `ConfigError`, `LLMError`, `NoProviderAvailable`, `UsageRecord` and `configure_logging`; apps use nothing else.
+Signatures: `LLM.load(config_path: Path | None = None, *, model_override: Model | None = None) -> LLM` and `LLM.generate(task: str, *, instructions: str, prompt: str, output_type: type[T], output_retries: int = 1) -> T`. `LLM.has_key(provider)` tells whether a provider's key was found. The package exports `LLM`, `BudgetExceeded`, `ConfigError`, `LLMError`, `NoProviderAvailable`, `UsageRecord` and `configure_logging`; apps use nothing else.
 
-Callers name a **task**, never a provider or model. Failures raise `LLMError` (a `RuntimeError`) carrying every attempted model's error; `NoProviderAvailable` (a subclass) means no model on the route has a key and names the environment variables to set. `LLM.load` raises `ConfigError` (a `ValueError`) when `config/llm.toml` is missing, unreadable, not valid TOML or fails validation; its message is one line naming the file and the problem (TOML line and column, or each validation error as `location: message`).
+Callers name a **task**, never a provider or model. Failures raise `LLMError` (a `RuntimeError`) carrying every attempted model's error; `NoProviderAvailable` (a subclass) means no model on the route has a key and names the environment variables to set; `BudgetExceeded` (a subclass) means a daily spending cap is reached and no model was called (see [Spending caps](#spending-caps)). `LLM.load` raises `ConfigError` (a `ValueError`) when `config/llm.toml` is missing, unreadable, not valid TOML or fails validation; its message is one line naming the file and the problem (TOML line and column, or each validation error as `location: message`).
 
 For tests, `LLM.load(model_override=TestModel())` (or a `FunctionModel`) serves every task without keys or network; calls are still written to the ledger with provider `test`.
 
@@ -34,14 +34,14 @@ For tests, `LLM.load(model_override=TestModel())` (or a `FunctionModel`) serves 
 
 | Module | Role |
 |---|---|
-| `__init__.py` | The public surface: `LLM`, `ConfigError`, `LLMError`, `NoProviderAvailable`, `UsageRecord`, `configure_logging` |
-| `config.py` | Pydantic v2 models of `config/llm.toml`: `LLMConfig`, `ProviderConfig`, `ModelConfig`, `Price`, `LedgerConfig`; unknown keys rejected; models checked against providers and routes against models; `find_config()`; `ConfigError` for a missing or invalid file |
+| `__init__.py` | The public surface: `LLM`, `BudgetExceeded`, `ConfigError`, `LLMError`, `NoProviderAvailable`, `UsageRecord`, `configure_logging` |
+| `config.py` | Pydantic v2 models of `config/llm.toml`: `LLMConfig`, `ProviderConfig`, `ModelConfig`, `Price`, `LedgerConfig`, `LimitsConfig`; unknown keys rejected; models checked against providers and routes against models; `find_config()`; `ConfigError` for a missing or invalid file |
 | `settings.py` | `Settings` (pydantic-settings, `OUTREEL_` prefix, `.env`): `llm_config`, `log_level`; `resolve_api_key()` reads the variable named by `api_key_env` from the environment, then the repository-root and working-directory `.env`, as a `SecretStr` |
 | `models.py` | Model factory: `AnthropicModel` + `AnthropicProvider` or `OpenAIChatModel` + `OpenAIProvider`, each given `base_url` and `api_key` explicitly; per-model settings; output-mode mapping |
-| `gateway.py` | `LLM`: route resolution, `FallbackModel`, `Agent.run_sync`, which alias answered, cost, ledger, one INFO log line per call |
-| `ledger.py` | `UsageRecord` and the JSONL `append()` / `read()` (old rows stay readable) |
+| `gateway.py` | `LLM`: spending-cap check (`check_budget`, `BudgetExceeded`), route resolution, `FallbackModel`, `Agent.run_sync`, which alias answered, cost, ledger, one INFO log line per call |
+| `ledger.py` | `UsageRecord` (with its UTC `day`), the JSONL `append()` / `read()` (old rows stay readable), `today()`, `on_day()` and `spent()` for the caps |
 | `log.py` | `configure_logging()`: stdlib `logging` with `rich.logging.RichHandler` on stderr, used by the CLIs |
-| `cli.py` | Typer app: `outreel-llm check`, `outreel-llm usage --by task\|model\|provider` |
+| `cli.py` | Typer app: `outreel-llm check`, `outreel-llm usage --by task\|model\|provider [--today]` |
 
 ## Config model
 
@@ -89,6 +89,7 @@ Per-model settings map onto Pydantic AI model settings: `max_tokens` → `max_to
 ## Fallback algorithm
 
 ```
+check_budget(task)   # today's (UTC) ledger cost >= [limits] cap -> raise BudgetExceeded, no call
 models = route(task) or route("default")                  # ordered aliases from [routes]
 models = [m for m in models if key(provider(m)) is set]   # no call is made to a model without a key
 none  -> raise NoProviderAvailable (lists each skipped model and its env var)
@@ -128,6 +129,22 @@ ledger.append(UsageRecord(...)); log one INFO line; return result.output
 OpenRouter today: the gateway builds OpenRouter as a plain OpenAI-compatible model (`OpenAIChatModel`), which does not put OpenRouter's `usage.cost` into `provider_details`, so OpenRouter calls are priced from config. FR-L6 stays in progress until the reported charge reaches the gateway.
 
 Every successful call appends one JSON line to the ledger with `task`, `model` (alias), `model_id`, `provider`, `input_tokens`, `output_tokens`, `cache_read_tokens`, `cost_usd`, `seconds` and `at`. Prompt text and keys are never stored or logged. Failed calls are not recorded.
+
+## Spending caps
+
+`[limits]` in `config/llm.toml` is optional (FR-L8):
+
+```toml
+[limits]
+daily_usd = 5.0        # all tasks together, per UTC day
+
+[limits.tasks]
+video_script = 2.0     # one task, per UTC day
+```
+
+Before each call `LLM.check_budget(task)` reads the ledger, keeps the rows whose `at` falls on today's UTC date, and sums `cost_usd`: over all rows for `daily_usd`, over the task's rows for its `[limits.tasks]` entry (the task name as passed to `generate`, even when it runs on the default route). If a sum has reached its cap, `BudgetExceeded` is raised before any model is built or called, and nothing is written to the ledger. Its one-line message gives the spending, the cap and the config key to raise.
+
+The check runs before the call, not during it, so the call that crosses a cap still completes and the next one is refused; a day can end slightly over the cap by at most one call. Caps rely on the ledger, so a config with `[limits]` and no `[ledger] path` is rejected. Without `[limits]` the ledger is not read before calls. `outreel-llm usage --today` prints today's totals and each cap with the amount left (or `reached`).
 
 ## Testing
 

@@ -1,10 +1,10 @@
-"""Typed view of ``config/llm.toml``: providers, models, prices, routes and the ledger path."""
+"""Typed view of ``config/llm.toml``: providers, models, prices, routes, ledger and limits."""
 
 from __future__ import annotations
 
 import tomllib
 from pathlib import Path
-from typing import Any, Literal, Self
+from typing import Annotated, Any, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
@@ -139,6 +139,23 @@ class LedgerConfig(_Strict):
     path: Path | None = None
 
 
+class LimitsConfig(_Strict):
+    """The ``[limits]`` table: daily spending caps in USD, per UTC calendar day.
+
+    Attributes:
+        daily_usd: Cap on the total cost of all calls today; ``None`` means no cap.
+        tasks: Cap on today's cost of calls for one task, by task name.
+    """
+
+    daily_usd: float | None = Field(default=None, gt=0)
+    tasks: dict[str, Annotated[float, Field(gt=0)]] = Field(default_factory=dict)
+
+    @property
+    def enabled(self) -> bool:
+        """Whether any cap is set."""
+        return self.daily_usd is not None or bool(self.tasks)
+
+
 class LLMConfig(_Strict):
     """The whole ``config/llm.toml`` file, validated.
 
@@ -147,12 +164,14 @@ class LLMConfig(_Strict):
         models: Models by alias.
         routes: Ordered model aliases by task name; ``"default"`` is required.
         ledger: Where the cost ledger is written.
+        limits: Daily spending caps, checked against the ledger before each call.
     """
 
     providers: dict[str, ProviderConfig]
     models: dict[str, ModelConfig]
     routes: dict[str, list[str]]
     ledger: LedgerConfig = Field(default_factory=LedgerConfig)
+    limits: LimitsConfig = Field(default_factory=LimitsConfig)
 
     @model_validator(mode="before")
     @classmethod
@@ -183,6 +202,8 @@ class LLMConfig(_Strict):
                     raise ValueError(f"route {task!r}: unknown model {alias!r}")
         if DEFAULT_ROUTE not in self.routes:
             raise ValueError(f"config needs a routes.{DEFAULT_ROUTE} entry")
+        if self.limits.enabled and self.ledger.path is None:
+            raise ValueError("limits need a ledger: set [ledger] path")
         return self
 
     @classmethod

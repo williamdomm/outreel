@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from collections.abc import Iterable
+from datetime import UTC, date, datetime
 from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -10,6 +11,11 @@ from pydantic import BaseModel, ConfigDict, Field
 
 def _now() -> str:
     return datetime.now(UTC).isoformat(timespec="seconds")
+
+
+def today() -> date:
+    """Returns today's date in UTC, the day spending caps count against."""
+    return datetime.now(UTC).date()
 
 
 class UsageRecord(BaseModel):
@@ -42,6 +48,20 @@ class UsageRecord(BaseModel):
     seconds: float = 0.0
     at: str = Field(default_factory=_now)
 
+    @property
+    def day(self) -> date | None:
+        """The UTC date of `at`, or ``None`` when `at` is not an ISO 8601 time.
+
+        A time without an offset is taken as UTC.
+        """
+        try:
+            moment = datetime.fromisoformat(self.at)
+        except ValueError:
+            return None
+        if moment.tzinfo is None:
+            moment = moment.replace(tzinfo=UTC)
+        return moment.astimezone(UTC).date()
+
 
 def append(path: Path, record: UsageRecord) -> None:
     """Appends one record to the ledger, creating the file and its folder if needed.
@@ -68,3 +88,29 @@ def read(path: Path) -> list[UsageRecord]:
         return []
     lines = path.read_text(encoding="utf-8").splitlines()
     return [UsageRecord.model_validate_json(line) for line in lines if line.strip()]
+
+
+def on_day(records: Iterable[UsageRecord], day: date) -> list[UsageRecord]:
+    """Returns the records written on one UTC day.
+
+    Args:
+        records: Ledger records.
+        day: The UTC date to keep.
+
+    Returns:
+        The matching records, in order.
+    """
+    return [r for r in records if r.day == day]
+
+
+def spent(records: Iterable[UsageRecord], *, task: str | None = None) -> float:
+    """Sums the cost of records, optionally of one task only.
+
+    Args:
+        records: Ledger records.
+        task: Only count records of this task; ``None`` counts all.
+
+    Returns:
+        The total cost in USD.
+    """
+    return sum(r.cost_usd for r in records if task is None or r.task == task)

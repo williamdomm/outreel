@@ -71,16 +71,37 @@ def check() -> None:
         typer.echo(f"  {task:18} " + " -> ".join(marks))
 
 
+def _cap_line(label: str, spent: float, cap: float) -> str:
+    """Formats one cap as ``LABEL $SPENT of $CAP (left or reached)``."""
+    state = "reached" if spent >= cap else f"${cap - spent:.4f} left"
+    return f"{label:20} ${spent:.4f} of ${cap:.2f} ({state})"
+
+
 @app.command()
 def usage(
     by: Annotated[GroupBy, typer.Option(help="Ledger field to group by.")] = GroupBy.TASK,
+    today: Annotated[
+        bool,
+        typer.Option("--today", help="Only today's calls (UTC), with the [limits] caps."),
+    ] = False,
 ) -> None:
     """Sum calls, tokens and cost from the ledger."""
     llm = _load()
     records = ledger.read(llm.ledger_path) if llm.ledger_path is not None else []
+    day = ledger.today()
+    if today:
+        records = ledger.on_day(records, day)
+        typer.echo(f"Today ({day.isoformat()} UTC)")
     if not records:
-        typer.echo("No usage recorded yet.")
-        return
+        typer.echo("No usage recorded today." if today else "No usage recorded yet.")
+    else:
+        _print_totals(records, by)
+    if today:
+        _print_caps(llm, records)
+
+
+def _print_totals(records: list[ledger.UsageRecord], by: GroupBy) -> None:
+    """Prints calls, tokens and cost per ``by`` value, most expensive first, and a total."""
     totals: dict[str, list[float]] = defaultdict(lambda: [0, 0, 0, 0.0])
     for r in records:
         t = totals[getattr(r, by.value)]
@@ -95,3 +116,16 @@ def usage(
         f"{'total':20} {sum(t[0] for t in totals.values()):>6.0f} {'':>10} {'':>10} "
         f"{sum(t[3] for t in totals.values()):>10.4f}"
     )
+
+
+def _print_caps(llm: LLM, records: list[ledger.UsageRecord]) -> None:
+    """Prints today's spending against each ``[limits]`` cap, or that none is set."""
+    limits = llm.config.limits
+    if not limits.enabled:
+        typer.echo("\nNo spending cap set ([limits] in config/llm.toml).")
+        return
+    typer.echo("\nCaps (UTC day):")
+    if limits.daily_usd is not None:
+        typer.echo("  " + _cap_line("daily", ledger.spent(records), limits.daily_usd))
+    for task, cap in limits.tasks.items():
+        typer.echo("  " + _cap_line(f"task {task}", ledger.spent(records, task=task), cap))

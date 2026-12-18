@@ -1,10 +1,11 @@
 from __future__ import annotations
 
 import json
+from datetime import date
 from pathlib import Path
 
 from outreel_llm import UsageRecord
-from outreel_llm.ledger import append, read
+from outreel_llm.ledger import append, on_day, read, spent, today
 
 
 def test_round_trip(tmp_path: Path) -> None:
@@ -65,3 +66,23 @@ def test_reads_old_rows(tmp_path: Path) -> None:
     assert rows[0].at == "2026-12-01T10:00:00+00:00"
     assert rows[1].input_tokens == 0
     assert rows[1].cost_usd == 0.0
+
+
+def test_day_is_utc_date() -> None:
+    assert UsageRecord(task="t", model="m", at="2026-12-18T23:30:00-02:00").day == date(
+        2026, 12, 19
+    )
+    assert UsageRecord(task="t", model="m", at="2026-12-18T10:00:00").day == date(2026, 12, 18)
+    assert UsageRecord(task="t", model="m", at="yesterday").day is None
+
+
+def test_today_and_on_day_and_spent() -> None:
+    now = UsageRecord(task="a", model="m", cost_usd=0.5)
+    other = UsageRecord(task="b", model="m", cost_usd=0.25)
+    old = UsageRecord(task="a", model="m", cost_usd=9.0, at="2000-01-01T00:00:00+00:00")
+    assert now.day == today()
+    todays = on_day([now, old, other], today())
+    assert todays == [now, other]
+    assert spent(todays) == 0.75
+    assert spent(todays, task="a") == 0.5
+    assert spent([], task="a") == 0

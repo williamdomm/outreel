@@ -41,6 +41,7 @@ except LLMError as e:  # every model failed, or no valid output came back
 | `LLM.has_key(provider)` | Whether a provider's key is set. |
 | `LLMError` | A `RuntimeError`: every model failed, or no valid output came back. |
 | `NoProviderAvailable` | Subclass of `LLMError`: no model on the route has a key. |
+| `BudgetExceeded` | Subclass of `LLMError`: a `[limits]` daily cap is reached, so no model was called. Carries `task`, `scope` (`"daily"` or `"task"`), `spent_usd` and `cap_usd`. |
 | `ConfigError` | A `ValueError` from `LLM.load`: `config/llm.toml` is missing, not valid TOML (the message gives the line) or fails validation (errors summarised as `location: message`). The message is one line naming the file. |
 | `UsageRecord` | One ledger row (task, model alias, model id, provider, tokens, cost, seconds, time). |
 | `configure_logging(level)` | Rich log handler on stderr, for command lines; the library itself only logs through `logging.getLogger(__name__)`. |
@@ -65,6 +66,7 @@ Use `pydantic_ai.models.function.FunctionModel` when a test needs to control the
 | `[models.<alias>]` | `provider`, `id`, `price = { input, output, cache_read }` (USD per million tokens), `output` (`"native"` default, `"tool"`, `"prompted"`), `max_tokens` (default 8000), `effort` (Anthropic: `low` … `max`), `extra_body` |
 | `[routes]` | task = ordered list of model aliases; `default` is required |
 | `[ledger]` | `path` of the JSON Lines ledger, relative to the repository root |
+| `[limits]` (optional) | `daily_usd`: cap on today's (UTC) total cost; `[limits.tasks]`: `task = USD` caps for single tasks. Checked against the ledger before each call; needs `[ledger] path` |
 
 Unknown keys are errors. `base_url` is always passed to the client, so `ANTHROPIC_BASE_URL` or `OPENAI_BASE_URL` set in the shell never change where requests go.
 
@@ -75,6 +77,7 @@ Settings (environment or `.env`): `OUTREEL_LLM_CONFIG` (config path), `OUTREEL_L
 ```bash
 uv run outreel-llm check                  # providers, whether their keys are set, each task's route
 uv run outreel-llm usage --by task        # calls, tokens and USD from the ledger; also --by model / provider
+uv run outreel-llm usage --today          # only today's (UTC) calls, plus spending against each [limits] cap
 ```
 
 Neither command makes network calls. Logs go to stderr at `OUTREEL_LOG_LEVEL`.

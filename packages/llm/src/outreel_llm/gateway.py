@@ -1,4 +1,4 @@
-"""The `LLM` gateway: task routes, fallbacks, structured output and the cost ledger."""
+"""The `LLM` gateway: task routes, fallbacks, structured output, the cost ledger and caps."""
 
 from __future__ import annotations
 
@@ -45,6 +45,40 @@ class LLMError(RuntimeError):
 
 class NoProviderAvailable(LLMError):  # noqa: N818 -- public name kept for API stability.
     """No model routed to the task has an API key set."""
+
+
+class BudgetExceeded(LLMError):  # noqa: N818 -- reads as a state, like NoProviderAvailable.
+    """A daily spending cap from ``[limits]`` is reached; no model was called.
+
+    Attributes:
+        task: The task that was refused.
+        scope: ``"daily"`` for ``daily_usd``, or ``"task"`` for a ``[limits.tasks]`` cap.
+        spent_usd: What today's (UTC) ledger records add up to for that scope.
+        cap_usd: The cap that was reached.
+    """
+
+    def __init__(self, task: str, scope: str, spent_usd: float, cap_usd: float) -> None:
+        """Builds the error and its one-line message.
+
+        Args:
+            task: The task that was refused.
+            scope: ``"daily"`` or ``"task"``.
+            spent_usd: Today's spending for that scope.
+            cap_usd: The cap that was reached.
+        """
+        self.task = task
+        self.scope = scope
+        self.spent_usd = spent_usd
+        self.cap_usd = cap_usd
+        if scope == "task":
+            what, key = f"Daily cap for task {task!r}", f"[limits.tasks] {task}"
+        else:
+            what, key = "Daily spending cap", "[limits] daily_usd"
+        super().__init__(
+            f"{what} reached: ${spent_usd:.4f} spent today (UTC) of ${cap_usd:.2f}; "
+            f"{task!r} was not sent to any model. Raise {key} in config/llm.toml "
+            "or wait until 00:00 UTC."
+        )
 
 
 @dataclass(frozen=True)
@@ -151,9 +185,11 @@ class LLM:
             The validated output.
 
         Raises:
+            BudgetExceeded: A daily cap in ``[limits]`` is reached; no model is called.
             NoProviderAvailable: No model on the route has an API key.
             LLMError: Every model failed, or no valid output came back.
         """
+        self.check_budget(task)
         candidates = self._candidates(task)
         model: Model
         output: OutputSpec[T]
@@ -216,6 +252,32 @@ class LLM:
         if self.ledger_path is not None:
             ledger.append(self.ledger_path, record)
         return result.output
+
+    def check_budget(self, task: str) -> None:
+        """Checks today's (UTC) ledger spending against the ``[limits]`` caps.
+
+        The check runs before a call, so the call that crosses a cap still completes; the
+        next one is refused.
+
+        Args:
+            task: Task name about to be called.
+
+        Raises:
+            BudgetExceeded: Today's spending has reached ``daily_usd`` or the task's cap.
+        """
+        limits = self.config.limits
+        if not limits.enabled or self.ledger_path is None:
+            return
+        records = ledger.on_day(ledger.read(self.ledger_path), ledger.today())
+        if limits.daily_usd is not None:
+            total = ledger.spent(records)
+            if total >= limits.daily_usd:
+                raise BudgetExceeded(task, "daily", total, limits.daily_usd)
+        task_cap = limits.tasks.get(task)
+        if task_cap is not None:
+            task_total = ledger.spent(records, task=task)
+            if task_total >= task_cap:
+                raise BudgetExceeded(task, "task", task_total, task_cap)
 
     def _candidates(self, task: str) -> list[_Candidate]:
         """Returns the callable models for ``task`` in route order.

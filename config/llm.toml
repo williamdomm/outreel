@@ -14,11 +14,22 @@
 # - routes: task -> ordered list of models. Models whose provider has no key are skipped; if a
 #   model fails (network, rate limit, refusal, cut-off output), the next one is tried. Invalid
 #   output is sent back to the same call for one corrective retry.
+# - limits (optional): daily spending caps in USD per UTC day, summed from the ledger before
+#   every call. daily_usd caps all tasks together; [limits.tasks] caps single tasks by name.
+#   Once a cap is reached, calls fail with BudgetExceeded and nothing is sent to a provider;
+#   the call that crosses a cap still completes. Caps need a [ledger] path.
+#   `uv run outreel-llm usage --today` shows today's spending against each cap.
 #
 # Prices were copied by hand in Dec 2026 and change often: check the provider's pricing page.
 
 [ledger]
 path = "data/llm_usage.jsonl"
+
+# Uncomment to cap spending (USD per UTC day).
+# [limits]
+# daily_usd = 5.0
+# [limits.tasks]
+# video_script = 2.0
 
 # ---------------- providers ----------------
 
