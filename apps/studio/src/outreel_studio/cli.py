@@ -12,7 +12,7 @@ from typing import Annotated
 import typer
 from pydantic import ValidationError
 
-from outreel_llm import LLMError, configure_logging
+from outreel_llm import ConfigError, LLMError, configure_logging
 from outreel_llm.settings import Settings
 
 from .models import Product, Script
@@ -75,11 +75,12 @@ def _write_script(product: Product, out: Path) -> Script:
         The generated script.
 
     Raises:
-        typer.Exit: No model could write a valid script (status 1).
+        typer.Exit: ``config/llm.toml`` is missing or invalid, or no model could write a
+            valid script (status 1).
     """
     try:
         script = generate_script(product)
-    except (LLMError, ValueError) as e:
+    except (ConfigError, LLMError, ValueError) as e:
         raise _fail(str(e)) from e
     script.save(out)
     typer.echo(f"Script: {out}")

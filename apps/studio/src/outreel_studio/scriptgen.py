@@ -92,6 +92,7 @@ def generate_script(product: Product, llm: LLM | None = None) -> Script:
         A script whose scenes only use existing images.
 
     Raises:
+        outreel_llm.ConfigError: ``config/llm.toml`` is missing or invalid.
         outreel_llm.NoProviderAvailable: No model on the route has an API key.
         outreel_llm.LLMError: Every model failed or returned invalid output.
         ValueError: The script does not fit the product's images.

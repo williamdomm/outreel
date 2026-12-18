@@ -12,6 +12,7 @@ from typing import Annotated
 import typer
 
 from . import ledger
+from .config import ConfigError
 from .gateway import LLM
 from .log import configure_logging
 from .settings import Settings
@@ -32,6 +33,22 @@ class GroupBy(StrEnum):
     PROVIDER = "provider"
 
 
+def _load() -> LLM:
+    """Loads the gateway, turning a config problem into one message on stderr.
+
+    Returns:
+        The gateway.
+
+    Raises:
+        typer.Exit: ``config/llm.toml`` is missing or invalid (status 1).
+    """
+    try:
+        return LLM.load()
+    except ConfigError as e:
+        typer.echo(str(e), err=True)
+        raise typer.Exit(code=1) from e
+
+
 @app.callback()
 def _main() -> None:
     """Inspect LLM providers, routes and spending (config/llm.toml)."""
@@ -41,7 +58,7 @@ def _main() -> None:
 @app.command()
 def check() -> None:
     """Show providers, whether their keys are set, and each task's route."""
-    llm = LLM.load()
+    llm = _load()
     typer.echo("Providers:")
     for name, p in llm.config.providers.items():
         state = "ready" if llm.has_key(name) else f"no key (set {p.api_key_env})"
@@ -59,7 +76,7 @@ def usage(
     by: Annotated[GroupBy, typer.Option(help="Ledger field to group by.")] = GroupBy.TASK,
 ) -> None:
     """Sum calls, tokens and cost from the ledger."""
-    llm = LLM.load()
+    llm = _load()
     records = ledger.read(llm.ledger_path) if llm.ledger_path is not None else []
     if not records:
         typer.echo("No usage recorded yet.")

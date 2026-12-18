@@ -102,8 +102,7 @@ class LLM:
             The gateway.
 
         Raises:
-            FileNotFoundError: No config file was found.
-            pydantic.ValidationError: The config is invalid.
+            ConfigError: No config file was found, or it is unreadable or invalid.
         """
         path = config_path or find_config()
         root = path.resolve().parent.parent

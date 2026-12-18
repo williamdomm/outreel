@@ -6,7 +6,7 @@ import tomllib
 from pathlib import Path
 from typing import Any, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from .settings import Settings
 
@@ -21,6 +21,32 @@ OutputMode = Literal["native", "tool", "prompted"]
 
 ProviderKind = Literal["anthropic", "openai"]
 """API style of a provider: the Anthropic Messages API or an OpenAI-compatible chat API."""
+
+
+class ConfigError(ValueError):
+    """``config/llm.toml`` is missing, unreadable, not valid TOML or does not match the schema.
+
+    The message is one line that names the file and the problem, ready to show to a user.
+    """
+
+
+def _summarise(error: ValidationError) -> str:
+    """Formats validation errors as ``location: message`` items on one line.
+
+    Args:
+        error: The Pydantic validation error.
+
+    Returns:
+        E.g. ``"2 validation errors: models.cheap.output: Input should be 'native', ...; ..."``.
+    """
+    items = []
+    for err in error.errors():
+        message = err["msg"].removeprefix("Value error, ")
+        location = ".".join(str(part) for part in err["loc"])
+        items.append(f"{location}: {message}" if location else message)
+    count = len(items)
+    noun = "validation error" if count == 1 else "validation errors"
+    return f"{count} {noun}: " + "; ".join(items)
 
 
 class _Strict(BaseModel):
@@ -170,10 +196,23 @@ class LLMConfig(_Strict):
             The validated config.
 
         Raises:
-            pydantic.ValidationError: The file does not match the schema.
-            tomllib.TOMLDecodeError: The file is not valid TOML.
+            ConfigError: The file cannot be read, is not valid TOML or does not match the
+                schema; the message names the file and, for TOML errors, the line.
         """
-        return cls.model_validate(tomllib.loads(path.read_text(encoding="utf-8")))
+        try:
+            text = path.read_text(encoding="utf-8")
+        except FileNotFoundError as e:
+            raise ConfigError(f"Config file {path} does not exist.") from e
+        except (OSError, UnicodeDecodeError) as e:
+            raise ConfigError(f"Cannot read config file {path}: {e}") from e
+        try:
+            data = tomllib.loads(text)
+        except tomllib.TOMLDecodeError as e:
+            raise ConfigError(f"Invalid config file {path}: TOML syntax error: {e}") from e
+        try:
+            return cls.model_validate(data)
+        except ValidationError as e:
+            raise ConfigError(f"Invalid config file {path}: {_summarise(e)}") from e
 
     def route(self, task: str) -> list[ModelConfig]:
         """Returns the models routed to ``task`` in order, or the default route's.
@@ -201,7 +240,7 @@ def find_config(start: Path | None = None) -> Path:
         The path of the config file.
 
     Raises:
-        FileNotFoundError: No config file was found.
+        ConfigError: No config file was found.
     """
     override = Settings().llm_config
     if override is not None:
@@ -210,4 +249,6 @@ def find_config(start: Path | None = None) -> Path:
     for folder in (here, *here.parents):
         if (folder / CONFIG_NAME).exists():
             return folder / CONFIG_NAME
-    raise FileNotFoundError(f"Could not find {CONFIG_NAME} above {here}; set OUTREEL_LLM_CONFIG.")
+    raise ConfigError(
+        f"Could not find {CONFIG_NAME} in {here} or its parents; set OUTREEL_LLM_CONFIG."
+    )

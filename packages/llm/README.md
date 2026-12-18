@@ -41,6 +41,7 @@ except LLMError as e:  # every model failed, or no valid output came back
 | `LLM.has_key(provider)` | Whether a provider's key is set. |
 | `LLMError` | A `RuntimeError`: every model failed, or no valid output came back. |
 | `NoProviderAvailable` | Subclass of `LLMError`: no model on the route has a key. |
+| `ConfigError` | A `ValueError` from `LLM.load`: `config/llm.toml` is missing, not valid TOML (the message gives the line) or fails validation (errors summarised as `location: message`). The message is one line naming the file. |
 | `UsageRecord` | One ledger row (task, model alias, model id, provider, tokens, cost, seconds, time). |
 | `configure_logging(level)` | Rich log handler on stderr, for command lines; the library itself only logs through `logging.getLogger(__name__)`. |
 

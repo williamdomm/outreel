@@ -24,9 +24,9 @@ draft = llm.generate(  # -> ScriptDraft, fully validated
 )
 ```
 
-Signatures: `LLM.load(config_path: Path | None = None, *, model_override: Model | None = None) -> LLM` and `LLM.generate(task: str, *, instructions: str, prompt: str, output_type: type[T], output_retries: int = 1) -> T`. `LLM.has_key(provider)` tells whether a provider's key was found. The package exports `LLM`, `LLMError`, `NoProviderAvailable`, `UsageRecord` and `configure_logging`; apps use nothing else.
+Signatures: `LLM.load(config_path: Path | None = None, *, model_override: Model | None = None) -> LLM` and `LLM.generate(task: str, *, instructions: str, prompt: str, output_type: type[T], output_retries: int = 1) -> T`. `LLM.has_key(provider)` tells whether a provider's key was found. The package exports `LLM`, `ConfigError`, `LLMError`, `NoProviderAvailable`, `UsageRecord` and `configure_logging`; apps use nothing else.
 
-Callers name a **task**, never a provider or model. Failures raise `LLMError` (a `RuntimeError`) carrying every attempted model's error; `NoProviderAvailable` (a subclass) means no model on the route has a key and names the environment variables to set.
+Callers name a **task**, never a provider or model. Failures raise `LLMError` (a `RuntimeError`) carrying every attempted model's error; `NoProviderAvailable` (a subclass) means no model on the route has a key and names the environment variables to set. `LLM.load` raises `ConfigError` (a `ValueError`) when `config/llm.toml` is missing, unreadable, not valid TOML or fails validation; its message is one line naming the file and the problem (TOML line and column, or each validation error as `location: message`).
 
 For tests, `LLM.load(model_override=TestModel())` (or a `FunctionModel`) serves every task without keys or network; calls are still written to the ledger with provider `test`.
 
@@ -34,8 +34,8 @@ For tests, `LLM.load(model_override=TestModel())` (or a `FunctionModel`) serves 
 
 | Module | Role |
 |---|---|
-| `__init__.py` | The public surface: `LLM`, `LLMError`, `NoProviderAvailable`, `UsageRecord`, `configure_logging` |
-| `config.py` | Pydantic v2 models of `config/llm.toml`: `LLMConfig`, `ProviderConfig`, `ModelConfig`, `Price`, `LedgerConfig`; unknown keys rejected; models checked against providers and routes against models; `find_config()` |
+| `__init__.py` | The public surface: `LLM`, `ConfigError`, `LLMError`, `NoProviderAvailable`, `UsageRecord`, `configure_logging` |
+| `config.py` | Pydantic v2 models of `config/llm.toml`: `LLMConfig`, `ProviderConfig`, `ModelConfig`, `Price`, `LedgerConfig`; unknown keys rejected; models checked against providers and routes against models; `find_config()`; `ConfigError` for a missing or invalid file |
 | `settings.py` | `Settings` (pydantic-settings, `OUTREEL_` prefix, `.env`): `llm_config`, `log_level`; `resolve_api_key()` reads the variable named by `api_key_env` from the environment, then the repository-root and working-directory `.env`, as a `SecretStr` |
 | `models.py` | Model factory: `AnthropicModel` + `AnthropicProvider` or `OpenAIChatModel` + `OpenAIProvider`, each given `base_url` and `api_key` explicitly; per-model settings; output-mode mapping |
 | `gateway.py` | `LLM`: route resolution, `FallbackModel`, `Agent.run_sync`, which alias answered, cost, ledger, one INFO log line per call |

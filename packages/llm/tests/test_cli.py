@@ -80,3 +80,45 @@ def test_usage_by_model(repo: Path) -> None:
 def test_usage_rejects_unknown_field() -> None:
     result = runner.invoke(app, ["usage", "--by", "colour"])
     assert result.exit_code != 0
+
+
+@pytest.mark.parametrize("command", ["check", "usage"])
+def test_missing_config_is_one_line(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, command: str
+) -> None:
+    path = tmp_path / "absent.toml"
+    monkeypatch.setenv("OUTREEL_LLM_CONFIG", str(path))
+    result = runner.invoke(app, [command])
+    assert result.exit_code == 1
+    assert result.stderr == f"Config file {path} does not exist.\n"
+    assert result.stdout == ""
+    assert isinstance(result.exception, SystemExit)
+
+
+def test_no_config_found_is_one_line(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("OUTREEL_LLM_CONFIG")
+    result = runner.invoke(app, ["check"])
+    assert result.exit_code == 1
+    assert result.stderr.startswith("Could not find config/llm.toml in ")
+    assert result.stderr.count("\n") == 1
+
+
+def test_toml_syntax_error_is_one_line(config_path: Path) -> None:
+    config_path.write_text("[routes\n", encoding="utf-8")
+    result = runner.invoke(app, ["check"])
+    assert result.exit_code == 1
+    assert result.stderr.startswith(f"Invalid config file {config_path}: TOML syntax error: ")
+    assert "line 1" in result.stderr
+    assert result.stderr.count("\n") == 1
+    assert "Traceback" not in result.output
+
+
+def test_invalid_config_is_one_line(config_path: Path) -> None:
+    text = config_path.read_text(encoding="utf-8").replace('kind = "openai"', 'kind = "gopher"')
+    config_path.write_text(text, encoding="utf-8")
+    result = runner.invoke(app, ["usage"])
+    assert result.exit_code == 1
+    assert result.stderr.startswith(
+        f"Invalid config file {config_path}: 1 validation error: providers.alpha.kind: "
+    )
+    assert result.stderr.count("\n") == 1

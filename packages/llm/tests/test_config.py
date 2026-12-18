@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 import tomllib
 from pathlib import Path
 from typing import Any
@@ -7,7 +8,7 @@ from typing import Any
 import pytest
 from pydantic import ValidationError
 
-from outreel_llm.config import LLMConfig, Price, find_config
+from outreel_llm.config import ConfigError, LLMConfig, Price, find_config
 
 
 def _raw(config_path: Path) -> dict[str, Any]:
@@ -109,5 +110,52 @@ def test_find_config_walks_up(repo: Path) -> None:
 
 
 def test_find_config_missing(tmp_path: Path) -> None:
-    with pytest.raises(FileNotFoundError, match="OUTREEL_LLM_CONFIG"):
+    with pytest.raises(ConfigError, match="OUTREEL_LLM_CONFIG"):
         find_config(tmp_path / "cwd")
+
+
+def test_from_toml_missing_file(tmp_path: Path) -> None:
+    path = tmp_path / "nope.toml"
+    with pytest.raises(ConfigError, match=f"^Config file {re.escape(str(path))} does not exist"):
+        LLMConfig.from_toml(path)
+
+
+def test_from_toml_syntax_error_names_file_and_line(config_path: Path) -> None:
+    config_path.write_text('[routes]\ndefault = ["a"\nbroken =\n', encoding="utf-8")
+    with pytest.raises(ConfigError) as exc:
+        LLMConfig.from_toml(config_path)
+    message = str(exc.value)
+    assert message.startswith(f"Invalid config file {config_path}: TOML syntax error: ")
+    assert "line" in message
+    assert "\n" not in message
+    assert isinstance(exc.value.__cause__, tomllib.TOMLDecodeError)
+
+
+def test_from_toml_validation_errors_summarised(config_path: Path) -> None:
+    text = config_path.read_text(encoding="utf-8")
+    text = text.replace('output = "prompted"', 'output = "object"')
+    text = text.replace('effort = "low"', 'effort = "huge"')
+    config_path.write_text(text, encoding="utf-8")
+    with pytest.raises(ConfigError) as exc:
+        LLMConfig.from_toml(config_path)
+    message = str(exc.value)
+    assert message.startswith(f"Invalid config file {config_path}: 2 validation errors: ")
+    assert "models.cheap.output: Input should be" in message
+    assert "models.smart.effort: Input should be" in message
+    assert "\n" not in message
+    assert isinstance(exc.value.__cause__, ValidationError)
+
+
+def test_from_toml_model_validator_error_has_no_prefix(config_path: Path) -> None:
+    text = config_path.read_text(encoding="utf-8").replace('solo = ["smart"]', 'solo = ["ghost"]')
+    config_path.write_text(text, encoding="utf-8")
+    with pytest.raises(ConfigError) as exc:
+        LLMConfig.from_toml(config_path)
+    assert str(exc.value) == (
+        f"Invalid config file {config_path}: "
+        "1 validation error: route 'solo': unknown model 'ghost'"
+    )
+
+
+def test_config_error_is_a_value_error() -> None:
+    assert issubclass(ConfigError, ValueError)

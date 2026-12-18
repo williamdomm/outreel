@@ -150,6 +150,28 @@ def test_script_with_real_config_and_no_keys(brief: Path, tmp_path: Path) -> Non
     assert "Traceback" not in result.output
 
 
+def test_script_with_missing_config(brief: Path, tmp_path: Path) -> None:
+    """A missing config file is one message on stderr, not a traceback."""
+    path = tmp_path / "absent.toml"
+    result = runner.invoke(cli.app, ["script", str(brief)], env={"OUTREEL_LLM_CONFIG": str(path)})
+    assert result.exit_code == 1
+    assert result.stderr == f"Config file {path} does not exist.\n"
+    assert isinstance(result.exception, SystemExit)
+    assert not brief.with_name("script.json").exists()
+
+
+def test_make_with_invalid_config(brief: Path, tmp_path: Path) -> None:
+    """A TOML syntax error names the file and the line, on one line, before any render."""
+    path = tmp_path / "llm.toml"
+    path.write_text("[routes]\ndefault = \n", encoding="utf-8")
+    result = runner.invoke(cli.app, ["make", str(brief)], env={"OUTREEL_LLM_CONFIG": str(path)})
+    assert result.exit_code == 1
+    assert result.stderr.startswith(f"Invalid config file {path}: TOML syntax error: ")
+    assert "line 2" in result.stderr
+    assert result.stderr.count("\n") == 1
+    assert not brief.with_name("video.mp4").exists()
+
+
 def test_render(brief: Path, renders: list[dict[str, Any]]) -> None:
     script = _script_file(brief.parent)
     music = brief.parent / "track.mp3"

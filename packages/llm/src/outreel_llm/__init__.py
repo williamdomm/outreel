@@ -10,8 +10,16 @@ Example:
 Which provider and model serve a task is set in config/llm.toml, not in code.
 """
 
+from .config import ConfigError
 from .gateway import LLM, LLMError, NoProviderAvailable
 from .ledger import UsageRecord
 from .log import configure_logging
 
-__all__ = ["LLM", "LLMError", "NoProviderAvailable", "UsageRecord", "configure_logging"]
+__all__ = [
+    "LLM",
+    "ConfigError",
+    "LLMError",
+    "NoProviderAvailable",
+    "UsageRecord",
+    "configure_logging",
+]
