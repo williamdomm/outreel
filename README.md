@@ -199,7 +199,8 @@ Why these: [ADR-0008](meta/adr/0008-pydantic-ai-gateway.md) (Pydantic AI gateway
 - [ ] Agent: demo + intro drafting from a lead list, review queue, rate-limited email with unsubscribe
 - [ ] Agent: reply triage
 - [ ] Web UI
-- [ ] Linux / Windows font paths
+- [x] Subtitle fonts on macOS, Linux and Windows (`OUTREEL_FONTS_DIR`, `OUTREEL_SUBTITLE_FONT`)
+- [ ] Bundled open-licensed subtitle font
 
 Details and priorities: [meta/01-product/roadmap.md](meta/01-product/roadmap.md).
 

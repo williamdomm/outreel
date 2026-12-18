@@ -111,7 +111,7 @@ flowchart LR
 | Block | Responsibility | Modules | Depends on |
 |---|---|---|---|
 | **outreel-llm** | Load config, route a task to a model chain, call providers, validate structured output, record usage | `config` · `settings` · `models` · `gateway` · `ledger` · `log` · `cli` ([details](llm-gateway.md)) | Pydantic AI (`pydantic-ai-slim[anthropic,openai]`), Pydantic, pydantic-settings, python-dotenv, Rich, Typer |
-| **outreel-studio** | Brief → script → audio → clips → subtitles → MP4 | `models` · `scriptgen` · `tts` · `visuals` · `subtitles` · `ffmpeg` · `render` · `cli` ([details](studio-pipeline.md)) | outreel-llm, Pydantic, `edge-tts`, Pillow, `imageio-ffmpeg`, Typer |
+| **outreel-studio** | Brief → script → audio → clips → subtitles → MP4 | `models` · `settings` · `scriptgen` · `tts` · `visuals` · `subtitles` · `ffmpeg` · `render` · `cli` ([details](studio-pipeline.md)) | outreel-llm, Pydantic, pydantic-settings, `edge-tts`, Pillow, `imageio-ffmpeg`, Typer |
 | **outreel-agent** | Lead lifecycle from import to reply (planned; empty package today) | — ([design](agent-pipeline.md)) | outreel-llm, outreel-studio |
 
 Dependency rule: `agent → studio → llm`. Lower layers never import higher ones. Only `outreel-llm` talks to LLM providers.
@@ -205,7 +205,7 @@ No server component exists today; nothing is exposed to the internet.
 | Concern | Approach |
 |---|---|
 | **Configuration** | `config/llm.toml` (non-secret, committed), validated by Pydantic models that reject unknown keys. Found by walking up from the working directory or via `OUTREEL_LLM_CONFIG`. |
-| **Settings and secrets** | `Settings` (pydantic-settings, `OUTREEL_` prefix, `.env`) holds the config path and log level. Provider keys are looked up by the variable each provider names in `api_key_env`: process environment first, then the repository-root and working-directory `.env`; held as `SecretStr`, never copied into `os.environ`, logged or written to the ledger. Every provider's base URL is passed from config, so `ANTHROPIC_BASE_URL` / `OPENAI_BASE_URL` in the shell are never used. |
+| **Settings and secrets** | `Settings` (pydantic-settings, `OUTREEL_` prefix, `.env`) holds the config path and log level; the studio's `StudioSettings` holds the fonts folder and subtitle font (`OUTREEL_FONTS_DIR`, `OUTREEL_SUBTITLE_FONT`). Provider keys are looked up by the variable each provider names in `api_key_env`: process environment first, then the repository-root and working-directory `.env`; held as `SecretStr`, never copied into `os.environ`, logged or written to the ledger. Every provider's base URL is passed from config, so `ANTHROPIC_BASE_URL` / `OPENAI_BASE_URL` in the shell are never used. |
 | **Logging** | Libraries log through `logging.getLogger(__name__)`; only the command lines call `configure_logging()`, which installs a Rich handler on stderr. Level: `outreel-studio --log-level/-v`, else `OUTREEL_LOG_LEVEL`, default `INFO`. Results go to stdout. Each LLM call logs one INFO line (task, model, tokens, cost, seconds); prompt text is not logged. |
 | **Cost control** | Ledger per call; provider-reported cost used when the response carries it; prices in config otherwise; cheap default routes; stable prompt prefixes for caching. |
 | **Structured output** | A Pydantic model per call; per-model mode `native`, `tool` or `prompted`; Pydantic validates the whole object and Pydantic AI re-asks once on errors ([ADR-0008](../adr/0008-pydantic-ai-gateway.md)). Studio files (`product.json`, `script.json`) are Pydantic models too. |
@@ -230,7 +230,7 @@ No server component exists today; nothing is exposed to the internet.
 | Risk / debt | Impact | Mitigation |
 |---|---|---|
 | Edge TTS is an unofficial free endpoint | Voiceover could stop working | Add a TTS provider interface with paid fallbacks (ElevenLabs, Azure, OpenAI) |
-| Subtitle font path is macOS-specific | Wrong font on Linux/Windows | Bundle an open font or make the font dir configurable |
+| Subtitle font (Arial Black) is not installed on most Linux systems | libass substitutes another font, so the look differs | Fonts folder per platform and configurable (`OUTREEL_FONTS_DIR`, `OUTREEL_SUBTITLE_FONT`); a warning is logged before rendering. Remaining: bundle an open-licensed font |
 | Provider price tables in config go stale | Wrong cost estimates | Prefer provider-reported cost; review prices monthly |
 | OpenRouter's reported charge does not reach the gateway (OpenRouter is built as a plain OpenAI-compatible model) | Ledger cost is an estimate from config prices (FR-L6 in progress) | Review prices monthly; switch to the reported charge when available |
 | Platforms ship free generators | Studio alone has little value | Service positioning, hook variants, outreach demos ([ADR-0007](../adr/0007-service-first-positioning.md)) |

@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Dependabot updates for uv and GitHub Actions, weekly.
 - Project standards files: `.editorconfig`, `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md` (Contributor Covenant 2.1), `SECURITY.md`, `.github/CODEOWNERS`, issue templates and a pull request template.
 - `py.typed` markers in `outreel_llm`, `outreel_studio` and `outreel_agent`.
+- `outreel-studio` subtitle fonts on macOS, Linux and Windows: the fonts folder libass searches defaults per platform (`/System/Library/Fonts/Supplemental`, `/usr/share/fonts`, `C:/Windows/Fonts`) and can be set with `OUTREEL_FONTS_DIR`; the font family with `OUTREEL_SUBTITLE_FONT` (default `Arial Black`). Settings live in `outreel_studio.settings.StudioSettings` (pydantic-settings). A warning is logged before rendering when the font is not in the folder (libass then substitutes another font). The fonts folder is escaped for the ffmpeg filtergraph, so Windows drive letters work. Replaces the hard-coded macOS `FONTS_DIR` in `render.py`.
 - Unit tests for `outreel_studio`: models, subtitles, frame composition, script generation with a fake model and the CLI with `typer.testing.CliRunner`; no network, keys or real renders.
 
 ### Changed

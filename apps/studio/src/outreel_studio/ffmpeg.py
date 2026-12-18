@@ -13,6 +13,26 @@ logger = logging.getLogger(__name__)
 FFMPEG: str = imageio_ffmpeg.get_ffmpeg_exe()
 
 
+def filter_value(value: str) -> str:
+    r"""Escapes a filter option value for use inside an ``-vf`` / ``-filter_complex`` string.
+
+    Applies both levels of ffmpeg's filtergraph escaping: ``\``, ``'`` and ``:`` inside the
+    option value, then ``\``, ``'``, ``[``, ``]``, ``,`` and ``;`` for the graph, so a
+    Windows path such as ``C:/Windows/Fonts`` survives.
+
+    Args:
+        value: The raw option value, e.g. a folder path.
+
+    Returns:
+        The escaped value.
+    """
+    for char in "\\':":
+        value = value.replace(char, "\\" + char)
+    for char in "\\'[],;":
+        value = value.replace(char, "\\" + char)
+    return value
+
+
 def run(args: list[str], cwd: Path | None = None) -> None:
     """Runs ffmpeg quietly, overwriting outputs.
 

@@ -20,6 +20,7 @@ Status: ✅ done · 🚧 in progress · ⏳ planned. Priority: **M** must · **S
 | FR-S10 | Build the brief from a product URL or pasted description | S | ⏳ |
 | FR-S11 | Use client footage (video clips), not only stills | C | ⏳ |
 | FR-S12 | Other aspect ratios (1:1, 16:9) | C | ⏳ |
+| FR-S13 | Subtitle font and fonts folder configurable (`OUTREEL_SUBTITLE_FONT`, `OUTREEL_FONTS_DIR`), with a per-platform default folder on macOS, Linux and Windows and a warning when the font cannot be found | S | ✅ |
 
 ### LLM gateway
 

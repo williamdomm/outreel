@@ -8,14 +8,15 @@ from __future__ import annotations
 import logging
 from pathlib import Path
 
+from .settings import DEFAULT_FONT
 from .tts import SceneAudio, Word
 
 logger = logging.getLogger(__name__)
 
-FONT = "Arial Black"
+FONT = DEFAULT_FONT
 WORDS_PER_LINE = 3
 
-HEADER = f"""[Script Info]
+_HEADER = """[Script Info]
 ScriptType: v4.00+
 PlayResX: 1080
 PlayResY: 1920
@@ -24,12 +25,28 @@ ScaledBorderAndShadow: yes
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Sub,{FONT},86,&H00FFFFFF,&H00FFFFFF,&H00000000,&H64000000,0,0,0,0,100,100,0,0,1,7,3,2,60,60,560,1
-Style: Head,{FONT},96,&H00FFFFFF,&H00FFFFFF,&H00000000,&H64000000,0,0,0,0,100,100,0,0,1,8,4,8,60,60,120,1
+Style: Sub,{font},86,&H00FFFFFF,&H00FFFFFF,&H00000000,&H64000000,0,0,0,0,100,100,0,0,1,7,3,2,60,60,560,1
+Style: Head,{font},96,&H00FFFFFF,&H00FFFFFF,&H00000000,&H64000000,0,0,0,0,100,100,0,0,1,8,4,8,60,60,120,1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 """
+
+
+def header(font: str = FONT) -> str:
+    """Returns the ASS header (script info and styles) with a given font family.
+
+    Args:
+        font: Font family of the subtitles and headlines.
+
+    Returns:
+        The header, ending with the ``[Events]`` format line.
+    """
+    return _HEADER.format(font=font.replace(",", ""))
+
+
+HEADER = header()
+"""The header with the default font."""
 
 HIGHLIGHT = r"{\c&H00F2FF&\fscx110\fscy110}"  # yellow (ASS colours are BGR), slightly larger
 RESET = r"{\c&HFFFFFF&\fscx100\fscy100}"
@@ -48,7 +65,13 @@ def _clean(text: str) -> str:
     return text.replace("{", "").replace("}", "").replace("\\", "").upper()
 
 
-def write_ass(words: list[Word], scenes: list[SceneAudio], headlines: list[str], out: Path) -> None:
+def write_ass(
+    words: list[Word],
+    scenes: list[SceneAudio],
+    headlines: list[str],
+    out: Path,
+    font: str = FONT,
+) -> None:
     """Writes an ASS subtitle file with highlighted words and scene headlines.
 
     Args:
@@ -56,8 +79,9 @@ def write_ass(words: list[Word], scenes: list[SceneAudio], headlines: list[str],
         scenes: Scene timings, one per headline.
         headlines: Headline per scene; blank ones are skipped.
         out: Destination ``.ass`` file.
+        font: Font family of the subtitles and headlines.
     """
-    lines = [HEADER]
+    lines = [header(font)]
 
     for scene, headline in zip(scenes, headlines, strict=True):
         if headline.strip():

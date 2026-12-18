@@ -18,9 +18,10 @@ flowchart LR
 | `scriptgen.py` | `Product` → `Script` | System prompt rules (hook, brief-only facts, CTA, spoken style); `llm.generate("video_script", output_type=ScriptDraft)` returns a validated draft (no voice settings, so they keep their defaults); ~2.6 spoken words per second of target length |
 | `tts.py` | scene texts → `voice.wav`, scene timings, word timings | Edge TTS with `WordBoundary` events; 0.25 s gap after each scene; 44.1 kHz mono PCM joined in Python for exact timing |
 | `visuals.py` | photo → 1080×1920 frame → MP4 clip | Blurred, darkened backdrop; product contained (never cropped) in the middle band; zoom 1.00↔1.08 alternating per scene, rendered at 2× then scaled for smooth motion |
-| `subtitles.py` | word timings → `subs.ass` | 3 words per line; current word yellow and 110%; pop-in on each line; headlines in a top band |
-| `render.py` | all of the above → MP4 | ffmpeg concat demuxer; libass with the macOS fonts dir (Linux and Windows fonts are on the roadmap); music at 12% volume with 1.5 s fade-out; `-movflags +faststart`; progress (`1/4 Voiceover…` … `4/4 Final render…`) logged at INFO |
-| `ffmpeg.py` | — | Runs the ffmpeg binary bundled by `imageio-ffmpeg` |
+| `settings.py` | `OUTREEL_*` → `StudioSettings` | pydantic-settings: `fonts_dir` (`OUTREEL_FONTS_DIR`, default per platform: macOS `/System/Library/Fonts/Supplemental`, Linux `/usr/share/fonts`, Windows `C:/Windows/Fonts`) and `subtitle_font` (`OUTREEL_SUBTITLE_FONT`, default `Arial Black`); `check_font()` searches the folder for the family and logs a warning when it is missing |
+| `subtitles.py` | word timings → `subs.ass` | Styles use the configured font family; 3 words per line; current word yellow and 110%; pop-in on each line; headlines in a top band |
+| `render.py` | all of the above → MP4 | ffmpeg concat demuxer; libass with the configured fonts folder (escaped for the filtergraph, so Windows drive letters work); music at 12% volume with 1.5 s fade-out; `-movflags +faststart`; progress (`1/4 Voiceover…` … `4/4 Final render…`) logged at INFO |
+| `ffmpeg.py` | — | Runs the ffmpeg binary bundled by `imageio-ffmpeg`; `filter_value()` escapes option values inside a filter string |
 | `cli.py` | arguments → files | Typer app `outreel-studio` (`script`, `render`, `make`, global `--log-level/-v`); checks the brief and its images before any LLM call or rendering; errors print one message and exit with status 1 |
 
 ## Logging and errors

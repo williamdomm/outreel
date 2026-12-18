@@ -27,4 +27,4 @@ The operator works on a laptop without a GPU and wants zero setup beyond `uv syn
 
 - A 24 s video renders in ~36 s on CPU.
 - Edge TTS is an unofficial endpoint and could change: a TTS provider interface is on the roadmap.
-- libass needs a fonts directory; currently macOS-specific (`/System/Library/Fonts/Supplemental`).
+- libass needs a fonts directory. It is chosen per platform (macOS `/System/Library/Fonts/Supplemental`, Linux `/usr/share/fonts`, Windows `C:/Windows/Fonts`) and can be set with `OUTREEL_FONTS_DIR`; a missing subtitle font is logged as a warning and libass substitutes another one.

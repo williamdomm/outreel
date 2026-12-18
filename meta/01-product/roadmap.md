@@ -6,6 +6,7 @@ Ordered by what most improves the chance of landing the first paying clients.
 
 - Studio: brief → script → voice → subtitles → video (FR-S1…S8)
 - LLM gateway with routes, fallbacks and cost ledger (FR-L1…L5; FR-L6 in progress)
+- Subtitle fonts on macOS, Linux and Windows: per-platform fonts folder, `OUTREEL_FONTS_DIR` and `OUTREEL_SUBTITLE_FONT`, warning when the font is missing
 - **Engineering foundation** (done, NFR-10…19, [ADR-0008](../adr/0008-pydantic-ai-gateway.md), [ADR-0009](../adr/0009-engineering-standards-and-tech-stack.md)): gateway rebuilt on Pydantic AI, Pydantic models for config and studio files, Typer command lines with Rich logging, Ruff, mypy strict, hermetic pytest suite with an 80 % coverage gate, pre-commit, GitHub Actions CI and Dependabot
 
 ## Next: v0.2, "demo in every first message"
@@ -26,7 +27,7 @@ Exit criterion: 100 leads taken through the pipeline; reply rate measured.
 
 - Reply triage (FR-A10)
 - Client footage support (FR-S11), other aspect ratios (FR-S12)
-- Subtitle fonts on Linux and Windows (today the renderer uses the macOS fonts folder)
+- Bundle an open-licensed subtitle font so every platform renders the same look without installing Arial Black
 - Batch LLM mode (FR-L7)
 - Web UI; white-label mode for agencies
 - Hook performance records per niche: which hooks won, fed back into script prompts

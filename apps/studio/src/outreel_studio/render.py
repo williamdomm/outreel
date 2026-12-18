@@ -8,13 +8,9 @@ from pathlib import Path
 
 from . import ffmpeg, subtitles, tts, visuals
 from .models import Script
+from .settings import StudioSettings, check_font
 
 logger = logging.getLogger(__name__)
-
-# libass looks up the subtitle font (Arial Black) in this folder, which exists on macOS only.
-# Font folders for Linux and Windows are a roadmap item; on those systems, point this at a
-# folder that holds Arial Black (or change FONT in subtitles.py).
-FONTS_DIR = "/System/Library/Fonts/Supplemental"
 
 
 def render(
@@ -23,6 +19,7 @@ def render(
     out: Path,
     music: Path | None = None,
     keep_work: bool = False,
+    settings: StudioSettings | None = None,
 ) -> Path:
     """Renders a script into a vertical 9:16 MP4.
 
@@ -32,6 +29,7 @@ def render(
         out: Destination video file.
         music: Optional background music, mixed under the voice and faded out.
         keep_work: Keep the intermediate files in ``<out>_work/``.
+        settings: Fonts folder and subtitle font; read from ``OUTREEL_*`` when ``None``.
 
     Returns:
         The path of the rendered video.
@@ -41,6 +39,9 @@ def render(
         RuntimeError: ffmpeg failed.
     """
     script.check_images(len(images))
+    settings = settings if settings is not None else StudioSettings()
+    fonts_dir = settings.resolved_fonts_dir()
+    check_font(fonts_dir, settings.subtitle_font)
     work = out.with_suffix("").with_name(out.stem + "_work")
     work.mkdir(parents=True, exist_ok=True)
 
@@ -63,7 +64,8 @@ def render(
             f.write(f"file '{clip.name}'\n")
 
     logger.info("3/4 Subtitles…")
-    subtitles.write_ass(words, scene_audio, [s.headline for s in script.scenes], work / "subs.ass")
+    headlines = [s.headline for s in script.scenes]
+    subtitles.write_ass(words, scene_audio, headlines, work / "subs.ass", settings.subtitle_font)
 
     logger.info("4/4 Final render…")
     total = sum(a.duration for a in scene_audio)
@@ -84,7 +86,7 @@ def render(
         args += ["-map", "0:v", "-map", "1:a"]
     args += [
         "-vf",
-        f"ass=subs.ass:fontsdir={FONTS_DIR},format=yuv420p",
+        f"ass=subs.ass:fontsdir={ffmpeg.filter_value(fonts_dir.as_posix())},format=yuv420p",
         "-c:v",
         "libx264",
         "-preset",

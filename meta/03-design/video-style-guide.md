@@ -35,6 +35,7 @@ Background: the same photo, cover-fitted, Gaussian blur 40, brightness 55%.
 | Subtitle | Arial Black | 86 px | white; current word `#FFF200`-ish yellow at 110% | 7 px black / 3 px | UPPERCASE |
 | Headline | Arial Black | 96 px | white | 8 px black / 4 px | UPPERCASE |
 
+- The font family is configurable with `OUTREEL_SUBTITLE_FONT` (default Arial Black); pick a heavy sans-serif so the outlined uppercase text stays readable.
 - Subtitles: 3 words per line; a line pops in from 80% to 100% over 90 ms.
 - Headlines: ≤ 5 words, only on scenes where they add something (usually hook and CTA).
 

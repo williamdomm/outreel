@@ -10,6 +10,7 @@ dependencies = [
     "imageio-ffmpeg>=0.8.2",
     "pillow>=13.0.0",
     "pydantic>=2",
+    "pydantic-settings>=2.16.4",
     "typer>=0.29.3",
 ]
 

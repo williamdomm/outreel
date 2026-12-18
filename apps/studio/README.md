@@ -71,7 +71,7 @@ Both files are [Pydantic v2](https://docs.pydantic.dev/) models in `models.py`. 
 
 ## Tests
 
-Tests live in `apps/studio/tests/` (models, subtitles, frame composition, script generation with a Pydantic AI `FunctionModel`, the CLI with `typer.testing.CliRunner`). They need no network, keys or real renders. From the repository root:
+Tests live in `apps/studio/tests/` (models, subtitles, settings and font lookup, frame composition, script generation with a Pydantic AI `FunctionModel`, the CLI with `typer.testing.CliRunner`). They need no network, keys or real renders. From the repository root:
 
 ```bash
 uv run pytest apps/studio/tests
@@ -81,7 +81,14 @@ uv run pytest apps/studio/tests
 
 ## Notes
 
-- Subtitle font is Arial Black, looked up by libass in the macOS fonts folder (`/System/Library/Fonts/Supplemental`, `FONTS_DIR` in `render.py`). Linux and Windows font folders are on the roadmap; until then, point `FONTS_DIR` at a folder that holds Arial Black (or change `FONT` in `subtitles.py`).
+- **Subtitle font.** Subtitles and headlines use Arial Black by default. libass looks the font up in a fonts folder, chosen per platform unless you set one:
+
+  | Setting | Default |
+  |---|---|
+  | `OUTREEL_FONTS_DIR` | macOS `/System/Library/Fonts/Supplemental`, Linux `/usr/share/fonts`, Windows `C:/Windows/Fonts` |
+  | `OUTREEL_SUBTITLE_FONT` | `Arial Black` (a font family name, not a file name) |
+
+  Both are read from the environment or `.env` in the working directory (`StudioSettings` in `settings.py`). Before rendering, the folder and its subfolders are searched for the family (by file name, then by the name stored in each font file). If it is missing, a warning is logged and libass substitutes another font, so the video still renders. Arial Black is not installed on most Linux systems: install it (for example the `ttf-mscorefonts-installer` package), or set `OUTREEL_SUBTITLE_FONT` to a bold font you have, such as `DejaVu Sans`.
 
 ## Rules for client work
 
