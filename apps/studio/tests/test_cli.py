@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from PIL import Image
 from typer.testing import CliRunner
 
 from outreel_llm import LLM, NoProviderAvailable
@@ -37,8 +38,12 @@ def brief(tmp_path: Path) -> Path:
     folder = tmp_path / "product"
     folder.mkdir()
     for name in IMAGES:
-        (folder / name).write_bytes(b"jpg")
+        _write_image(folder / name)
     return _write_brief(folder / "product.json", IMAGES)
+
+
+def _write_image(path: Path, size: tuple[int, int] = (400, 400)) -> None:
+    Image.new("RGB", size, (30, 120, 200)).save(path, format="JPEG")
 
 
 def _write_brief(path: Path, images: list[str]) -> Path:
@@ -209,9 +214,46 @@ def test_missing_images(brief: Path, renders: list[dict[str, Any]]) -> None:
     (brief.parent / "b.jpg").unlink()
     result = runner.invoke(cli.app, ["render", str(brief), str(script)])
     assert result.exit_code == 1
-    assert "Missing product images:" in result.stderr
-    assert str((brief.parent / "b.jpg").resolve()) in result.stderr
+    assert "Product images cannot be used:" in result.stderr
+    assert f"{(brief.parent / 'b.jpg').resolve()}: file does not exist" in result.stderr
+    assert isinstance(result.exception, SystemExit)
     assert not renders
+
+
+def test_unreadable_images_reported_together(brief: Path, renders: list[dict[str, Any]]) -> None:
+    script = _script_file(brief.parent)
+    (brief.parent / "a.jpg").write_bytes(b"not an image")
+    (brief.parent / "c.jpg").unlink()
+    result = runner.invoke(cli.app, ["render", str(brief), str(script)])
+    assert result.exit_code == 1
+    assert f"{(brief.parent / 'a.jpg').resolve()}: not an image Pillow can read" in (result.stderr)
+    assert f"{(brief.parent / 'c.jpg').resolve()}: file does not exist" in result.stderr
+    assert "Traceback" not in result.output
+    assert not renders
+
+
+def test_script_checks_images_before_the_llm(monkeypatch: pytest.MonkeyPatch, brief: Path) -> None:
+    def unreachable(product: Product) -> Script:
+        raise AssertionError("the LLM must not be called")
+
+    monkeypatch.setattr(cli, "generate_script", unreachable)
+    (brief.parent / "d.jpg").write_bytes(b"")
+    result = runner.invoke(cli.app, ["make", str(brief)])
+    assert result.exit_code == 1
+    assert "d.jpg: not an image Pillow can read" in result.stderr
+    assert not brief.with_name("script.json").exists()
+
+
+def test_small_image_warns_and_renders(
+    brief: Path, renders: list[dict[str, Any]], caplog: pytest.LogCaptureFixture
+) -> None:
+    script = _script_file(brief.parent)
+    _write_image(brief.parent / "b.jpg", (640, 300))
+    result = runner.invoke(cli.app, ["render", str(brief), str(script)])
+    assert result.exit_code == 0, result.output
+    assert len(renders) == 1
+    (record,) = [r for r in caplog.records if r.levelname == "WARNING"]
+    assert "b.jpg is only 640x300 px" in record.getMessage()
 
 
 def test_invalid_brief(brief: Path) -> None:
@@ -258,7 +300,7 @@ def test_demo_brief_resolves_images(tmp_path: Path, renders: list[dict[str, Any]
     folder = tmp_path / "demo"
     shutil.copytree(DEMO, folder, ignore=shutil.ignore_patterns("video*"))
     for name in Product.load(folder / "product.json").images:
-        (folder / name).write_bytes(b"jpg")
+        _write_image(folder / name)
     result = runner.invoke(
         cli.app, ["render", str(folder / "product.json"), str(folder / "script.json")]
     )

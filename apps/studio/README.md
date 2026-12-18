@@ -48,7 +48,7 @@ Global option, placed before the command: `-v/--log-level LEVEL` (for example `u
 
 - **stdout:** result paths only (`Script: …`, `Video: …`, `Caption: …`).
 - **stderr:** progress and diagnostics as log lines through Rich (`1/4 Voiceover…` to `4/4 Final render…`, one line per LLM call with model, tokens and cost).
-- **Exit status:** `0` on success; `1` with one message on stderr for an invalid or missing `product.json` or `script.json`, a missing image, a script that does not fit the images, or a failed LLM call (including no API key for the `video_script` route); `2` for a usage error reported by Typer (unknown option, missing argument).
+- **Exit status:** `0` on success; `1` with one message on stderr for an invalid or missing `product.json` or `script.json`, a missing image or a file Pillow cannot read as an image (all such images are listed in one message), a script that does not fit the images, or a failed LLM call (including no API key for the `video_script` route); `2` for a usage error reported by Typer (unknown option, missing argument).
 
 ## Data models
 
@@ -67,11 +67,13 @@ Both files are [Pydantic v2](https://docs.pydantic.dev/) models in `models.py`. 
 | `voice`, `rate` | Edge TTS voice and speed, e.g. `en-US-AndrewMultilingualNeural`, `+10%` (defaults `en-US-AvaMultilingualNeural`, `+8%`) |
 | `caption`, `hashtags` | post text written to `video.txt` |
 
+Before any LLM call, TTS or rendering, every image in the brief is opened and fully decoded with Pillow (`images.check_images()`): a missing file, a folder, or a file that is not a readable image is an error, and all such images are reported together. An image whose shorter side is under 400 px is only a warning (logged on stderr): it still renders, but is scaled up and may look blurry.
+
 `Script.check_images(n)` runs before any rendering and after script generation: the script needs at least one scene, every scene needs text, and every `image` index must exist. The LLM fills `ScriptDraft` (in `scriptgen.py`), which has no voice settings, so they keep their defaults.
 
 ## Tests
 
-Tests live in `apps/studio/tests/` (models, subtitles, settings and font lookup, frame composition, script generation with a Pydantic AI `FunctionModel`, the CLI with `typer.testing.CliRunner`). They need no network, keys or real renders. From the repository root:
+Tests live in `apps/studio/tests/` (models, image checks on temporary images, subtitles, settings and font lookup, frame composition, script generation with a Pydantic AI `FunctionModel`, the CLI with `typer.testing.CliRunner`). They need no network, keys or real renders. From the repository root:
 
 ```bash
 uv run pytest apps/studio/tests

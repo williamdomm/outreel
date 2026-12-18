@@ -7,6 +7,7 @@ import shutil
 from pathlib import Path
 
 from . import ffmpeg, subtitles, tts, visuals
+from .images import check_images
 from .models import Script
 from .settings import StudioSettings, check_font
 
@@ -35,10 +36,12 @@ def render(
         The path of the rendered video.
 
     Raises:
-        ValueError: The script does not fit the images.
+        ValueError: The script does not fit the images, or an image is missing or
+            unreadable (``outreel_studio.images.ImageCheckError``).
         RuntimeError: ffmpeg failed.
     """
     script.check_images(len(images))
+    check_images(images)  # warnings for small images are the caller's to show
     settings = settings if settings is not None else StudioSettings()
     fonts_dir = settings.resolved_fonts_dir()
     check_font(fonts_dir, settings.subtitle_font)

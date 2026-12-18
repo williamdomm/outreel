@@ -21,6 +21,7 @@ Status: ✅ done · 🚧 in progress · ⏳ planned. Priority: **M** must · **S
 | FR-S11 | Use client footage (video clips), not only stills | C | ⏳ |
 | FR-S12 | Other aspect ratios (1:1, 16:9) | C | ⏳ |
 | FR-S13 | Subtitle font and fonts folder configurable (`OUTREEL_SUBTITLE_FONT`, `OUTREEL_FONTS_DIR`), with a per-platform default folder on macOS, Linux and Windows and a warning when the font cannot be found | S | ✅ |
+| FR-S14 | Check every product image before any LLM call, TTS or rendering: a missing or unreadable image is an error listing all bad images; an image under 400 px on its shorter side is a warning | S | ✅ |
 
 ### LLM gateway
 

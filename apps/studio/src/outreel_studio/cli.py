@@ -15,6 +15,7 @@ from pydantic import ValidationError
 from outreel_llm import ConfigError, LLMError, configure_logging
 from outreel_llm.settings import Settings
 
+from .images import ImageCheckError, check_images
 from .models import Product, Script
 from .render import render
 from .scriptgen import generate_script
@@ -41,7 +42,9 @@ def _fail(message: str) -> typer.Exit:
 
 
 def _load_product(brief: Path) -> tuple[Product, list[Path]]:
-    """Loads the brief and resolves its images relative to the brief file.
+    """Loads the brief, resolves its images relative to the brief file and checks them.
+
+    Every image is opened with Pillow; small images are logged as warnings.
 
     Args:
         brief: The ``product.json`` file.
@@ -50,7 +53,7 @@ def _load_product(brief: Path) -> tuple[Product, list[Path]]:
         The brief and the absolute paths of its images.
 
     Raises:
-        typer.Exit: The brief is invalid or an image is missing (status 1).
+        typer.Exit: The brief is invalid, or an image is missing or unreadable (status 1).
     """
     try:
         product = Product.load(brief)
@@ -58,9 +61,12 @@ def _load_product(brief: Path) -> tuple[Product, list[Path]]:
         raise _fail(f"Invalid product brief {brief}:\n{e}") from e
     paths = [(brief.parent / p).resolve() for p in product.images]
     logger.debug("Brief %s lists %d images", brief, len(paths))
-    missing = [str(p) for p in paths if not p.exists()]
-    if missing:
-        raise _fail("Missing product images:\n  " + "\n  ".join(missing))
+    try:
+        warnings = check_images(paths)
+    except ImageCheckError as e:
+        raise _fail(str(e)) from e
+    for warning in warnings:
+        logger.warning(warning)
     return product, paths
 
 
