@@ -1,6 +1,6 @@
 [project]
 name = "outreel-studio"
-version = "0.1.0"
+version = "0.2.0"
 description = "Turn a product brief and product photos into a vertical 9:16 promo video (script, voiceover, word-by-word subtitles)."
 requires-python = ">=3.11"
 license = "MIT"

@@ -1408,7 +1408,7 @@ wheels = [
 
 [[package]]
 name = "outreel"
-version = "0.1.0"
+version = "0.2.0"
 source = { virtual = "." }
 dependencies = [
     { name = "outreel-agent" },
@@ -1443,7 +1443,7 @@ dev = [
 
 [[package]]
 name = "outreel-agent"
-version = "0.1.0"
+version = "0.2.0"
 source = { editable = "apps/agent" }
 dependencies = [
     { name = "outreel-llm" },
@@ -1458,7 +1458,7 @@ requires-dist = [
 
 [[package]]
 name = "outreel-llm"
-version = "0.1.0"
+version = "0.2.0"
 source = { editable = "packages/llm" }
 dependencies = [
     { name = "pydantic" },
@@ -1481,7 +1481,7 @@ requires-dist = [
 
 [[package]]
 name = "outreel-studio"
-version = "0.1.0"
+version = "0.2.0"
 source = { editable = "apps/studio" }
 dependencies = [
     { name = "aiohttp" },

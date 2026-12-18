@@ -7,8 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-18
+
 ### Added
 
+- README expanded with the architecture, plus a `meta/` folder of product and design documents (vision, requirements, roadmap, SAD, design docs, ADRs) and the MIT license.
 - Development tooling as the definition of done (ADR-0009): Ruff lint and format, mypy in strict mode with the Pydantic plugin, pytest with pytest-cov, and pre-commit hooks, all configured in the root `pyproject.toml`.
 - GitHub Actions CI: lint, format check, `uv lock --check`, type check, and tests on Python 3.11 and 3.12 on Ubuntu and on Python 3.12 on macOS.
 - Dependabot updates for uv and GitHub Actions, weekly.
@@ -23,7 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `outreel-studio render` and `make` take `--aspect 9:16|1:1|16:9` (default `9:16`): 1080×1920, 1080×1080 or 1920×1080 output (FR-S12). Frame composition, the zoom clips and the ASS subtitles (`PlayResX`/`PlayResY`, font sizes, outlines, margins) follow the chosen layout, so the headline, product and subtitle bands never overlap; `render --dry-run` also prints an `Output: ASPECT, WxH` line. New module `outreel_studio.layout`; `visuals.compose_frame`, `visuals.make_clip`, `subtitles.header`, `subtitles.write_ass` and `render()` take the layout or aspect, defaulting to 9:16 (the removed `visuals.W` / `visuals.H` constants are `layout.DEFAULT_LAYOUT.size`). An unknown aspect is a usage error (exit status 2).
 - `outreel-studio script <brief> --variants N` (1–5, default 1) writes hook variants (FR-S9): with N above 1, one `video_script` LLM call returns N scripts that differ in the hook (scene 1) and angle, saved as `script.v1.json` … `script.vN.json` next to the brief or in the `-o` folder. The output model (`ScriptVariants`) fixes the count in its schema and rejects repeated hooks, so either mistake is sent back to the model once. New `scriptgen.generate_variants` and `VARIANTS_SYSTEM`; a `--variants` outside 1–5 is a usage error (exit status 2).
 - `outreel-llm` daily spending caps (FR-L8): optional `[limits]` in `config/llm.toml` with `daily_usd` (all tasks) and `[limits.tasks]` (`task = USD`), counted per UTC day from the ledger. Before each call the gateway sums today's ledger cost; once a cap is reached `LLM.generate` raises `BudgetExceeded` (a subclass of `LLMError`, exported from `outreel_llm`, with a one-line message) without calling any model, so `outreel-studio script` / `make` exit with status 1. The call that crosses a cap still completes. `[limits]` without a `[ledger] path` is a config error. `outreel-llm usage --today` shows only today's calls plus spending against each cap. New `ledger.today()`, `ledger.on_day()`, `ledger.spent()` and `UsageRecord.day`.
-- `outreel-llm ping [TASK]` checks that keys work with one tiny request through the task's route (default `default`; an unknown task uses the default route with a note on stderr) and prints which model answered, latency, tokens, cost and the reply. It is a real call: billed by the provider, written to the ledger and subject to the `[limits]` caps; no key, a reached cap or a failed call exits with status 1. New `LLM.ping(task)` returns the reply and its `UsageRecord`.
+- `outreel-llm ping [TASK]` (FR-L9) checks that keys work with one tiny request through the task's route (default `default`; an unknown task uses the default route with a note on stderr) and prints which model answered, latency, tokens, cost and the reply. It is a real call: billed by the provider, written to the ledger and subject to the `[limits]` caps; no key, a reached cap or a failed call exits with status 1. New `LLM.ping(task)` returns the reply and its `UsageRecord`.
 - `outreel-llm usage --since YYYY-MM-DD` counts only calls on or after that UTC day (inclusive; rows whose time cannot be parsed are left out), and `--json` prints the totals as one JSON object (`by`, `since`, `day`, `groups` with `key` / `calls` / `input_tokens` / `output_tokens` / `cost_usd`, `total`, and `caps` with `--today`) for scripts. `--since` works with `--by` and `--json`; a malformed date or `--since` together with `--today` is a usage error (exit status 2). New `ledger.since()`, `ledger.group()`, `ledger.Totals` and `ledger.GroupTotals`.
 - Hermetic end-to-end render test (`apps/studio/tests/test_render_e2e.py`, pytest marker `render`): two scenes rendered at 9:16 with the bundled ffmpeg and a stubbed Edge TTS (sine-tone MP3 and fake word timings), then probed for 1080×1920, H.264, AAC and duration; runs in CI on Ubuntu and macOS without depending on a specific font. `render.py` is no longer excluded from coverage.
 - Unit tests for `outreel_studio`: models, subtitles, frame composition, script generation with a fake model and the CLI with `typer.testing.CliRunner`; no network, keys or real renders.
@@ -44,4 +47,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `pytest --cov` fails below 80 % total coverage (`fail_under` in `pyproject.toml`), locally and in CI.
 - Docs: README, `apps/studio/README.md`, `apps/agent/README.md` and `meta/` brought in line with the new stack: CI, Ruff, mypy and Pydantic AI badges, a Tech stack section (ADR-0008, ADR-0009), the real repository layout, the `output = ...` config key, Typer commands and options, the global `--log-level/-v` flag, exit codes, logging on stderr, Pydantic data models, the testing approach (Pydantic AI `TestModel` / `FunctionModel`), fallback and retry behaviour, OpenRouter cost status (FR-L6) and an Engineering foundation roadmap item. New `packages/llm/README.md` documents the `outreel_llm` public API, config keys and CLI.
 
-[Unreleased]: https://github.com/williamdomm/outreel/commits/main
+## [0.1.0] - 2026-12-16
+
+### Added
+
+- First version of the uv workspace: `outreel-llm` (one call interface for every task, per-task routes with fallbacks across providers, a JSONL cost ledger and the `outreel-llm check` / `usage` commands), `outreel-studio` (product brief to script, Edge TTS voiceover, word-by-word subtitles and a 1080×1920 H.264/AAC video with the bundled ffmpeg; `script`, `render` and `make` commands) and a README-only `apps/agent` skeleton.
+
+[Unreleased]: https://github.com/williamdomm/outreel/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/williamdomm/outreel/compare/v0.1.0...v0.2.0
+[0.1.0]: https://github.com/williamdomm/outreel/releases/tag/v0.1.0

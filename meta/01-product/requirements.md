@@ -37,7 +37,8 @@ Status: ✅ done · 🚧 in progress · ⏳ planned. Priority: **M** must · **S
 | FR-L5 | Ledger of tokens, cost, latency per call; summaries by task, model, provider, from a given UTC day (`--since`), as a table or JSON (`--json`) | M | ✅ |
 | FR-L6 | Prefer the provider-reported charge (e.g. OpenRouter) over estimated cost | S | 🚧 |
 | FR-L7 | Batch mode for non-urgent bulk work at discounted rates | C | ⏳ |
-| FR-L8 | Spending cap per day / per task | S | ✅ |
+| FR-L8 | Spending cap per day / per task; `usage --today` shows today's spending against each cap | S | ✅ |
+| FR-L9 | Check that keys work with one tiny real request through a task's route, showing the model that answered, latency, tokens and cost (`outreel-llm ping`) | C | ✅ |
 
 FR-L6 note: the gateway already prefers a reported cost whenever a response carries one (`provider_details["cost"]`). OpenRouter is built as a plain OpenAI-compatible model (`OpenAIChatModel`), which does not pass OpenRouter's `usage.cost` through, so OpenRouter calls are priced from `config/llm.toml`.
 
