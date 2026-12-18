@@ -119,7 +119,7 @@ outreel/
 │   ├── src/outreel_llm/         config · settings · models · gateway · ledger · log · cli
 │   └── tests/                   TestModel / FunctionModel tests, no network or keys
 ├── apps/studio/                 outreel-studio: brief + photos → 9:16 video
-│   ├── src/outreel_studio/      models · scriptgen · tts · visuals · subtitles · ffmpeg · render · voices · cli
+│   ├── src/outreel_studio/      models · scriptgen · tts · visuals · subtitles · ffmpeg · render · plan · voices · cli
 │   ├── tests/                   models, subtitles, frames, script generation, CLI
 │   └── examples/demo/           sample brief, script and image generator
 ├── apps/agent/                  outreel-agent: outreach pipeline (planned)

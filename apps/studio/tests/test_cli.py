@@ -13,7 +13,7 @@ from PIL import Image
 from typer.testing import CliRunner
 
 from outreel_llm import LLM, NoProviderAvailable
-from outreel_studio import cli, tts
+from outreel_studio import cli, ffmpeg, tts
 from outreel_studio import render as render_module
 from outreel_studio.models import Product, Script
 from outreel_studio.scriptgen import generate_script
@@ -95,7 +95,7 @@ def test_help_lists_commands() -> None:
 def test_render_help_lists_options() -> None:
     result = runner.invoke(cli.app, ["render", "--help"])
     assert result.exit_code == 0
-    for word in ("--out", "-o", "--music", "--keep-work", "--voice", "--rate"):
+    for word in ("--out", "-o", "--music", "--keep-work", "--voice", "--rate", "--dry-run"):
         assert word in result.output
 
 
@@ -406,3 +406,72 @@ def test_override_reaches_edge_tts(monkeypatch: pytest.MonkeyPatch, brief: Path)
     ((texts, voice, rate),) = calls
     assert texts == [s.text for s in Script.load(script).scenes]
     assert (voice, rate) == ("vi-VN-HoaiMyNeural", "-10%")
+
+
+@pytest.fixture
+def no_rendering(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Makes any voiceover, ffmpeg call or render fail the test."""
+
+    def unreachable(*args: object, **kwargs: object) -> None:
+        raise AssertionError("a dry run must not render")
+
+    monkeypatch.setattr(cli, "render", unreachable)
+    monkeypatch.setattr(tts, "synthesize", unreachable)
+    monkeypatch.setattr(ffmpeg, "run", unreachable)
+
+
+def test_render_dry_run_prints_plan(brief: Path, no_rendering: None) -> None:
+    script = _script_file(brief.parent)
+    result = runner.invoke(cli.app, ["render", str(brief), str(script), "--dry-run"])
+    assert result.exit_code == 0, result.output
+    out = result.stdout
+    for header in ("Scene", "Image", "Headline", "Words", "Est. s"):
+        assert header in out
+    assert "c.jpg" in out  # scene 1 uses image 2
+    assert "Ice at 5 PM?" in out
+    # 14 words at 2.6 words/s * 1.08, plus the 0.25 s gap
+    assert "5.2" in out
+    assert out.rstrip().splitlines()[-1].startswith("Estimated total: ")
+    assert "(6 scenes, en-US-AvaMultilingualNeural at +8%)" in out
+    assert not brief.with_name("video.mp4").exists()
+    assert not brief.with_name("video.txt").exists()
+    assert not brief.with_name("video_work").exists()
+
+
+def test_render_dry_run_uses_rate_override(brief: Path, no_rendering: None) -> None:
+    script = _script_file(brief.parent)
+    totals = []
+    for rate in ("+0%", "+50%"):
+        result = runner.invoke(
+            cli.app, ["render", str(brief), str(script), "--dry-run", "--rate", rate]
+        )
+        assert result.exit_code == 0, result.output
+        last = result.stdout.rstrip().splitlines()[-1]
+        assert f"at {rate})" in last
+        totals.append(float(last.split()[2]))
+    assert totals[1] < totals[0]
+
+
+def test_render_dry_run_checks_images(brief: Path, no_rendering: None) -> None:
+    script = _script_file(brief.parent)
+    (brief.parent / "b.jpg").unlink()
+    result = runner.invoke(cli.app, ["render", str(brief), str(script), "--dry-run"])
+    assert result.exit_code == 1
+    assert "Product images cannot be used:" in result.stderr
+
+
+def test_render_dry_run_checks_script_fits(brief: Path, no_rendering: None) -> None:
+    script = _script_file(brief.parent)
+    _write_brief(brief, IMAGES[:2])
+    result = runner.invoke(cli.app, ["render", str(brief), str(script), "--dry-run"])
+    assert result.exit_code == 1
+    assert "Scene 1 uses image 2, but only 2 images exist." in result.stderr
+    assert "Estimated total" not in result.stdout
+
+
+def test_render_dry_run_rejects_bad_script_rate(brief: Path, no_rendering: None) -> None:
+    script = brief.with_name("script.json")
+    Script.load(DEMO / "script.json").model_copy(update={"rate": "fast"}).save(script)
+    result = runner.invoke(cli.app, ["render", str(brief), str(script), "--dry-run"])
+    assert result.exit_code == 1
+    assert "Rate 'fast' is not a signed percentage" in result.stderr

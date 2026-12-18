@@ -20,6 +20,7 @@ from outreel_llm.settings import Settings
 
 from .images import ImageCheckError, check_images
 from .models import Product, Script
+from .plan import plan_scenes
 from .render import render
 from .scriptgen import generate_script
 from .voices import Gender, VoiceListError, fetch_voices, filter_voices
@@ -201,6 +202,36 @@ def _render(
     typer.echo(f"Caption: {post}")
 
 
+def _show_plan(script: Script, images: list[Path]) -> None:
+    """Prints the scene table and the estimated length; nothing is rendered.
+
+    Args:
+        script: The script, with any overrides applied.
+        images: Product photos, by index.
+
+    Raises:
+        typer.Exit: The script does not fit the images, or its rate cannot be read
+            (status 1).
+    """
+    try:
+        plans = plan_scenes(script, images)
+    except ValueError as e:
+        raise _fail(str(e)) from e
+    table = Table("Scene", "Image", "Headline", "Words", "Est. s")
+    for column in (0, 3, 4):
+        table.columns[column].justify = "right"
+    for p in plans:
+        table.add_row(
+            str(p.index), p.image.name, p.headline or "-", str(p.words), f"{p.seconds:.1f}"
+        )
+    Console().print(table)
+    total = sum(p.seconds for p in plans)
+    typer.echo(
+        f"Estimated total: {total:.1f} s ({len(plans)} scenes, {script.voice} at {script.rate})"
+    )
+    logger.info("Dry run: nothing was rendered.")
+
+
 @app.callback()
 def _main(
     log_level: Annotated[
@@ -247,11 +278,20 @@ def render_cmd(
     ),
     voice: VoiceOpt = None,
     rate: RateOpt = None,
+    dry_run: Annotated[
+        bool,
+        typer.Option(
+            "--dry-run",
+            help="Check the brief, script and images and print the scene plan with an "
+            "estimated length; no voiceover or video is made.",
+        ),
+    ] = False,
 ) -> None:
     """Render a video from a brief and a (reviewed) script.
 
     --voice and --rate replace the script's voice settings for this run; script.json is
-    not changed.
+    not changed. --dry-run estimates each scene at about 2.6 words per second, scaled by
+    the rate, plus the pause after each scene.
     """
     _, images = _load_product(brief)
     try:
@@ -259,6 +299,9 @@ def render_cmd(
     except (OSError, ValidationError) as e:
         raise _fail(f"Invalid script {script}:\n{e}") from e
     loaded = _override_voice(loaded, voice, rate)
+    if dry_run:
+        _show_plan(loaded, images)
+        return
     _render(loaded, images, out or brief.with_name("video.mp4"), music, keep_work)
 
 

@@ -24,6 +24,7 @@ Status: ✅ done · 🚧 in progress · ⏳ planned. Priority: **M** must · **S
 | FR-S14 | Check every product image before any LLM call, TTS or rendering: a missing or unreadable image is an error listing all bad images; an image under 400 px on its shorter side is a warning | S | ✅ |
 | FR-S15 | Override the script's Edge TTS voice and rate for one run (`--voice`, `--rate` on `render` and `make`) without editing `script.json`; a rate not in the `+N%` / `-N%` form is a usage error | S | ✅ |
 | FR-S16 | List the available Edge TTS voices as a table, filtered by locale or language and by gender (`outreel-studio voices`) | C | ✅ |
+| FR-S17 | Preview a render without making it (`render --dry-run`): check the brief, script and images, then show each scene's image, headline, word count and estimated length (~2.6 words/s scaled by the rate, plus the scene gap) and the estimated total, with no TTS or ffmpeg | S | ✅ |
 
 ### LLM gateway
 
