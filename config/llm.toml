@@ -15,7 +15,8 @@
 #   model fails (network, rate limit, refusal, cut-off output), the next one is tried. Invalid
 #   output is sent back to the same call for one corrective retry.
 # - limits (optional): daily spending caps in USD per UTC day, summed from the ledger before
-#   every call. daily_usd caps all tasks together; [limits.tasks] caps single tasks by name.
+#   every call. daily_usd caps all tasks together; [limits.tasks] caps single tasks by name
+#   (each name must also have a [routes] entry, so a typo is rejected instead of ignored).
 #   Once a cap is reached, calls fail with BudgetExceeded and nothing is sent to a provider;
 #   the call that crosses a cap still completes. Caps need a [ledger] path.
 #   `uv run outreel-llm usage --today` shows today's spending against each cap.

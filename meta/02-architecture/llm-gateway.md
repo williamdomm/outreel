@@ -142,7 +142,7 @@ daily_usd = 5.0        # all tasks together, per UTC day
 video_script = 2.0     # one task, per UTC day
 ```
 
-Before each call `LLM.check_budget(task)` reads the ledger, keeps the rows whose `at` falls on today's UTC date, and sums `cost_usd`: over all rows for `daily_usd`, over the task's rows for its `[limits.tasks]` entry (the task name as passed to `generate`, even when it runs on the default route). If a sum has reached its cap, `BudgetExceeded` is raised before any model is built or called, and nothing is written to the ledger. Its one-line message gives the spending, the cap and the config key to raise.
+Before each call `LLM.check_budget(task)` reads the ledger, keeps the rows whose `at` falls on today's UTC date, and sums `cost_usd`: over all rows for `daily_usd`, over the task's rows for its `[limits.tasks]` entry (the task name as passed to `generate`). A `[limits.tasks]` name must also have a `[routes]` entry, so a misspelled cap is a config error instead of a cap that never applies. If a sum has reached its cap, `BudgetExceeded` is raised before any model is built or called, and nothing is written to the ledger. Its one-line message gives the spending, the cap and the config key to raise.
 
 The check runs before the call, not during it, so the call that crosses a cap still completes and the next one is refused; a day can end slightly over the cap by at most one call. Caps rely on the ledger, so a config with `[limits]` and no `[ledger] path` is rejected. Without `[limits]` the ledger is not read before calls. `outreel-llm usage --today` prints today's totals and each cap with the amount left (or `reached`).
 

@@ -170,10 +170,10 @@ def test_limits_default_off(config_path: Path) -> None:
 
 def test_limits_parsed(config_path: Path) -> None:
     data = _raw(config_path)
-    data["limits"] = {"daily_usd": 5, "tasks": {"video_script": 2.5}}
+    data["limits"] = {"daily_usd": 5, "tasks": {"solo": 2.5}}
     limits = LLMConfig.model_validate(data).limits
     assert limits.daily_usd == 5.0
-    assert limits.tasks == {"video_script": 2.5}
+    assert limits.tasks == {"solo": 2.5}
     assert limits.enabled
 
 
@@ -193,4 +193,11 @@ def test_limits_need_a_ledger(config_path: Path) -> None:
     data["limits"] = {"daily_usd": 1.0}
     del data["ledger"]
     with pytest.raises(ValidationError, match=r"limits need a ledger"):
+        LLMConfig.model_validate(data)
+
+
+def test_task_cap_must_name_a_route(config_path: Path) -> None:
+    data = _raw(config_path)
+    data["limits"] = {"tasks": {"slo": 1.0}}
+    with pytest.raises(ValidationError, match=r"limits.tasks: no route for 'slo'"):
         LLMConfig.model_validate(data)

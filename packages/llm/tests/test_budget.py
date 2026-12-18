@@ -22,7 +22,7 @@ LIMITS = """
 daily_usd = 1.0
 
 [limits.tasks]
-video_script = 0.5
+solo = 0.5
 """
 
 YESTERDAY = "2026-12-17T23:59:59+00:00"
@@ -75,9 +75,9 @@ def run(config_path: Path, task: str) -> tuple[Counter, Out]:
 
 def test_under_cap_calls_model(capped: Path, ledger_file: Path) -> None:
     spend(ledger_file, "lead_score", 0.5)
-    spend(ledger_file, "video_script", 0.4)
+    spend(ledger_file, "solo", 0.4)
     spend(ledger_file, "lead_score", 50.0, at=YESTERDAY)
-    counter, out = run(capped, "video_script")
+    counter, out = run(capped, "solo")
     assert out == Out(ok=True)
     assert counter.calls == 1
 
@@ -102,11 +102,11 @@ def test_daily_cap_blocks_without_call(capped: Path, ledger_file: Path) -> None:
 
 
 def test_task_cap_blocks_only_that_task(capped: Path, ledger_file: Path) -> None:
-    spend(ledger_file, "video_script", 0.5)
-    with pytest.raises(BudgetExceeded, match=r"Daily cap for task 'video_script' reached") as exc:
-        run(capped, "video_script")
+    spend(ledger_file, "solo", 0.5)
+    with pytest.raises(BudgetExceeded, match=r"Daily cap for task 'solo' reached") as exc:
+        run(capped, "solo")
     assert exc.value.scope == "task"
-    assert "[limits.tasks] video_script" in str(exc.value)
+    assert "[limits.tasks] solo" in str(exc.value)
     counter, _ = run(capped, "lead_score")
     assert counter.calls == 1
 
@@ -151,19 +151,20 @@ def test_usage_today_shows_totals_and_caps(
     capped: Path, ledger_file: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("OUTREEL_LLM_CONFIG", str(capped))
-    spend(ledger_file, "video_script", 0.5)
+    spend(ledger_file, "solo", 0.5)
     spend(ledger_file, "lead_score", 0.25)
     spend(ledger_file, "lead_score", 7.0, at=YESTERDAY)
     result = runner.invoke(app, ["usage", "--today"])
     assert result.exit_code == 0, result.output
     lines = result.output.splitlines()
     assert lines[0] == "Today (2026-12-18 UTC)"
-    assert lines[2].split() == ["video_script", "1", "0", "0", "0.5000"]
+    assert lines[2].split() == ["solo", "1", "0", "0", "0.5000"]
     assert lines[3].split() == ["lead_score", "1", "0", "0", "0.2500"]
     assert lines[4].split() == ["total", "2", "0.7500"]
     assert "Caps (UTC day):" in lines
     assert "daily                $0.7500 of $1.00 ($0.2500 left)" in result.output
-    assert "task video_script    $0.5000 of $0.50 (reached)" in result.output
+    words = [line.split() for line in lines]
+    assert ["task", "solo", "$0.5000", "of", "$0.50", "(reached)"] in words
 
 
 def test_usage_today_empty_without_caps(ledger_file: Path, config_path: Path) -> None:
@@ -182,7 +183,7 @@ def test_usage_today_json_includes_caps(
     capped: Path, ledger_file: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("OUTREEL_LLM_CONFIG", str(capped))
-    spend(ledger_file, "video_script", 0.5)
+    spend(ledger_file, "solo", 0.5)
     spend(ledger_file, "lead_score", 7.0, at=YESTERDAY)
     result = runner.invoke(app, ["usage", "--today", "--json"])
     assert result.exit_code == 0, result.output
@@ -193,7 +194,7 @@ def test_usage_today_json_includes_caps(
     assert data["caps"] == [
         {"name": "daily", "cap_usd": 1.0, "spent_usd": 0.5, "left_usd": 0.5, "reached": False},
         {
-            "name": "task video_script",
+            "name": "task solo",
             "cap_usd": 0.5,
             "spent_usd": 0.5,
             "left_usd": 0.0,

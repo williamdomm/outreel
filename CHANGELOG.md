@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- `config/llm.toml`: a `[limits.tasks]` cap must name a task that has a `[routes]` entry. A misspelled task name used to load silently and its cap never applied; it is now a config error.
+
 ## [0.2.0] - 2026-12-18
 
 ### Added

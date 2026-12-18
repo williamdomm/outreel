@@ -204,6 +204,13 @@ class LLMConfig(_Strict):
             raise ValueError(f"config needs a routes.{DEFAULT_ROUTE} entry")
         if self.limits.enabled and self.ledger.path is None:
             raise ValueError("limits need a ledger: set [ledger] path")
+        # A cap on a misspelled task would never apply, so caps must name a configured route.
+        unknown = sorted(set(self.limits.tasks) - set(self.routes))
+        if unknown:
+            raise ValueError(
+                f"limits.tasks: no route for {', '.join(map(repr, unknown))}; "
+                "a task cap needs a [routes] entry with the same name"
+            )
         return self
 
     @classmethod

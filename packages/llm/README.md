@@ -66,7 +66,7 @@ Use `pydantic_ai.models.function.FunctionModel` when a test needs to control the
 | `[models.<alias>]` | `provider`, `id`, `price = { input, output, cache_read }` (USD per million tokens), `output` (`"native"` default, `"tool"`, `"prompted"`), `max_tokens` (default 8000), `effort` (Anthropic: `low` … `max`), `extra_body` |
 | `[routes]` | task = ordered list of model aliases; `default` is required |
 | `[ledger]` | `path` of the JSON Lines ledger, relative to the repository root |
-| `[limits]` (optional) | `daily_usd`: cap on today's (UTC) total cost; `[limits.tasks]`: `task = USD` caps for single tasks. Checked against the ledger before each call; needs `[ledger] path` |
+| `[limits]` (optional) | `daily_usd`: cap on today's (UTC) total cost; `[limits.tasks]`: `task = USD` caps for single tasks (each task needs a `[routes]` entry). Checked against the ledger before each call; needs `[ledger] path` |
 
 Unknown keys are errors. `base_url` is always passed to the client, so `ANTHROPIC_BASE_URL` or `OPENAI_BASE_URL` set in the shell never change where requests go.
 
