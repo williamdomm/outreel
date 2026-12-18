@@ -16,9 +16,14 @@ Rules that every prompt in Outreel follows. They serve three goals: truthful out
 | Task | Where | Output |
 |---|---|---|
 | `video_script` | `apps/studio/src/outreel_studio/scriptgen.py` (`SYSTEM`, output model `ScriptDraft`) | `ScriptDraft`: title, scenes[text, image, headline], caption, hashtags |
+| `video_script`, hook variants (`script --variants N`) | same file (`VARIANTS_SYSTEM` = `SYSTEM` + variant rules, output model `ScriptVariants`) | `ScriptVariants`: `scripts`, a list of exactly N `ScriptDraft`s (`minItems` = `maxItems` = N in the schema) whose first scenes must differ |
 | `lead_score` | planned | Pydantic model: score, reason, product to demo |
 | `outreach_message` | planned | Pydantic model: subject, opening line, 2–3 personalised sentences |
 | `reply_triage` | planned | Pydantic model: category, urgency, draft reply |
+
+## Hook variants
+
+`script --variants N` (FR-S9) makes one call, not N: the model sees every variant it writes, so it can make the hooks and angles differ, and the shared brief is paid for once. The instructions are `SYSTEM` with the variant rules appended (rule 1: the common prefix stays cacheable); the prompt is the usual brief followed by `Write N variants of the script, each with a different hook and angle.` The output model fixes the count in its JSON Schema, and a validator rejects two variants whose first scene is the same text (ignoring case and spacing); either error goes back to the model once, as for any invalid output. Each variant is then checked against the product images like a single script.
 
 ## Changing a prompt
 

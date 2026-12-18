@@ -3,6 +3,7 @@
 Turn a product brief and product photos into a vertical 9:16 promo video for TikTok Shop, Instagram Reels and YouTube Shorts, or a 1:1 or 16:9 one for feeds and YouTube (`--aspect`):
 
 - **Script** from the LLM routed to `video_script` in `config/llm.toml`: hook, benefits taken only from the brief, CTA.
+- **Hook variants** (`script --variants N`, up to 5): N scripts from one LLM call, each with a different hook and angle, for A/B tests.
 - **Voiceover** by Edge TTS (free, no key).
 - **Word-by-word subtitles** with the current word highlighted, plus a big headline per scene.
 - **Product photos** become moving clips (blurred backdrop + slow zoom).
@@ -19,6 +20,7 @@ Commands run from the repository root.
    ```bash
    uv run outreel-studio script path/to/product.json
    ```
+   For an A/B test, `--variants 3` writes `script.v1.json`, `script.v2.json` and `script.v3.json` instead, each with a different hook; review and render each one.
 3. Render:
    ```bash
    uv run outreel-studio render path/to/product.json path/to/script.json
@@ -40,7 +42,7 @@ uv run outreel-studio render apps/studio/examples/demo/product.json apps/studio/
 
 | Command | Arguments | Options |
 |---|---|---|
-| `script` | `BRIEF` (product.json) | `-o/--out` script.json (default: `script.json` next to the brief) |
+| `script` | `BRIEF` (product.json) | `-o/--out` script.json (default: `script.json` next to the brief), `--variants N` 1–5 (default 1): with N above 1, one LLM call writes `script.v1.json` … `script.vN.json`, each with a different hook (scene 1) and angle, next to the brief or in the `-o` folder (created if missing); each hook is logged at INFO |
 | `render` | `BRIEF` `SCRIPT` | `-o/--out` video (default: `video.mp4` next to the brief), `--music` file, `--keep-work` keep intermediate files in `<out>_work/`, `--voice NAME` and `--rate ±N%` replace the script's `voice` and `rate` for this run (the file is not changed), `--aspect 9:16\|1:1\|16:9` output size: 1080×1920 (default), 1080×1080 or 1920×1080, `--dry-run` checks the brief, script and images and prints a table of scenes (number, image file, headline, words, estimated seconds), the output size and the estimated total instead of rendering: no Edge TTS, no ffmpeg, no files written |
 | `make` | `BRIEF` | `-o/--out` video, `--music` file, `--voice NAME`, `--rate ±N%`, `--aspect` (as for `render`; the saved `script.json` keeps the generated values). The script is always written to `script.json` next to the brief. |
 | `voices` | none | `--locale` a locale (`en-US`) or a language (`en`), case ignored; `--gender Female\|Male`. Prints a table of Edge TTS voice names (for `--voice` and `script.json`'s `voice`), gender, locale and personalities, sorted by name. Needs network. |
@@ -49,7 +51,7 @@ Global option, placed before the command: `-v/--log-level LEVEL` (for example `u
 
 - **stdout:** result paths only (`Script: …`, `Video: …`, `Caption: …`), or for `render --dry-run` the scene table, an `Output: ASPECT, WxH` line and an `Estimated total: N s (S scenes, VOICE at RATE)` line. The estimate is about 2.6 words per second at `+0%`, scaled by the rate (`+8%` is 8 % faster), plus the 0.25 s pause after each scene; real Edge TTS timing differs by voice and text.
 - **stderr:** progress and diagnostics as log lines through Rich (`1/4 Voiceover…` to `4/4 Final render…`, one line per LLM call with model, tokens and cost).
-- **Exit status:** `0` on success; `1` with one message on stderr for an invalid or missing `product.json` or `script.json`, a missing image or a file Pillow cannot read as an image (all such images are listed in one message), a script that does not fit the images, a script `rate` that `--dry-run` cannot read as `±N%`, a failed LLM call (including no API key for the `video_script` route), a voice list that cannot be fetched, or no voice matching the `voices` filters; `2` for a usage error reported by Typer (unknown option, missing argument, a `--rate` that is not a signed percentage such as `+8%` or `-5%`, an empty `--voice`, an `--aspect` other than `9:16`, `1:1` or `16:9`, a `--gender` other than `Female` or `Male`), before any LLM call or rendering.
+- **Exit status:** `0` on success; `1` with one message on stderr for an invalid or missing `product.json` or `script.json`, a missing image or a file Pillow cannot read as an image (all such images are listed in one message), a script that does not fit the images, a script `rate` that `--dry-run` cannot read as `±N%`, a failed LLM call (including no API key for the `video_script` route), a voice list that cannot be fetched, or no voice matching the `voices` filters; `2` for a usage error reported by Typer (unknown option, missing argument, a `--rate` that is not a signed percentage such as `+8%` or `-5%`, an empty `--voice`, an `--aspect` other than `9:16`, `1:1` or `16:9`, a `--variants` outside 1–5, a `--gender` other than `Female` or `Male`), before any LLM call or rendering.
 
 ## Data models
 
@@ -70,7 +72,7 @@ Both files are [Pydantic v2](https://docs.pydantic.dev/) models in `models.py`. 
 
 Before any LLM call, TTS or rendering, every image in the brief is opened and fully decoded with Pillow (`images.check_images()`): a missing file, a folder, or a file that is not a readable image is an error, and all such images are reported together. An image whose shorter side is under 400 px is only a warning (logged on stderr): it still renders, but is scaled up and may look blurry.
 
-`Script.check_images(n)` runs before any rendering and after script generation: the script needs at least one scene, every scene needs text, and every `image` index must exist. The LLM fills `ScriptDraft` (in `scriptgen.py`), which has no voice settings, so they keep their defaults.
+`Script.check_images(n)` runs before any rendering and after script generation: the script needs at least one scene, every scene needs text, and every `image` index must exist. The LLM fills `ScriptDraft` (in `scriptgen.py`), which has no voice settings, so they keep their defaults. For `--variants N` it fills `ScriptVariants`: a list of exactly N drafts whose first scenes must differ (ignoring case and spacing); a wrong count or a repeated hook is sent back to the model once.
 
 ## Tests
 

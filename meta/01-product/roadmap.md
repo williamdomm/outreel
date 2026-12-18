@@ -11,7 +11,7 @@ Ordered by what most improves the chance of landing the first paying clients.
 
 ## Next: v0.2, "demo in every first message"
 
-1. **Hook variants** (FR-S9): one product, several hooks, rendered in one command. Doubles as an A/B-testing offer.
+1. **Hook variants** (FR-S9): one product, several hooks. Doubles as an A/B-testing offer. Scripts done: `outreel-studio script <brief> --variants N` writes `script.v1.json` … `script.vN.json` from one LLM call; still to do: render every variant in one command.
 2. **Agent, first slice** (FR-A1, A5, A6, A7, A9): lead list in, personalised demo and drafted intro out, review queue, lead tracker. Sending stays manual.
 3. **Brief from URL or pasted text** (FR-S10): cut preparation time per lead to minutes.
 

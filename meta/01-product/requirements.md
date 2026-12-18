@@ -16,7 +16,7 @@ Status: ✅ done · 🚧 in progress · ⏳ planned. Priority: **M** must · **S
 | FR-S6 | Turn each product photo into a motion clip without cropping the product | M | ✅ |
 | FR-S7 | Output 1080×1920 (default) H.264/AAC MP4 plus a caption-and-hashtags text file | M | ✅ |
 | FR-S8 | Optional background music, ducked under the voice and faded out | S | ✅ |
-| FR-S9 | Hook variants: N videos for one product, each with a different hook | S | ⏳ |
+| FR-S9 | Hook variants: `script --variants N` (1–5, default 1) asks the `video_script` model, in one call, for N scripts that differ in the hook (scene 1) and angle and writes `script.v1.json` … `script.vN.json` next to the brief (or in the `-o` folder); variants that open with the same line or the wrong number of variants are sent back to the model once. Each variant is reviewed and rendered with `render`; rendering all variants in one command is not done yet | S | ✅ |
 | FR-S10 | Build the brief from a product URL or pasted description | S | ⏳ |
 | FR-S11 | Use client footage (video clips), not only stills | C | ⏳ |
 | FR-S12 | Other aspect ratios: `--aspect 9:16\|1:1\|16:9` on `render` and `make` (1080×1920, 1080×1080, 1920×1080); frame, zoom clips and subtitle layout scale so text stays clear of the product | C | ✅ |

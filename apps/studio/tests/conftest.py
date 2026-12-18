@@ -50,17 +50,27 @@ def make_llm(tmp_path: Path) -> Callable[..., LLM]:
     """Builds gateways on a copy of the repo config whose every call a fake model serves.
 
     ``make(image, seen)`` returns a gateway whose fake model answers with `draft(image)`
-    and appends the messages it receives to ``seen``. The ledger lands in ``tmp_path``.
+    and appends the messages it receives to ``seen``. ``make(seen=..., outputs=[...])``
+    answers the n-th call with ``outputs[n]`` (the last one once they run out) instead.
+    The ledger lands in ``tmp_path``.
     """
     config = tmp_path / "config" / "llm.toml"
     config.parent.mkdir()
     shutil.copy(REPO_CONFIG, config)
 
-    def make(image: int = 0, seen: list[list[ModelMessage]] | None = None) -> LLM:
+    def make(
+        image: int = 0,
+        seen: list[list[ModelMessage]] | None = None,
+        outputs: list[dict[str, Any]] | None = None,
+    ) -> LLM:
+        calls: list[int] = []
+
         def reply(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
             if seen is not None:
                 seen.append(messages)
-            return ModelResponse(parts=[ToolCallPart(info.output_tools[0].name, draft(image))])
+            calls.append(len(calls))
+            args = outputs[min(len(calls), len(outputs)) - 1] if outputs else draft(image)
+            return ModelResponse(parts=[ToolCallPart(info.output_tools[0].name, args)])
 
         return LLM.load(config, model_override=FunctionModel(reply))
 

@@ -17,7 +17,7 @@ from outreel_studio import cli, ffmpeg, tts
 from outreel_studio import render as render_module
 from outreel_studio.layout import Aspect
 from outreel_studio.models import Product, Script
-from outreel_studio.scriptgen import generate_script
+from outreel_studio.scriptgen import generate_script, generate_variants
 from outreel_studio.tts import SceneAudio, Word
 
 DEMO = Path(__file__).resolve().parents[1] / "examples" / "demo"
@@ -187,6 +187,75 @@ def test_script_with_missing_config(brief: Path, tmp_path: Path) -> None:
     assert result.stderr == f"Config file {path} does not exist.\n"
     assert isinstance(result.exception, SystemExit)
     assert not brief.with_name("script.json").exists()
+
+
+def _variants(count: int) -> dict[str, Any]:
+    scenes = [[{"text": f"Hook {n}.", "image": n % len(IMAGES)}] for n in range(1, count + 1)]
+    return {
+        "scripts": [
+            {"title": f"V{n}", "scenes": s, "caption": "", "hashtags": []}
+            for n, s in enumerate(scenes, start=1)
+        ]
+    }
+
+
+@pytest.fixture
+def fake_variants(monkeypatch: pytest.MonkeyPatch, make_llm: Callable[..., LLM]) -> list[int]:
+    """Serves ``generate_variants`` with a fake model; records each requested count."""
+    counts: list[int] = []
+
+    def fake(product: Product, count: int) -> list[Script]:
+        counts.append(count)
+        return generate_variants(product, count, make_llm(outputs=[_variants(count)]))
+
+    monkeypatch.setattr(cli, "generate_variants", fake)
+    return counts
+
+
+def test_script_variants_next_to_brief(brief: Path, fake_variants: list[int]) -> None:
+    result = runner.invoke(cli.app, ["script", str(brief), "--variants", "3"])
+    assert result.exit_code == 0, result.output
+    paths = [brief.with_name(f"script.v{n}.json") for n in (1, 2, 3)]
+    assert result.stdout == "".join(f"Script: {p}\n" for p in paths)
+    assert [Script.load(p).scenes[0].text for p in paths] == ["Hook 1.", "Hook 2.", "Hook 3."]
+    assert fake_variants == [3]
+    assert not brief.with_name("script.json").exists()
+
+
+def test_script_variants_out_folder(brief: Path, tmp_path: Path, fake_variants: list[int]) -> None:
+    folder = tmp_path / "variants" / "bottle"
+    result = runner.invoke(cli.app, ["script", str(brief), "--variants", "2", "-o", str(folder)])
+    assert result.exit_code == 0, result.output
+    assert sorted(p.name for p in folder.iterdir()) == ["script.v1.json", "script.v2.json"]
+    assert not brief.with_name("script.v1.json").exists()
+
+
+def test_script_one_variant_is_script_json(
+    brief: Path, fake_llm: None, fake_variants: list[int]
+) -> None:
+    result = runner.invoke(cli.app, ["script", str(brief), "--variants", "1"])
+    assert result.exit_code == 0, result.output
+    assert brief.with_name("script.json").exists()
+    assert fake_variants == []
+
+
+@pytest.mark.parametrize("count", ["0", "6"])
+def test_script_variants_out_of_range(brief: Path, fake_variants: list[int], count: str) -> None:
+    result = runner.invoke(cli.app, ["script", str(brief), "--variants", count])
+    assert result.exit_code == 2
+    assert "--variants" in result.stderr
+    assert fake_variants == []
+
+
+def test_script_variants_llm_error(monkeypatch: pytest.MonkeyPatch, brief: Path) -> None:
+    def no_provider(product: Product, count: int) -> list[Script]:
+        raise NoProviderAvailable("No API key set for any model routed to 'video_script'.")
+
+    monkeypatch.setattr(cli, "generate_variants", no_provider)
+    result = runner.invoke(cli.app, ["script", str(brief), "--variants", "2"])
+    assert result.exit_code == 1
+    assert "No API key set" in result.stderr
+    assert not brief.with_name("script.v1.json").exists()
 
 
 def test_make_with_invalid_config(brief: Path, tmp_path: Path) -> None:

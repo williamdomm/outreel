@@ -2,14 +2,16 @@
 
 The model is chosen in config/llm.toml (task: ``video_script``). The model's output is
 validated against `ScriptDraft`, whose JSON schema is what the model is asked to fill.
+Hook variants (FR-S9) come from one call that fills a list of drafts (`ScriptVariants`).
 """
 
 from __future__ import annotations
 
 import json
 import logging
+from typing import Annotated, Self
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, create_model, model_validator
 
 from outreel_llm import LLM
 
@@ -36,6 +38,22 @@ SYSTEM = (
     "- caption: 1-2 sentences for the post. hashtags: 4-6 relevant tags without the # sign.\n"
     "- Write in the language the brief asks for."
 )
+
+# Appended to SYSTEM, so the shared prefix stays identical for both kinds of call.
+VARIANTS_SYSTEM = SYSTEM + (
+    "\n"
+    "\n"
+    "You are writing several variants of the script for an A/B test.\n"
+    "- Every variant has a different hook (scene 1): a different opening line and, where "
+    "the brief allows, a different kind of hook (problem, surprising fact, bold claim, "
+    "question).\n"
+    "- Every variant takes a different angle: lead with a different benefit, use case or "
+    "audience from the brief. All the rules above still apply to each variant.\n"
+    "- Return exactly the number of variants asked for, as complete scripts."
+)
+
+MAX_VARIANTS = 5
+"""Most hook variants one call may ask for."""
 
 
 class SceneDraft(BaseModel):
@@ -66,6 +84,44 @@ class ScriptDraft(BaseModel):
     scenes: list[SceneDraft]
     caption: str
     hashtags: list[str]
+
+
+def _hook_key(draft: ScriptDraft) -> str:
+    """The first scene's text, case-folded with spaces collapsed, for comparing hooks."""
+    return " ".join(draft.scenes[0].text.split()).casefold() if draft.scenes else ""
+
+
+class ScriptVariants(BaseModel):
+    """Several scripts for one product, each with its own hook.
+
+    Attributes:
+        scripts: The variants, in the order the model wrote them.
+    """
+
+    scripts: list[ScriptDraft]
+
+    @model_validator(mode="after")
+    def _distinct_hooks(self) -> Self:
+        """Rejects variants that open with the same line, so the model is asked again."""
+        seen: dict[str, int] = {}
+        for number, draft in enumerate(self.scripts, start=1):
+            key = _hook_key(draft)
+            if key and key in seen:
+                raise ValueError(
+                    f"Variants {seen[key]} and {number} open with the same hook; "
+                    "every variant needs a different first scene."
+                )
+            seen.setdefault(key, number)
+        return self
+
+
+def _variants_model(count: int) -> type[ScriptVariants]:
+    """`ScriptVariants` with exactly ``count`` scripts, so the schema states the number."""
+    return create_model(
+        "ScriptVariants",
+        __base__=ScriptVariants,
+        scripts=(Annotated[list[ScriptDraft], Field(min_length=count, max_length=count)], ...),
+    )
 
 
 def _brief(product: Product) -> str:
@@ -105,3 +161,53 @@ def generate_script(product: Product, llm: LLM | None = None) -> Script:
     script.check_images(len(product.images))
     logger.debug("Script %r: %d scenes", script.title, len(script.scenes))
     return script
+
+
+def _variants_prompt(product: Product, count: int) -> str:
+    return (
+        f"{_brief(product)}\n\n"
+        f"Write {count} variants of the script, each with a different hook and angle."
+    )
+
+
+def generate_variants(product: Product, count: int, llm: LLM | None = None) -> list[Script]:
+    """Asks the LLM routed to ``video_script`` for ``count`` scripts with different hooks.
+
+    One call returns every variant. Variants whose first scenes are the same (ignoring
+    case and spacing), or the wrong number of variants, count as invalid output and are
+    sent back to the model once.
+
+    Args:
+        product: The product brief.
+        count: How many variants, 1 to `MAX_VARIANTS`.
+        llm: Gateway to use; loaded from ``config/llm.toml`` when ``None``.
+
+    Returns:
+        ``count`` scripts whose scenes only use existing images.
+
+    Raises:
+        outreel_llm.ConfigError: ``config/llm.toml`` is missing or invalid.
+        outreel_llm.NoProviderAvailable: No model on the route has an API key.
+        outreel_llm.LLMError: Every model failed or returned invalid output.
+        ValueError: ``count`` is out of range, or a variant does not fit the product's
+            images.
+    """
+    if not 1 <= count <= MAX_VARIANTS:
+        raise ValueError(f"Variants must be between 1 and {MAX_VARIANTS}, not {count}.")
+    llm = llm or LLM.load()
+    reply = llm.generate(
+        "video_script",
+        instructions=VARIANTS_SYSTEM,
+        prompt=_variants_prompt(product, count),
+        output_type=_variants_model(count),
+    )
+    scripts: list[Script] = []
+    for number, draft in enumerate(reply.scripts, start=1):
+        script = Script.model_validate(draft.model_dump())
+        try:
+            script.check_images(len(product.images))
+        except ValueError as e:
+            raise ValueError(f"Variant {number}: {e}") from e
+        scripts.append(script)
+    logger.debug("%d script variants: %s", len(scripts), ", ".join(s.title for s in scripts))
+    return scripts

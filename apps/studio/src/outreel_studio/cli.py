@@ -23,7 +23,7 @@ from .layout import Aspect, layout_for
 from .models import Product, Script
 from .plan import plan_scenes
 from .render import render
-from .scriptgen import generate_script
+from .scriptgen import MAX_VARIANTS, generate_script, generate_variants
 from .voices import Gender, VoiceListError, fetch_voices, filter_voices
 
 logger = logging.getLogger(__name__)
@@ -265,20 +265,70 @@ def _main(
     configure_logging(log_level or Settings().log_level)
 
 
+def _write_variants(product: Product, count: int, folder: Path) -> list[Path]:
+    """Generates ``count`` hook variants in one LLM call and saves them.
+
+    Args:
+        product: The product brief.
+        count: How many variants.
+        folder: Where ``script.v1.json`` … ``script.vN.json`` go; created if missing.
+
+    Returns:
+        The written files, in variant order.
+
+    Raises:
+        typer.Exit: ``config/llm.toml`` is missing or invalid, or no model could write
+            valid variants (status 1).
+    """
+    try:
+        scripts = generate_variants(product, count)
+    except (ConfigError, LLMError, ValueError) as e:
+        raise _fail(str(e)) from e
+    folder.mkdir(parents=True, exist_ok=True)
+    paths: list[Path] = []
+    for number, variant in enumerate(scripts, start=1):
+        path = folder / f"script.v{number}.json"
+        variant.save(path)
+        hook = variant.scenes[0].text
+        logger.info("Variant %d hook: %s", number, hook)
+        typer.echo(f"Script: {path}")
+        paths.append(path)
+    return paths
+
+
 @app.command()
 def script(
     brief: BriefArg,
     out: Annotated[
         Path | None,
-        typer.Option("-o", "--out", help="script.json (default: next to the brief)."),
+        typer.Option(
+            "-o",
+            "--out",
+            help="script.json; with --variants above 1, the folder for script.v1.json … "
+            "(default: next to the brief).",
+            show_default=False,
+        ),
     ] = None,
+    variants: Annotated[
+        int,
+        typer.Option(
+            "--variants",
+            min=1,
+            max=MAX_VARIANTS,
+            help="How many scripts to write, each with a different hook and angle.",
+        ),
+    ] = 1,
 ) -> None:
     """Write a script with the LLM set for video_script in config/llm.toml.
 
-    Review and edit it before rendering.
+    Review and edit it before rendering. --variants N (2 to 5) asks for N scripts in one
+    call and writes script.v1.json to script.vN.json instead of script.json.
     """
     product, _ = _load_product(brief)
-    _write_script(product, out or brief.with_name("script.json"))
+    if variants == 1:
+        _write_script(product, out or brief.with_name("script.json"))
+    else:
+        _write_variants(product, variants, out or brief.parent)
 
 
 @app.command("render")
