@@ -48,7 +48,7 @@ uv sync
 # Render the demo video (no API key needed: the demo ships with a hand-written script)
 uv run python apps/studio/examples/demo/make_images.py
 uv run outreel-studio render apps/studio/examples/demo/product.json apps/studio/examples/demo/script.json
-open apps/studio/examples/demo/video.mp4
+open apps/studio/examples/demo/video.mp4   # macOS; xdg-open on Linux, start on Windows
 ```
 
 To let an LLM write the script, add a key for at least one provider:

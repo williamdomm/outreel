@@ -1,14 +1,23 @@
 """Draw placeholder product photos for the demo (a made-up insulated bottle).
 
-The demo then needs no downloads.
+The demo then needs no downloads. Text uses the font bundled with Pillow
+(``ImageFont.load_default(size=...)``, Aileron Regular), so the script works the same on
+macOS, Linux and Windows without any system font.
+
+Usage: ``python make_images.py [OUT_DIR]`` (default: the folder of this script).
 """
 
+import sys
 from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
 
 OUT = Path(__file__).parent
-FONT = "/System/Library/Fonts/Supplemental/Arial Bold.ttf"
+
+
+def font(size: int) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
+    """Return Pillow's bundled scalable font at ``size`` pixels."""
+    return ImageFont.load_default(size=size)
 
 
 def bottle(
@@ -34,12 +43,16 @@ def bottle(
         "AURA",
         fill=color,
         anchor="mm",
-        font=ImageFont.truetype(FONT, int(64 * scale)),
+        font=font(int(64 * scale)),
     )
 
 
 def scene(
-    name: str, bg: tuple[int, int, int], caption: str, colors: list[tuple[int, int, int]]
+    out: Path,
+    name: str,
+    bg: tuple[int, int, int],
+    caption: str,
+    colors: list[tuple[int, int, int]],
 ) -> None:
     img = Image.new("RGB", (1200, 1200), bg)
     d = ImageDraw.Draw(img)
@@ -49,14 +62,25 @@ def scene(
     n = len(colors)
     for i, c in enumerate(colors):
         bottle(d, int(1200 * (i + 1) / (n + 1)), 170, c, scale=1.0 if n == 1 else 0.85)
-    d.text((600, 1100), caption, fill=(30, 30, 30), anchor="mm", font=ImageFont.truetype(FONT, 54))
-    img.save(OUT / name, quality=92)
+    d.text((600, 1100), caption, fill=(30, 30, 30), anchor="mm", font=font(54))
+    img.save(out / name, quality=92)
 
 
-scene("img_hero.jpg", (232, 238, 245), "AURA Bottle 32 oz", [(46, 110, 190)])
-scene(
-    "img_colors.jpg", (245, 236, 228), "5 colors", [(220, 90, 80), (46, 110, 190), (70, 150, 110)]
-)
-scene("img_ice.jpg", (220, 236, 246), "Cold 24h - Hot 12h", [(80, 170, 200)])
-scene("img_gym.jpg", (236, 236, 236), "Leak-proof lid", [(40, 40, 46)])
-print("Wrote demo images to", OUT)
+def main(out: Path = OUT) -> None:
+    """Write the four demo images into ``out`` (created if missing)."""
+    out.mkdir(parents=True, exist_ok=True)
+    scene(out, "img_hero.jpg", (232, 238, 245), "AURA Bottle 32 oz", [(46, 110, 190)])
+    scene(
+        out,
+        "img_colors.jpg",
+        (245, 236, 228),
+        "5 colors",
+        [(220, 90, 80), (46, 110, 190), (70, 150, 110)],
+    )
+    scene(out, "img_ice.jpg", (220, 236, 246), "Cold 24h - Hot 12h", [(80, 170, 200)])
+    scene(out, "img_gym.jpg", (236, 236, 236), "Leak-proof lid", [(40, 40, 46)])
+    print("Wrote demo images to", out)
+
+
+if __name__ == "__main__":
+    main(Path(sys.argv[1]) if len(sys.argv) > 1 else OUT)

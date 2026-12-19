@@ -31,6 +31,8 @@ Commands run from the repository root.
 
 ### Demo (no API key needed)
 
+Works on macOS, Linux and Windows: the placeholder images use the font bundled with Pillow, so no system font is needed. `make_images.py` takes an optional output folder (default: the demo folder). The render step uses Edge TTS, which needs network.
+
 ```bash
 uv run python apps/studio/examples/demo/make_images.py
 uv run outreel-studio render apps/studio/examples/demo/product.json apps/studio/examples/demo/script.json
