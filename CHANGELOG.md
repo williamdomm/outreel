@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- CI: macOS tests moved out of the push workflow into `.github/workflows/macos.yml`, which runs weekly and on demand (`workflow_dispatch`) with a 30-minute timeout. GitHub often left the macOS job queued until it was cancelled, turning CI red although nothing had run. Push and pull request CI now tests Python 3.11 and 3.12 on Ubuntu only.
+
 ### Fixed
 
 - `config/llm.toml`: a `[limits.tasks]` cap must name a task that has a `[routes]` entry. A misspelled task name used to load silently and its cap never applied; it is now a config error.

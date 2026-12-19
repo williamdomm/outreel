@@ -37,7 +37,7 @@ structlog was considered for logging; it is excellent for services shipping JSON
 | Types | mypy `strict = true` with the Pydantic mypy plugin | `uv run mypy` |
 | Tests | pytest + pytest-cov | `uv run pytest --cov` with a fail-under threshold (NFR-13) |
 | Local hooks | pre-commit (Ruff, mypy, whitespace/YAML/TOML checks) | `uv run pre-commit run --all-files` |
-| CI | GitHub Actions: lint, format check, type check, tests on Python 3.11 and 3.12 on Ubuntu, Python 3.12 on macOS | required on every push and pull request |
+| CI | GitHub Actions: lint, format check, type check, tests on Python 3.11 and 3.12 on Ubuntu (`ci.yml`); tests on Python 3.12 on macOS (`macos.yml`) | `ci.yml` required on every push and pull request; `macos.yml` weekly and on demand |
 | Dependency updates | Dependabot (uv and GitHub Actions ecosystems, weekly) | |
 
 Unit tests never touch the network, never need API keys and never call a real LLM (Pydantic AI `TestModel` / `FunctionModel`). The demo render with real Edge TTS needs network, so it stays a documented manual check; CI instead runs a hermetic end-to-end render (`apps/studio/tests/test_render_e2e.py`, marker `render`) with the bundled ffmpeg, a stubbed TTS and whatever font libass substitutes.

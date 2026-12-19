@@ -1,6 +1,9 @@
 # Lint, type check and test on every push and pull request (ADR-0009, NFR-15).
+# Tests run on Ubuntu only; macOS runs in macos.yml (weekly and on demand) because
+# GitHub often leaves a macOS job queued until it is cancelled, which turned this
+# workflow red although nothing had run.
 # pytest includes a hermetic end-to-end render (marker `render`: bundled ffmpeg, stubbed
-# TTS, substituted font) on every OS. The demo render with real Edge TTS needs network,
+# TTS, substituted font). The demo render with real Edge TTS needs network,
 # so it stays a documented manual check.
 name: CI
 
@@ -45,18 +48,13 @@ jobs:
         run: uv run mypy
 
   test:
-    name: test (${{ matrix.os }}, Python ${{ matrix.python-version }})
-    runs-on: ${{ matrix.os }}
+    name: test (ubuntu-latest, Python ${{ matrix.python-version }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
         python-version: ["3.11", "3.12"]
-        # One macOS job only: a second concurrent macOS job is never assigned a
-        # runner and gets cancelled. Python 3.11 is still covered on Ubuntu.
-        exclude:
-          - os: macos-latest
-            python-version: "3.11"
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10.4.2

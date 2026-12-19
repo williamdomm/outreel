@@ -17,7 +17,7 @@ API keys are only needed to call real LLMs. Copy `.env.example` to `.env` for th
 
 ## The gates
 
-A change is done when all of these pass. CI runs the same commands on every push and pull request (Python 3.11 and 3.12 on Ubuntu, Python 3.12 on macOS).
+A change is done when all of these pass. CI runs the same commands on every push and pull request (Python 3.11 and 3.12 on Ubuntu). The tests also run on Python 3.12 on macOS in a separate workflow (`.github/workflows/macos.yml`) every week and on demand (Actions → macOS → Run workflow), because macOS runners are often not assigned in time and would turn push CI red without running anything.
 
 ```bash
 uv lock --check                 # lockfile matches pyproject.toml

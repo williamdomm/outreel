@@ -1,0 +1,36 @@
+# Tests on macOS (ADR-0009, NFR-15), kept out of the push workflow (ci.yml): GitHub
+# often leaves a macOS job queued until it is cancelled, which turned CI red although
+# nothing had run. This workflow runs the same test steps weekly and on demand.
+name: macOS
+
+on:
+  workflow_dispatch:
+  schedule:
+    # Mondays 03:17 UTC (off the hour to avoid the scheduler's peak).
+    - cron: "17 3 * * 1"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: test (macos-latest, Python ${{ matrix.python-version }})
+    runs-on: macos-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.12"]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          enable-cache: true
+      - name: Install
+        run: uv sync --locked --python ${{ matrix.python-version }}
+      - name: pytest (fails below fail_under in pyproject.toml)
+        run: uv run --python ${{ matrix.python-version }} pytest --cov --cov-report=term-missing --cov-report=xml
