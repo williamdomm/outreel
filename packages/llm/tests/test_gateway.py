@@ -23,8 +23,8 @@ from pydantic_ai.usage import RequestUsage
 
 from outreel_llm import LLM, LLMError, NoProviderAvailable
 from outreel_llm import gateway as gateway_module
-from outreel_llm.config import ModelConfig, ProviderConfig
-from outreel_llm.gateway import _Candidate, _reported_cost, _run_reported_cost, _served_by
+from outreel_llm.config import ModelConfig, Price, ProviderConfig
+from outreel_llm.gateway import _Candidate, _reported_cost, _run_cost, _served_by
 from outreel_llm.ledger import read
 
 SECRET_A = "sk-test-alpha-0123456789"
@@ -269,12 +269,37 @@ def test_reported_cost_adds_upstream_charge_for_byok() -> None:
     assert _reported_cost(ModelResponse(parts=[], provider_details=not_byok)) == 0.001
 
 
-def test_run_reported_cost_needs_every_response_priced() -> None:
-    priced = ModelResponse(parts=[], provider_details={"cost": 0.5})
-    unpriced = ModelResponse(parts=[])
-    assert _run_reported_cost([priced, priced]) == 1.0
-    assert _run_reported_cost([priced, unpriced]) is None
-    assert _run_reported_cost([]) is None
+def test_run_cost_prices_each_response_by_its_own_model() -> None:
+    """Reported charges are used as they are; the rest priced by the model that answered."""
+    cheap = _Candidate(
+        "cheap",
+        "cheap-1",
+        "p",
+        ModelConfig(alias="cheap", provider="p", id="cheap-1", price=Price(input=1.0, output=2.0)),
+        TestModel(model_name="cheap-1"),
+    )
+    smart = _Candidate(
+        "smart",
+        "smart-1",
+        "p",
+        ModelConfig(
+            alias="smart", provider="p", id="smart-1", price=Price(input=10.0, output=20.0)
+        ),
+        TestModel(model_name="smart-1"),
+    )
+    usage = RequestUsage(input_tokens=1000, output_tokens=100)
+    from_cheap = ModelResponse(parts=[], model_name="cheap-1", usage=usage)
+    from_smart = ModelResponse(parts=[], model_name="smart-1", usage=usage)
+    reported = ModelResponse(
+        parts=[], model_name="smart-1", usage=usage, provider_details={"cost": 0.5}
+    )
+    cands = [cheap, smart]
+    assert _run_cost([from_cheap, from_smart], cands) == pytest.approx(
+        (1000 * 1.0 + 100 * 2.0) / 1e6 + (1000 * 10.0 + 100 * 20.0) / 1e6
+    )
+    assert _run_cost([reported, from_cheap], cands) == pytest.approx(0.5 + 0.0012)
+    assert _run_cost([reported, reported], cands) == 1.0
+    assert _run_cost([], cands) == 0.0
 
 
 def reply(text: str, **response_kwargs: Any) -> Behaviour:

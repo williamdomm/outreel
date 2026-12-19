@@ -263,15 +263,7 @@ class LLM:
 
         served = _served_by(result.response, candidates)
         usage = result.usage
-        cost = _run_reported_cost(result.new_messages())
-        if cost is None:
-            cost = (
-                served.cfg.price.cost(
-                    usage.input_tokens, usage.output_tokens, usage.cache_read_tokens
-                )
-                if served.cfg is not None
-                else 0.0
-            )
+        cost = _run_cost(result.new_messages(), candidates)
         record = ledger.UsageRecord(
             task=task,
             model=served.alias,
@@ -394,19 +386,31 @@ def _reported_cost(response: ModelResponse) -> float | None:
     return cost
 
 
-def _run_reported_cost(messages: Sequence[ModelMessage]) -> float | None:
-    """Returns the reported charge of a whole run, or ``None`` if any response lacks one.
+def _response_cost(response: ModelResponse, candidates: list[_Candidate]) -> float:
+    """Returns the cost of one response: the reported charge, else its config price.
 
-    A run makes one request per model response (output retries add more), so the charges are
-    summed. If any response carries no charge, the caller prices the run from config instead,
-    so a call is never recorded as cheaper than it was.
+    The config price is that of the model that produced this response (`_served_by`),
+    applied to this response's own token usage; a model with no config (an override)
+    costs ``0.0``.
     """
-    costs = [_reported_cost(m) for m in messages if isinstance(m, ModelResponse)]
-    if not costs:
-        return None
-    total = 0.0
-    for cost in costs:
-        if cost is None:
-            return None
-        total += cost
-    return total
+    reported = _reported_cost(response)
+    if reported is not None:
+        return reported
+    cfg = _served_by(response, candidates).cfg
+    if cfg is None:
+        return 0.0
+    usage = response.usage
+    return cfg.price.cost(usage.input_tokens, usage.output_tokens, usage.cache_read_tokens)
+
+
+def _run_cost(messages: Sequence[ModelMessage], candidates: list[_Candidate]) -> float:
+    """Returns the cost of a whole run: the sum of the cost of every response.
+
+    A run makes one request per model response (output retries add more, and with a
+    fallback model the responses may come from different models), so each response is
+    priced on its own by `_response_cost` and the results are summed.
+    """
+    return sum(
+        (_response_cost(m, candidates) for m in messages if isinstance(m, ModelResponse)),
+        start=0.0,
+    )

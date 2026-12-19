@@ -42,7 +42,7 @@ Status: ✅ done · 🚧 in progress · ⏳ planned. Priority: **M** must · **S
 | FR-L8 | Spending cap per day / per task; `usage --today` shows today's spending against each cap | S | ✅ |
 | FR-L9 | Check that keys work with one tiny real request through a task's route, showing the model that answered, latency, tokens and cost (`outreel-llm ping`) | C | ✅ |
 
-FR-L6 note: providers with `kind = "openrouter"` are built as Pydantic AI's `OpenRouterModel`, which puts OpenRouter's `usage.cost` into `provider_details["cost"]`; the ledger records that charge (plus the upstream charge for BYOK keys), summed over every request of the call. A call where any response reports no charge, and every other provider, is priced from `config/llm.toml`.
+FR-L6 note: providers with `kind = "openrouter"` are built as Pydantic AI's `OpenRouterModel`, which puts OpenRouter's `usage.cost` into `provider_details["cost"]`; the ledger records that charge (plus the upstream charge for BYOK keys) for each response that carries one. Every other response, from any provider, is priced from `config/llm.toml` with its own token usage and the price of the model that produced it; the call's cost is the sum over all its requests.
 
 ### Agent (outreach)
 
