@@ -353,3 +353,27 @@ def test_open_client_keeps_no_cookies() -> None:
         client.get("https://shop.example/img/og.jpg")
         assert len(client.cookies) == 0
     assert "cookie" not in seen[-1].headers
+
+
+def test_download_images_keeps_existing_file_when_photo_is_rejected(tmp_path: Path) -> None:
+    folder = tmp_path / "photos"
+    folder.mkdir()
+    own = folder / "img_1.jpg"
+    own.write_bytes(b"my own photo")
+    routes = {
+        "https://cdn.example/small.jpg": httpx2.Response(
+            200, headers={"Content-Type": "image/jpeg"}, content=jpeg((100, 100))
+        ),
+    }
+    with client_for(routes, []) as client:
+        saved = download_images(["https://cdn.example/small.jpg"], folder, client)
+    assert saved == []
+    assert own.read_bytes() == b"my own photo"
+    assert sorted(p.name for p in folder.iterdir()) == ["img_1.jpg"]
+
+
+def test_photo_paths(tmp_path: Path) -> None:
+    for name in ("img_1.jpg", "img_2.webp", "img_7.jpg", "img_1.gif", "photo.jpg"):
+        (tmp_path / name).write_bytes(b"x")
+    assert [p.name for p in webpage.photo_paths(tmp_path)] == ["img_1.jpg", "img_2.webp"]
+    assert webpage.photo_paths(tmp_path / "missing") == []

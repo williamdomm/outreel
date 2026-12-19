@@ -383,7 +383,12 @@ def brief_cmd(
         ),
     ] = None,
     force: Annotated[
-        bool, typer.Option("--force", help="Overwrite an existing product.json.")
+        bool,
+        typer.Option(
+            "--force",
+            help="Overwrite an existing product.json and, for a URL, photos named "
+            "img_1.jpg … img_6.webp.",
+        ),
     ] = False,
 ) -> None:
     """Draft product.json from a product page or pasted text with the LLM set for product_brief.
@@ -399,6 +404,14 @@ def brief_cmd(
     target = folder / "product.json"
     if target.exists() and not force:
         raise _fail(f"{target} already exists; use --force to overwrite it.")
+    if _is_url(source) and not force:
+        taken = webpage.photo_paths(folder)
+        if taken:
+            names = ", ".join(path.name for path in taken)
+            raise _fail(
+                f"{folder} already has {names}, which the downloaded photos could replace; "
+                "move them or use --force."
+            )
     images: list[Path] = []
     if not _is_url(source):
         product = _draft_brief(_read_text(source), source)

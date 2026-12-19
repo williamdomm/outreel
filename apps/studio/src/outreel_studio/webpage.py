@@ -474,11 +474,27 @@ def read_text(path: Path) -> str:
     return _clip(path.read_text(encoding="utf-8").strip())
 
 
-def _save_image(body: bytes, folder: Path, number: int) -> Path | None:
-    """Writes one downloaded photo if Pillow reads it as JPEG, PNG or WebP.
+def photo_paths(folder: Path, limit: int = MAX_IMAGES) -> list[Path]:
+    """Lists the files in ``folder`` that `download_images` could write.
+
+    Args:
+        folder: The output folder.
+        limit: Most photos `download_images` keeps.
 
     Returns:
-        The saved file, or ``None`` when the bytes are not such an image.
+        Existing ``img_1.jpg`` … ``img_<limit>.webp`` files (any of the JPEG, PNG and
+        WebP extensions), sorted by name.
+    """
+    names = {f"img_{n}{ext}" for n in range(1, limit + 1) for ext in _FORMATS.values()}
+    return sorted(folder / name for name in names if (folder / name).exists())
+
+
+def _save_image(body: bytes, folder: Path, number: int) -> Path | None:
+    """Writes one downloaded photo to a temporary name if Pillow reads it as JPEG, PNG or WebP.
+
+    Returns:
+        The temporary file (``img_<number><ext>.part``), or ``None`` when the bytes are
+        not such an image.
     """
     try:
         with Image.open(BytesIO(body)) as img:
@@ -487,7 +503,7 @@ def _save_image(body: bytes, folder: Path, number: int) -> Path | None:
         return None
     if extension is None:
         return None
-    path = folder / f"img_{number}{extension}"
+    path = folder / f"img_{number}{extension}.part"
     path.write_bytes(body)
     return path
 
@@ -499,7 +515,11 @@ def download_images(
 
     A photo is kept only if it passes `check_images` with no warning, so unreadable
     files and photos under `MIN_SIDE` pixels on the shorter side are dropped (logged at
-    INFO). At most `MAX_CANDIDATES` URLs are tried.
+    INFO). At most `MAX_CANDIDATES` URLs are tried. Each photo is written to a
+    temporary ``.part`` file first and renamed to ``img_<n><ext>`` only once it passes,
+    so a rejected download never replaces or deletes an existing file. A kept photo
+    does replace an existing file of the same name; callers that must not overwrite
+    check `photo_paths` first.
 
     Args:
         urls: Candidate photo URLs, best first.
@@ -522,18 +542,19 @@ def download_images(
         if not kind.startswith("image/"):
             logger.info("Skipping photo %s: Content-Type %s", url, kind or "missing")
             continue
-        path = _save_image(body, folder, len(saved) + 1)
-        if path is None:
+        part = _save_image(body, folder, len(saved) + 1)
+        if part is None:
             logger.info("Skipping photo %s: not a JPEG, PNG or WebP image", url)
             continue
         try:
-            warnings = check_images([path])
+            warnings = check_images([part])
         except ImageCheckError as e:
             warnings = e.problems
         if warnings:
-            path.unlink()
+            part.unlink()
             logger.info("Skipping photo %s: %s", url, warnings[0])
             continue
+        path = part.replace(part.with_suffix(""))
         logger.debug("Saved %s as %s", url, path.name)
         saved.append(path)
     return saved

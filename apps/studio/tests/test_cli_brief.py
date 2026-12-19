@@ -177,3 +177,23 @@ def test_brief_llm_failure_saves_nothing(
     assert "has an API key" in result.stderr
     assert [str(r.url) for r in requests] == [URL]
     assert not out.exists()
+
+
+def test_brief_refuses_to_replace_photos(
+    tmp_path: Path, requests: list[httpx2.Request], prompts: list[str]
+) -> None:
+    out = tmp_path / "bottle"
+    out.mkdir()
+    own = out / "img_1.jpg"
+    own.write_bytes(b"my own photo")
+    result = runner.invoke(cli.app, ["brief", URL, "-o", str(out)])
+    assert result.exit_code == 1
+    assert "already has img_1.jpg" in result.stderr
+    assert "--force" in result.stderr
+    assert requests == []
+    assert prompts == []
+    assert own.read_bytes() == b"my own photo"
+
+    result = runner.invoke(cli.app, ["brief", URL, "-o", str(out), "--force"])
+    assert result.exit_code == 0, result.output
+    assert own.read_bytes() == _jpeg()
