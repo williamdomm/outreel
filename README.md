@@ -60,6 +60,7 @@ uv run outreel-llm ping       # one tiny real (billed) request: which model answ
 uv run outreel-studio brief https://shop.example/product -o products/bottle   # drafts product.json + photos from a public page
 uv run outreel-studio script apps/studio/examples/demo/product.json   # writes script.json for you to review
 uv run outreel-studio script apps/studio/examples/demo/product.json --variants 3   # or script.v1..v3.json, three different hooks
+uv run outreel-studio batch products --jobs 2   # renders every script under products/ that changed since its video
 ```
 
 ## Architecture
@@ -205,7 +206,7 @@ Why these: [ADR-0008](meta/adr/0008-pydantic-ai-gateway.md) (Pydantic AI gateway
 - [x] Provider-agnostic LLM gateway with fallbacks and cost ledger
 - [x] Engineering foundation: Pydantic AI gateway, typed models, Typer CLIs, Ruff, mypy strict, tests, CI
 - [x] Hook variants: one product → N scripts with different hooks for A/B testing (`script --variants N`)
-- [ ] Render every hook variant in one command
+- [x] Render every hook variant (and every product) in one command (`outreel-studio batch`)
 - [x] Brief from a public product URL or pasted text (`outreel-studio brief`)
 - [ ] Agent: demo + intro drafting from a lead list, review queue, rate-limited email with unsubscribe
 - [ ] Agent: reply triage

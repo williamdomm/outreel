@@ -1,4 +1,4 @@
-"""Command line: ``outreel-studio brief | script | render | make | voices``.
+"""Command line: ``outreel-studio brief | script | render | batch | make | voices``.
 
 Result paths go to stdout; progress and diagnostics are log records on stderr.
 """
@@ -7,6 +7,8 @@ from __future__ import annotations
 
 import logging
 import re
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Annotated
 
@@ -19,6 +21,7 @@ from outreel_llm import ConfigError, LLMError, configure_logging
 from outreel_llm.settings import Settings
 
 from . import webpage
+from .batch import Job, find_jobs, is_up_to_date
 from .briefgen import generate_brief
 from .images import ImageCheckError, check_images
 from .layout import Aspect, layout_for
@@ -230,10 +233,23 @@ def _render(
     except ValueError as e:
         raise _fail(str(e)) from e
     typer.echo(f"Video: {out}")
+    typer.echo(f"Caption: {_write_post(script, out)}")
+
+
+def _write_post(script: Script, out: Path) -> Path:
+    """Writes the caption and hashtags next to the video.
+
+    Args:
+        script: The rendered script.
+        out: The video file; the post text goes to the same name with ``.txt``.
+
+    Returns:
+        The written text file.
+    """
     tags = " ".join("#" + t.lstrip("#").replace(" ", "") for t in script.hashtags)
     post = out.with_suffix(".txt")
     post.write_text(f"{script.caption}\n\n{tags}\n", encoding="utf-8")
-    typer.echo(f"Caption: {post}")
+    return post
 
 
 def _show_plan(script: Script, images: list[Path], aspect: Aspect) -> None:
@@ -492,6 +508,146 @@ def render_cmd(
         aspect,
         use_cache=not no_cache,
     )
+
+
+@dataclass(frozen=True)
+class _Outcome:
+    """What happened to one batch job.
+
+    Attributes:
+        job: The job.
+        status: ``rendered``, ``skipped`` or ``failed``.
+        reason: Why it was skipped or failed; empty when rendered.
+    """
+
+    job: Job
+    status: str
+    reason: str = ""
+
+
+def _reason(error: Exception) -> str:
+    """One line describing why a batch job failed.
+
+    A Pydantic validation error is reduced to its first error's location and message;
+    a multi-line message (such as the image check's list) is joined onto one line.
+    """
+    if isinstance(error, ValidationError):
+        first = error.errors()[0]
+        where = ".".join(str(part) for part in first["loc"]) or "file"
+        more = f" (+{error.error_count() - 1} more)" if error.error_count() > 1 else ""
+        return f"invalid {error.title}: {where}: {first['msg']}{more}"
+    lines = [line.strip() for line in str(error).splitlines() if line.strip()]
+    return " ".join(lines) or type(error).__name__
+
+
+def _render_job(job: Job, aspect: Aspect, use_cache: bool) -> _Outcome:
+    """Loads, checks and renders one batch job; any error becomes a ``failed`` outcome.
+
+    Args:
+        job: The brief, script and output video.
+        aspect: Output aspect ratio.
+        use_cache: Reuse and store per-scene voiceovers.
+
+    Returns:
+        ``rendered``, or ``failed`` with the reason.
+    """
+    try:
+        product = Product.load(job.brief)
+        images = [(job.brief.parent / p).resolve() for p in product.images]
+        for warning in check_images(images):
+            logger.warning("%s: %s", job.brief, warning)
+        script = Script.load(job.script)
+        logger.info("Rendering %s -> %s", job.script, job.out)
+        render(
+            script,
+            images,
+            job.out,
+            music=None,
+            keep_work=False,
+            aspect=aspect,
+            use_cache=use_cache,
+        )
+        _write_post(script, job.out)
+    except Exception as e:  # one failed video must not stop the batch
+        reason = _reason(e)
+        logger.error("Failed %s: %s", job.script, reason)
+        logger.debug("Traceback for %s", job.script, exc_info=True)
+        return _Outcome(job, "failed", reason)
+    return _Outcome(job, "rendered")
+
+
+def _show_summary(outcomes: list[_Outcome], root: Path) -> None:
+    """Prints one row per job and the totals to stdout."""
+    styles = {"rendered": "green", "skipped": "dim", "failed": "red"}
+    table = Table("Status", "Script", "Video", "Reason")
+    for o in outcomes:
+        table.add_row(
+            f"[{styles[o.status]}]{o.status}[/]",
+            str(o.job.script.relative_to(root)),
+            str(o.job.out.relative_to(root)),
+            o.reason or "-",
+        )
+    Console().print(table)
+    counts = {s: sum(o.status == s for o in outcomes) for s in styles}
+    typer.echo(
+        f"Rendered {counts['rendered']}, skipped {counts['skipped']}, failed {counts['failed']}."
+    )
+
+
+@app.command()
+def batch(
+    folder: Annotated[
+        Path,
+        typer.Argument(
+            help="Folder searched (with its subfolders) for product.json files.",
+            exists=True,
+            file_okay=False,
+            show_default=False,
+        ),
+    ],
+    aspect: AspectOpt = Aspect.PORTRAIT,
+    jobs: Annotated[
+        int, typer.Option("--jobs", "-j", min=1, help="How many videos to render at once.")
+    ] = 1,
+    force: Annotated[
+        bool,
+        typer.Option("--force", help="Render even when a video is newer than its inputs."),
+    ] = False,
+    no_cache: NoCacheOpt = False,
+) -> None:
+    """Render every reviewed script under a folder, each next to its brief.
+
+    Each product.json with a script.json renders to video.mp4, and each script.vN.json
+    (hook variants) to video.vN.mp4, in the brief's folder, with a caption file beside
+    it. A video newer than its brief, script and images is skipped unless --force. A
+    failed video does not stop the others; a table of rendered, skipped and failed
+    videos is printed at the end, and the exit status is 1 if any failed.
+    """
+    found = find_jobs(folder)
+    if not found:
+        raise _fail(f"No product.json with a script.json or script.vN.json under {folder}.")
+    outcomes: dict[Job, _Outcome] = {}
+    todo: list[Job] = []
+    for job in found:
+        if not force and is_up_to_date(job):
+            logger.info("Up to date: %s", job.out)
+            outcomes[job] = _Outcome(job, "skipped", "up to date")
+        else:
+            todo.append(job)
+    logger.info(
+        "%d of %d videos to render, %d at a time", len(todo), len(found), min(jobs, len(todo))
+    )
+    if todo:
+        with ThreadPoolExecutor(max_workers=jobs) as pool:
+            done = pool.map(lambda job: _render_job(job, aspect, not no_cache), todo)
+            for outcome in done:
+                outcomes[outcome.job] = outcome
+                if outcome.status == "rendered":
+                    typer.echo(f"Video: {outcome.job.out}")
+    ordered = [outcomes[job] for job in found]
+    _show_summary(ordered, folder)
+    if any(o.status == "failed" for o in ordered):
+        raise typer.Exit(code=1)
 
 
 @app.command()

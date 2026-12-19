@@ -1,0 +1,252 @@
+"""``outreel-studio batch`` and job discovery, with the renderer replaced by a fake."""
+
+from __future__ import annotations
+
+import json
+import os
+import threading
+from pathlib import Path
+from typing import Any
+
+import pytest
+from PIL import Image
+from typer.testing import CliRunner
+
+from outreel_studio import batch, cli
+from outreel_studio.layout import Aspect
+from outreel_studio.models import Script
+
+DEMO = Path(__file__).resolve().parents[1] / "examples" / "demo"
+IMAGES = ["a.jpg", "b.jpg", "c.jpg", "d.jpg"]
+
+runner = CliRunner()
+
+
+@pytest.fixture(autouse=True)
+def setup(monkeypatch: pytest.MonkeyPatch) -> None:
+    """No log setup by the CLI and a wide console, so table cells are not wrapped."""
+    monkeypatch.setattr(cli, "configure_logging", lambda level: None)
+    monkeypatch.setenv("COLUMNS", "250")
+
+
+def _product(folder: Path, scripts: tuple[str, ...] = ("script.json",)) -> Path:
+    """A brief with four images and the given scripts (copies of the demo script)."""
+    folder.mkdir(parents=True)
+    for name in IMAGES:
+        Image.new("RGB", (400, 400), (30, 120, 200)).save(folder / name, format="JPEG")
+    brief = folder / "product.json"
+    brief.write_text(
+        json.dumps({"name": "Bottle", "description": "Cold.", "images": IMAGES}), encoding="utf-8"
+    )
+    demo = Script.load(DEMO / "script.json")
+    for name in scripts:
+        demo.save(folder / name)
+    return brief
+
+
+def _age(path: Path, seconds: float) -> None:
+    """Moves a file's modification time ``seconds`` into the past."""
+    stamp = path.stat().st_mtime - seconds
+    os.utime(path, (stamp, stamp))
+
+
+@pytest.fixture
+def renders(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
+    """Replaces the renderer with one that writes an empty video; calls are recorded."""
+    calls: list[dict[str, Any]] = []
+    lock = threading.Lock()
+
+    def fake_render(
+        script: Script,
+        images: list[Path],
+        out: Path,
+        music: Path | None,
+        keep_work: bool,
+        aspect: Aspect,
+        use_cache: bool,
+    ) -> Path:
+        script.check_images(len(images))
+        out.write_bytes(b"")
+        with lock:
+            calls.append({"out": out, "aspect": aspect, "cache": use_cache, "music": music})
+        return out
+
+    monkeypatch.setattr(cli, "render", fake_render)
+    return calls
+
+
+def test_find_jobs(tmp_path: Path) -> None:
+    one = _product(tmp_path / "one", ("script.json", "script.v2.json", "script.v10.json"))
+    two = _product(tmp_path / "nested" / "two", ("script.v1.json",))
+    _product(tmp_path / "three", ())
+    (one.parent / "script.vx.json").write_text("{}", encoding="utf-8")
+
+    jobs = batch.find_jobs(tmp_path)
+
+    assert [(j.script.name, j.out.name) for j in jobs] == [
+        ("script.v1.json", "video.v1.mp4"),
+        ("script.json", "video.mp4"),
+        ("script.v2.json", "video.v2.mp4"),
+        ("script.v10.json", "video.v10.mp4"),
+    ]
+    assert jobs[0].brief == two
+    assert all(j.brief == one and j.out.parent == one.parent for j in jobs[1:])
+
+
+def test_find_jobs_logs_briefs_without_scripts(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    _product(tmp_path / "three", ())
+    assert batch.find_jobs(tmp_path) == []
+    assert "No script.json" in caplog.text
+
+
+def test_up_to_date_compares_with_every_input(tmp_path: Path) -> None:
+    brief = _product(tmp_path / "p")
+    job = batch.find_jobs(tmp_path)[0]
+    assert not batch.is_up_to_date(job)
+
+    job.out.write_bytes(b"")
+    for path in [brief, job.script, *(brief.parent / n for n in IMAGES)]:
+        _age(path, 60)
+    assert batch.is_up_to_date(job)
+
+    (brief.parent / "c.jpg").touch()
+    assert not batch.is_up_to_date(job)
+
+
+def test_up_to_date_with_missing_image_or_bad_brief(tmp_path: Path) -> None:
+    brief = _product(tmp_path / "p")
+    job = batch.find_jobs(tmp_path)[0]
+    job.out.write_bytes(b"")
+    for path in [brief, job.script, *(brief.parent / n for n in IMAGES)]:
+        _age(path, 60)
+    (brief.parent / "a.jpg").unlink()
+    assert not batch.is_up_to_date(job)
+
+    brief.write_text("not json", encoding="utf-8")
+    _age(brief, 60)
+    assert batch.is_up_to_date(job)  # only brief and script are known; the run reports it
+
+
+def test_batch_renders_every_script(tmp_path: Path, renders: list[dict[str, Any]]) -> None:
+    one = _product(tmp_path / "one", ("script.json", "script.v1.json"))
+    two = _product(tmp_path / "two")
+
+    result = runner.invoke(cli.app, ["batch", str(tmp_path)])
+
+    assert result.exit_code == 0, result.output
+    outs = sorted(c["out"] for c in renders)
+    assert outs == sorted(
+        [one.parent / "video.mp4", one.parent / "video.v1.mp4", two.parent / "video.mp4"]
+    )
+    assert all(
+        c["aspect"] is Aspect.PORTRAIT and c["cache"] and c["music"] is None for c in renders
+    )
+    caption = (one.parent / "video.v1.txt").read_text(encoding="utf-8")
+    assert caption.startswith(Script.load(DEMO / "script.json").caption)
+    assert f"Video: {one.parent / 'video.v1.mp4'}" in result.stdout
+    assert "Rendered 3, skipped 0, failed 0." in result.stdout
+
+
+def test_batch_skips_up_to_date_videos(tmp_path: Path, renders: list[dict[str, Any]]) -> None:
+    brief = _product(tmp_path / "p", ("script.json", "script.v1.json"))
+    assert runner.invoke(cli.app, ["batch", str(tmp_path)]).exit_code == 0
+    for path in [brief, *brief.parent.glob("script*.json"), *(brief.parent / n for n in IMAGES)]:
+        _age(path, 60)
+    renders.clear()
+
+    (brief.parent / "script.v1.json").touch()  # edited after its video was made
+    result = runner.invoke(cli.app, ["batch", str(tmp_path)])
+
+    assert result.exit_code == 0, result.output
+    assert [c["out"].name for c in renders] == ["video.v1.mp4"]
+    assert "up to date" in result.stdout
+    assert "Rendered 1, skipped 1, failed 0." in result.stdout
+
+
+def test_batch_force_renders_up_to_date_videos(
+    tmp_path: Path, renders: list[dict[str, Any]]
+) -> None:
+    brief = _product(tmp_path / "p")
+    (brief.parent / "video.mp4").write_bytes(b"")
+    for path in [brief, brief.parent / "script.json", *(brief.parent / n for n in IMAGES)]:
+        _age(path, 60)
+
+    assert runner.invoke(cli.app, ["batch", str(tmp_path)]).exit_code == 0
+    assert renders == []
+    result = runner.invoke(cli.app, ["batch", str(tmp_path), "--force"])
+    assert result.exit_code == 0, result.output
+    assert len(renders) == 1
+
+
+def test_batch_continues_past_failures(tmp_path: Path, renders: list[dict[str, Any]]) -> None:
+    good = _product(tmp_path / "good")
+    missing = _product(tmp_path / "missing")
+    (missing.parent / "b.jpg").unlink()
+    bad = _product(tmp_path / "bad")
+    (bad.parent / "script.json").write_text(json.dumps({"title": "x"}), encoding="utf-8")
+
+    result = runner.invoke(cli.app, ["batch", str(tmp_path)])
+
+    assert result.exit_code == 1
+    assert [c["out"] for c in renders] == [good.parent / "video.mp4"]
+    assert "Product images cannot be used:" in result.stdout
+    assert "b.jpg" in result.stdout
+    assert "invalid Script: scenes: Field required" in result.stdout
+    assert "Rendered 1, skipped 0, failed 2." in result.stdout
+    assert not (missing.parent / "video.mp4").exists()
+
+
+def test_batch_reports_render_errors(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    _product(tmp_path / "p")
+
+    def broken(*args: Any, **kwargs: Any) -> Path:
+        raise RuntimeError("ffmpeg failed:\nUnknown encoder")
+
+    monkeypatch.setattr(cli, "render", broken)
+    result = runner.invoke(cli.app, ["batch", str(tmp_path)])
+
+    assert result.exit_code == 1
+    assert "ffmpeg failed: Unknown encoder" in result.stdout
+    assert "failed 1." in result.stdout
+
+
+def test_batch_jobs_render_at_the_same_time(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _product(tmp_path / "p", ("script.v1.json", "script.v2.json"))
+    both_started = threading.Barrier(2, timeout=10)
+
+    def waiting_render(script: Script, images: list[Path], out: Path, **kwargs: Any) -> Path:
+        both_started.wait()  # breaks (and fails the job) unless both run at once
+        out.write_bytes(b"")
+        return out
+
+    monkeypatch.setattr(cli, "render", waiting_render)
+    result = runner.invoke(cli.app, ["batch", str(tmp_path), "--jobs", "2"])
+
+    assert result.exit_code == 0, result.output
+    assert "Rendered 2, skipped 0, failed 0." in result.stdout
+
+
+def test_batch_options_reach_the_renderer(tmp_path: Path, renders: list[dict[str, Any]]) -> None:
+    _product(tmp_path / "p")
+    result = runner.invoke(cli.app, ["batch", str(tmp_path), "--aspect", "1:1", "--no-cache"])
+    assert result.exit_code == 0, result.output
+    assert renders[0]["aspect"] is Aspect.SQUARE
+    assert renders[0]["cache"] is False
+
+
+def test_batch_without_scripts(tmp_path: Path, renders: list[dict[str, Any]]) -> None:
+    _product(tmp_path / "p", ())
+    result = runner.invoke(cli.app, ["batch", str(tmp_path)])
+    assert result.exit_code == 1
+    assert "No product.json with a script.json" in result.stderr
+
+
+@pytest.mark.parametrize("args", [["missing-folder"], [".", "--jobs", "0"]])
+def test_batch_usage_errors(args: list[str], renders: list[dict[str, Any]]) -> None:
+    result = runner.invoke(cli.app, ["batch", *args])
+    assert result.exit_code == 2
+    assert renders == []
