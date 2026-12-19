@@ -206,3 +206,35 @@ def test_undecodable_speech_is_not_cached(tmp_path: Path, monkeypatch: pytest.Mo
     with pytest.raises(RuntimeError):
         tts.synthesize(["Cold"], VOICE, "+0%", _workdir(tmp_path, "w1"), cache=cache)
     assert not (tmp_path / "cache").exists()
+
+
+@pytest.mark.render
+def test_corrupt_cached_speech_is_spoken_again(
+    tmp_path: Path, spoken: list[str], caplog: pytest.LogCaptureFixture
+) -> None:
+    cache = VoiceCache(tmp_path / "cache")
+    tts.synthesize(["Cold all day"], VOICE, "+0%", _workdir(tmp_path, "w1"), cache=cache)
+    entry = tmp_path / "cache" / f"{cache_key('Cold all day', VOICE, '+0%')}.mp3"
+    entry.write_bytes(b"truncated, not an mp3")  # a disk-full or tampered entry
+
+    _, _, words = tts.synthesize(
+        ["Cold all day"], VOICE, "+0%", _workdir(tmp_path, "w2"), cache=cache
+    )
+
+    assert spoken == ["Cold all day", "Cold all day"]
+    assert [w.text for w in words] == ["Cold", "all", "day"]
+    assert "cannot be decoded; speaking it again" in caplog.text
+    assert entry.read_bytes() != b"truncated, not an mp3"  # replaced by the new speech
+    spoken.clear()
+    tts.synthesize(["Cold all day"], VOICE, "+0%", _workdir(tmp_path, "w3"), cache=cache)
+    assert spoken == []
+
+
+def test_discard(tmp_path: Path) -> None:
+    cache = VoiceCache(tmp_path)
+    mp3 = tmp_path / "in.mp3"
+    mp3.write_bytes(b"speech")
+    cache.put("Hi", VOICE, "+0%", mp3, [("Hi", 0.0, 0.2)])
+    cache.discard("Hi", VOICE, "+0%")
+    assert cache.get("Hi", VOICE, "+0%", tmp_path / "out.mp3") is None
+    cache.discard("Hi", VOICE, "+0%")  # a missing entry is ignored

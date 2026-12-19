@@ -4,7 +4,9 @@ An entry is two files named by a SHA-256 key of the scene text, the voice, the r
 the Edge TTS version: ``<key>.mp3`` (the speech) and ``<key>.json`` (word timings in
 seconds from the start of the scene). The JSON file is written last and both files are
 moved into place atomically, so a half-written entry is never read. A missing, unreadable
-or invalid entry is a cache miss.
+or invalid entry is a cache miss. The MP3 is only checked for being non-empty here; a
+cached MP3 that ffmpeg then cannot decode is dropped with `VoiceCache.discard` by
+`outreel_studio.tts.synthesize`, which speaks the scene again.
 """
 
 from __future__ import annotations
@@ -122,6 +124,23 @@ class VoiceCache:
             logger.warning("Ignoring unreadable voiceover cache entry %s: %s", timings.name, e)
             return None
         return words
+
+    def discard(self, text: str, voice: str, rate: str) -> None:
+        """Deletes an entry, for example one whose speech cannot be decoded.
+
+        A missing entry is ignored; a failure to delete is logged as a warning.
+
+        Args:
+            text: What the voice says.
+            voice: Edge TTS voice name.
+            rate: Edge TTS speaking rate.
+        """
+        audio, timings = self._paths(cache_key(text, voice, rate))
+        try:
+            timings.unlink(missing_ok=True)  # first, so the entry is a miss from now on
+            audio.unlink(missing_ok=True)
+        except OSError as e:
+            logger.warning("Could not delete voiceover cache entry %s: %s", timings.name, e)
 
     def put(self, text: str, voice: str, rate: str, mp3: Path, words: Timings) -> None:
         """Stores a scene's voiceover. Call it only after the speech was made and decoded.

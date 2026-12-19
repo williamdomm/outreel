@@ -60,6 +60,17 @@ async def _speak(text: str, voice: str, rate: str, mp3: Path) -> list[tuple[str,
     return words
 
 
+def _decode(mp3: Path, wav: Path) -> None:
+    """Converts a scene's speech to 16-bit mono WAV at `SAMPLE_RATE`.
+
+    Raises:
+        RuntimeError: ffmpeg failed.
+    """
+    ffmpeg.run(
+        ["-i", str(mp3), "-ac", "1", "-ar", str(SAMPLE_RATE), "-sample_fmt", "s16", str(wav)]
+    )
+
+
 def _wav_frames(path: Path) -> bytes:
     with wave.open(str(path), "rb") as w:
         return w.readframes(w.getnframes())
@@ -76,7 +87,8 @@ def synthesize(
 
     With a cache, a scene whose text, voice and rate were spoken before (by the same
     Edge TTS version) is taken from it instead of calling Edge TTS; a newly spoken scene
-    is stored once its audio has been decoded.
+    is stored once its audio has been decoded. A cached voiceover that ffmpeg cannot
+    decode is deleted from the cache and the scene is spoken again.
 
     Args:
         texts: What the voice says, one string per scene.
@@ -90,7 +102,7 @@ def synthesize(
         The full voice track (``voice.wav``), each scene's timing, and every word's timing.
 
     Raises:
-        RuntimeError: ffmpeg failed to convert a scene's audio.
+        RuntimeError: ffmpeg failed to convert a newly spoken scene's audio.
     """
     scenes: list[SceneAudio] = []
     words: list[Word] = []
@@ -103,6 +115,17 @@ def synthesize(
         mp3 = workdir / f"voice_{i:02d}.mp3"
         wav = workdir / f"voice_{i:02d}.wav"
         cached = cache.get(text, voice, rate, mp3) if cache is not None else None
+        if cached is not None and cache is not None:
+            try:
+                _decode(mp3, wav)
+            except RuntimeError as e:
+                logger.warning(
+                    "Scene %d: cached voiceover cannot be decoded; speaking it again (%s)",
+                    i + 1,
+                    str(e).splitlines()[0],
+                )
+                cache.discard(text, voice, rate)
+                cached = None
         if cached is not None:
             logger.debug("Scene %d: voiceover from the cache", i + 1)
             hits += 1
@@ -110,11 +133,9 @@ def synthesize(
         else:
             logger.debug("Scene %d: speaking %d characters", i + 1, len(text))
             scene_words = asyncio.run(_speak(text, voice, rate, mp3))
-        ffmpeg.run(
-            ["-i", str(mp3), "-ac", "1", "-ar", str(SAMPLE_RATE), "-sample_fmt", "s16", str(wav)]
-        )
-        if cache is not None and cached is None:
-            cache.put(text, voice, rate, mp3, scene_words)
+            _decode(mp3, wav)
+            if cache is not None:
+                cache.put(text, voice, rate, mp3, scene_words)
         frames = _wav_frames(wav)
         spoken = len(frames) / 2 / SAMPLE_RATE
 
