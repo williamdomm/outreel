@@ -15,6 +15,10 @@ Please report vulnerabilities privately through GitHub's [private vulnerability 
 
 Include what is affected, how to reproduce it and the impact you expect. The maintainer aims to acknowledge a report within 7 days and to agree a disclosure date with you once a fix is ready.
 
+## Dependency audit
+
+Every package pinned in `uv.lock` is checked for known vulnerabilities with [pip-audit](https://github.com/pypa/pip-audit) on every push and pull request and once a week (`.github/workflows/audit.yml`); run `make audit` to do the same locally. A reported vulnerability is fixed by upgrading the package in the lock; Dependabot also proposes dependency updates weekly. An advisory that is already public for a dependency does not need a private report; the audit picks it up.
+
 ## Secrets
 
 - Never put API keys, tokens, `.env` contents or customer data in issues, pull requests, logs or screenshots. If you leaked a key, revoke it at the provider first, then tell us.

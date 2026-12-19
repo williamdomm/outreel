@@ -250,7 +250,7 @@ uv run pytest --cov                  # tests + coverage (fails below 80 %)
 uv run pre-commit run --all-files    # the hooks, plus whitespace / YAML / TOML checks
 ```
 
-The [`Makefile`](Makefile) wraps these in shortcuts: `make check` (lint, type, test), `make cov`, `make fmt`, `make demo`, `make clean`; `make help` lists them all.
+The [`Makefile`](Makefile) wraps these in shortcuts: `make check` (lint, type, test), `make cov`, `make audit` (known vulnerabilities in the lock), `make fmt`, `make demo`, `make clean`; `make help` lists them all.
 
 Tests never call a real LLM and need no keys or network. They include a short end-to-end render through the bundled ffmpeg with a stubbed voiceover (marker `render`). The demo render with real Edge TTS (Quick start) needs network, so it is a manual check when you touch the studio.
 

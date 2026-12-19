@@ -30,6 +30,17 @@ uv run pre-commit run --all-files   # everything above that runs as a hook, plus
 
 `uv run ruff check . --fix` and `uv run ruff format .` fix most lint and format findings for you.
 
+### Dependency audit
+
+A separate workflow (`.github/workflows/audit.yml`) runs [pip-audit](https://github.com/pypa/pip-audit) on every package pinned in `uv.lock` (all workspace members and the dev tools) on every push and pull request, every Monday and on demand (Actions → Audit → Run workflow), so advisories published after a change still turn up. Run the same check locally with `make audit`, or:
+
+```bash
+uv export --frozen --no-hashes --all-packages --no-emit-workspace --quiet \
+  | uv tool run --from pip-audit==2.10.1 pip-audit --strict --disable-pip --no-deps -r /dev/stdin
+```
+
+It needs network (it queries the PyPI advisory data), so it is not part of `make check`. When it reports a vulnerability, upgrade the package in the lock (`uv lock --upgrade-package NAME`), run the gates, and list the fix under `Security` in the changelog. If no fixed version exists yet, say so in the pull request. The pip-audit version is pinned in both the workflow and the `Makefile`; bump them together.
+
 ### Make shortcuts
 
 The root [`Makefile`](Makefile) wraps the same uv commands; run `make` (or `make help`) to list the targets:
@@ -43,6 +54,7 @@ The root [`Makefile`](Makefile) wraps the same uv commands; run `make` (or `make
 | `make test` | `pytest` |
 | `make cov` | `pytest --cov` (fails below 80 %) |
 | `make check` | `lint`, `type` and `test`, stopping at the first failure |
+| `make audit` | `uv export` of the lock piped into `pip-audit` (known vulnerabilities; needs network) |
 | `make demo` | the demo images, then the demo render (needs network for Edge TTS) |
 | `make clean` | caches, coverage files, `*_work/` folders and the generated demo images and video |
 

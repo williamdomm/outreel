@@ -9,7 +9,7 @@ Ordered by what most improves the chance of landing the first paying clients.
 
 ## Done: 0.2.0 (2026-12-18)
 
-- **Engineering foundation** (NFR-10…19, [ADR-0008](../adr/0008-pydantic-ai-gateway.md), [ADR-0009](../adr/0009-engineering-standards-and-tech-stack.md)): gateway rebuilt on Pydantic AI, Pydantic models for config and studio files, Typer command lines with Rich logging, Ruff, mypy strict, hermetic pytest suite with an 80 % coverage gate and an end-to-end render test, pre-commit, GitHub Actions CI, Dependabot and a `Makefile`
+- **Engineering foundation** (NFR-10…19, [ADR-0008](../adr/0008-pydantic-ai-gateway.md), [ADR-0009](../adr/0009-engineering-standards-and-tech-stack.md)): gateway rebuilt on Pydantic AI, Pydantic models for config and studio files, Typer command lines with Rich logging, Ruff, mypy strict, hermetic pytest suite with an 80 % coverage gate and an end-to-end render test, pre-commit, GitHub Actions CI, Dependabot, a pip-audit dependency audit and a `Makefile`
 - Hook variant scripts (FR-S9): `outreel-studio script <brief> --variants N`
 - Other aspect ratios (FR-S12): `--aspect 9:16|1:1|16:9`
 - Subtitle fonts on macOS, Linux and Windows (FR-S13), image checks before any work (FR-S14), `--voice` / `--rate` overrides (FR-S15), `outreel-studio voices` (FR-S16), `render --dry-run` (FR-S17)

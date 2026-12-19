@@ -1,0 +1,37 @@
+# Dependency vulnerability audit (NFR-16): pip-audit checks every package pinned in
+# uv.lock (all workspace members, dev tools included) against the PyPI advisory
+# data. Runs on every push and pull request, weekly (new advisories appear without
+# any change here) and on demand. Same command as `make audit`.
+name: Audit
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    # Mondays 04:23 UTC (off the hour to avoid the scheduler's peak).
+    - cron: "23 4 * * 1"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Keep in step with PIP_AUDIT_VERSION in the Makefile.
+  PIP_AUDIT_VERSION: "2.10.1"
+
+jobs:
+  pip-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+      - name: pip-audit on the locked requirements
+        run: >-
+          uv export --frozen --no-hashes --all-packages --no-emit-workspace --quiet
+          | uv tool run --from "pip-audit==$PIP_AUDIT_VERSION" pip-audit
+          --strict --disable-pip --no-deps --progress-spinner off -r /dev/stdin

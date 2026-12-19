@@ -6,8 +6,10 @@ SHELL := /bin/sh
 
 UV ?= uv
 DEMO := apps/studio/examples/demo
+# Keep in step with PIP_AUDIT_VERSION in .github/workflows/audit.yml.
+PIP_AUDIT_VERSION := 2.10.1
 
-.PHONY: help install fmt lint type test cov check demo clean
+.PHONY: help install fmt lint type test cov check audit demo clean
 
 help: ## Show this list of targets (default)
 	@awk 'BEGIN {FS = ":.*## "} /^[a-zA-Z_-]+:.*## / {printf "  \033[36m%-8s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -34,6 +36,11 @@ cov: ## Run the tests with coverage (fails below 80 %)
 	$(UV) run pytest --cov
 
 check: lint type test ## Run lint, type and test in that order (stops at the first failure)
+
+audit: ## Check every locked package for known vulnerabilities (pip-audit, needs network)
+	$(UV) export --frozen --no-hashes --all-packages --no-emit-workspace --quiet \
+		| $(UV) tool run --from pip-audit==$(PIP_AUDIT_VERSION) pip-audit \
+		--strict --disable-pip --no-deps --progress-spinner off -r /dev/stdin
 
 demo: ## Make the demo images and render the demo video (Edge TTS needs network)
 	$(UV) run python $(DEMO)/make_images.py

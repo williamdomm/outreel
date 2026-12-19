@@ -25,6 +25,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `config/llm.toml`: a `[limits.tasks]` cap must name a task that has a `[routes]` entry. A misspelled task name used to load silently and its cap never applied; it is now a config error.
 - Demo images (`apps/studio/examples/demo/make_images.py`, `make demo`) no longer need a macOS system font: text uses the font bundled with Pillow (`ImageFont.load_default(size=...)`, Aileron Regular instead of Arial Bold), so the script runs on Linux and Windows too. It takes an optional output folder argument, and a test runs it into a temporary folder and checks the four images.
 
+### Security
+
+- Dependency audit: `.github/workflows/audit.yml` runs pip-audit 2.10.1 on every package pinned in `uv.lock` (exported with `uv export --no-hashes`) on every push and pull request, every Monday and on demand; `make audit` runs the same check locally. The first run found no known vulnerabilities in the current lock.
+
 ## [0.2.0] - 2026-12-18
 
 ### Added
