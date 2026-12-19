@@ -111,7 +111,7 @@ flowchart LR
 | Block | Responsibility | Modules | Depends on |
 |---|---|---|---|
 | **outreel-llm** | Load config, route a task to a model chain, call providers, validate structured output, record usage | `config` · `settings` · `models` · `gateway` · `ledger` · `log` · `cli` ([details](llm-gateway.md)) | Pydantic AI (`pydantic-ai-slim[anthropic,openai]`), Pydantic, pydantic-settings, python-dotenv, Rich, Typer |
-| **outreel-studio** | Brief → script → audio → clips → subtitles → MP4 | `models` · `settings` · `scriptgen` · `tts` · `visuals` · `subtitles` · `ffmpeg` · `render` · `cli` ([details](studio-pipeline.md)) | outreel-llm, Pydantic, pydantic-settings, `edge-tts`, Pillow, `imageio-ffmpeg`, Typer |
+| **outreel-studio** | Brief → script → audio → clips → subtitles → MP4 | `models` · `settings` · `webpage` · `briefgen` · `scriptgen` · `tts` · `visuals` · `subtitles` · `ffmpeg` · `render` · `cli` ([details](studio-pipeline.md)) | outreel-llm, Pydantic, pydantic-settings, `edge-tts`, Pillow, `imageio-ffmpeg`, httpx2, Beautiful Soup, Typer |
 | **outreel-agent** | Lead lifecycle from import to reply (planned; empty package today) | — ([design](agent-pipeline.md)) | outreel-llm, outreel-studio |
 
 Dependency rule: `agent → studio → llm`. Lower layers never import higher ones. Only `outreel-llm` talks to LLM providers.
@@ -198,6 +198,7 @@ No server component exists today; nothing is exposed to the internet.
 | Command lines | Typer | [ADR-0009](../adr/0009-engineering-standards-and-tech-stack.md) |
 | Logging | stdlib `logging` + Rich `RichHandler` | [ADR-0009](../adr/0009-engineering-standards-and-tech-stack.md) |
 | Media | Pillow, ffmpeg from `imageio-ffmpeg`, libass, Edge TTS | [ADR-0004](../adr/0004-local-rendering-bundled-ffmpeg.md) |
+| Web pages (`brief`) | httpx2 (the HTTP client Pydantic AI and the OpenAI SDK already use; MockTransport in tests), Beautiful Soup 4 with the standard-library `html.parser` | [ADR-0009](../adr/0009-engineering-standards-and-tech-stack.md) (well-known, typed libraries) |
 | Quality | Ruff, mypy strict (Pydantic plugin), pytest + pytest-cov, pre-commit, GitHub Actions, Dependabot | [ADR-0009](../adr/0009-engineering-standards-and-tech-stack.md) |
 
 ## 8. Cross-cutting concepts

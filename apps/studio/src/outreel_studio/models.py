@@ -57,6 +57,16 @@ class Product(BaseModel):
         """
         return cls.model_validate_json(path.read_text(encoding="utf-8"))
 
+    def save(self, path: Path) -> None:
+        """Writes the brief as indented JSON, keys in field order, non-ASCII kept as is.
+
+        Args:
+            path: Destination file.
+        """
+        path.write_text(
+            json.dumps(self.model_dump(), indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
+        )
+
 
 class Scene(BaseModel):
     """One scene of the video.

@@ -1,4 +1,4 @@
-"""Command line: ``outreel-studio script | render | make | voices``.
+"""Command line: ``outreel-studio brief | script | render | make | voices``.
 
 Result paths go to stdout; progress and diagnostics are log records on stderr.
 """
@@ -18,6 +18,8 @@ from rich.table import Table
 from outreel_llm import ConfigError, LLMError, configure_logging
 from outreel_llm.settings import Settings
 
+from . import webpage
+from .briefgen import generate_brief
 from .images import ImageCheckError, check_images
 from .layout import Aspect, layout_for
 from .models import Product, Script
@@ -294,6 +296,97 @@ def _write_variants(product: Product, count: int, folder: Path) -> list[Path]:
         typer.echo(f"Script: {path}")
         paths.append(path)
     return paths
+
+
+def _is_url(source: str) -> bool:
+    """Whether a ``brief`` source is a URL rather than a file path."""
+    return "://" in source
+
+
+def _read_text(source: str) -> str:
+    """Reads a pasted description for ``brief``.
+
+    Raises:
+        typer.Exit: The file cannot be read as UTF-8 text (status 1).
+    """
+    try:
+        return webpage.read_text(Path(source))
+    except (OSError, UnicodeDecodeError) as e:
+        raise _fail(f"Cannot read {source}: {e}") from e
+
+
+def _draft_brief(text: str, source: str) -> Product:
+    """Asks the LLM for a brief.
+
+    Raises:
+        typer.Exit: ``config/llm.toml`` is missing or invalid, no model could write a
+            valid brief, or the text names no product (status 1).
+    """
+    try:
+        return generate_brief(text, source)
+    except (ConfigError, LLMError, ValueError) as e:
+        raise _fail(str(e)) from e
+
+
+@app.command("brief")
+def brief_cmd(
+    source: Annotated[
+        str,
+        typer.Argument(
+            help="A public product page (http/https URL) or a UTF-8 text file with a pasted "
+            "description.",
+            show_default=False,
+        ),
+    ],
+    out: Annotated[
+        Path | None,
+        typer.Option(
+            "-o",
+            "--out",
+            help="Folder for product.json and the photos (required for a URL; default for a "
+            "file: the file's folder).",
+            show_default=False,
+        ),
+    ] = None,
+    force: Annotated[
+        bool, typer.Option("--force", help="Overwrite an existing product.json.")
+    ] = False,
+) -> None:
+    """Draft product.json from a product page or pasted text with the LLM set for product_brief.
+
+    For a URL, the page and up to 6 product photos (og:image, JSON-LD product image,
+    large <img>) are downloaded; only public http/https addresses are fetched. The LLM
+    fills the brief only from the text. Review and edit product.json before writing a
+    script.
+    """
+    if _is_url(source) and out is None:
+        raise typer.BadParameter("-o/--out is required when SOURCE is a URL.", param_hint="-o")
+    folder = out if out is not None else Path(source).parent
+    target = folder / "product.json"
+    if target.exists() and not force:
+        raise _fail(f"{target} already exists; use --force to overwrite it.")
+    images: list[Path] = []
+    if not _is_url(source):
+        product = _draft_brief(_read_text(source), source)
+    else:
+        try:
+            with webpage.open_client() as client:
+                page = webpage.fetch_page(source, client)
+                product = _draft_brief(page.text, source)
+                folder.mkdir(parents=True, exist_ok=True)
+                images = webpage.download_images(page.image_urls, folder, client)
+        except webpage.FetchError as e:
+            raise _fail(str(e)) from e
+    product = product.model_copy(update={"images": [p.name for p in images]})
+    folder.mkdir(parents=True, exist_ok=True)
+    product.save(target)
+    for image in images:
+        typer.echo(f"Image: {image}")
+    typer.echo(f"Brief: {target}")
+    if not images:
+        logger.warning(
+            "No product photos were saved; add photos to %s and list them in images.", folder
+        )
 
 
 @app.command()

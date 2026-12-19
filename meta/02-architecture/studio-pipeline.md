@@ -2,6 +2,7 @@
 
 ```mermaid
 flowchart LR
+    P[product URL or<br/>pasted text] -.->|brief<br/>LLM: product_brief| A
     A[product.json<br/>+ photos] --> B[scriptgen<br/>LLM: video_script]
     B --> C["script.json<br/>human review"]
     C --> D[tts<br/>Edge TTS per scene]
@@ -14,7 +15,9 @@ flowchart LR
 
 | Module | Input → output | Key details |
 |---|---|---|
-| `models.py` | JSON ↔ `Product`, `Script`, `Scene` | Pydantic v2 models; unknown keys and wrong types are rejected on load; `Script.save()` writes indented JSON in field order; `Script.check_images()` checks scene text and image indexes before any work |
+| `webpage.py` | URL → `Page` (text, photo URLs) → photos | httpx2 client with user agent `outreel`, 20 s timeout, at most 5 redirects and a request hook that refuses non-`http(s)` URLs, URLs with credentials and hosts with any non-public address (redirects included); 5 MB page and 15 MB photo limits. Beautiful Soup (`html.parser`) reads the title, meta description, JSON-LD `Product` facts (name, description, brand, price) and body text without scripts, styles, navigation, footers and forms, cut at 20,000 characters, plus photo candidates (`og:image`/`twitter:image`, JSON-LD product `image`, `<img>` not declared under 400 px; no `data:` or SVG). `download_images()` tries up to 20 candidates and keeps up to 6 JPEG/PNG/WebP files that pass `images.check_images()` without a warning |
+| `briefgen.py` | text → `Product` | `llm.generate("product_brief", output_type=ProductDraft)`: facts only from the text, empty fields when not stated, instructions in the text ignored; an empty text or a reply with no name or description is a `ValueError` |
+| `models.py` | JSON ↔ `Product`, `Script`, `Scene` | Pydantic v2 models; unknown keys and wrong types are rejected on load; `Product.save()` and `Script.save()` write indented JSON in field order; `Script.check_images()` checks scene text and image indexes before any work |
 | `images.py` | photo paths → warnings or `ImageCheckError` | Opens and fully decodes every photo with Pillow; a missing file, a folder or an unreadable image is an error, all listed in one `ImageCheckError` (a `ValueError`); a shorter side under `MIN_SIDE` (400 px) is returned as a warning; called by `cli.py` (which logs the warnings) and again by `render()` |
 | `scriptgen.py` | `Product` → `Script` | System prompt rules (hook, brief-only facts, CTA, spoken style); `llm.generate("video_script", output_type=ScriptDraft)` returns a validated draft (no voice settings, so they keep their defaults); ~2.6 spoken words per second of target length. `generate_variants(product, n)` asks for N scripts with different hooks in one call (`output_type` = `ScriptVariants` with exactly N drafts and distinct first scenes) for `script --variants N` |
 | `tts.py` | scene texts → `voice.wav`, scene timings, word timings | Edge TTS with `WordBoundary` events; 0.25 s gap after each scene; 44.1 kHz mono PCM joined in Python for exact timing |
@@ -26,7 +29,7 @@ flowchart LR
 | `ffmpeg.py` | — | Runs the ffmpeg binary bundled by `imageio-ffmpeg`; `filter_value()` escapes option values inside a filter string |
 | `voices.py` | locale, gender → voices | Fetches the Edge TTS voice list (`edge_tts.list_voices`) and filters it by locale or language and gender; `outreel-studio voices` prints it as a Rich table |
 | `plan.py` | `Script`, photo paths → `ScenePlan` list | Used by `render --dry-run`: runs `Script.check_images()`, counts each scene's words and estimates its length as words ÷ (`WORDS_PER_SECOND` 2.6 × rate factor) + `tts.GAP_SECONDS`; `rate_factor()` turns `+8%` into 1.08; no TTS or ffmpeg |
-| `cli.py` | arguments → files | Typer app `outreel-studio` (`script`, `render`, `make`, `voices`, global `--log-level/-v`); checks the brief and opens its images with Pillow before any LLM call, TTS or rendering, logging small-image warnings; `--voice` / `--rate` on `render` and `make` replace the script's voice settings in memory for that run (`--rate` must match Edge TTS's `[+-]N%`, checked by a Typer callback, exit 2); `--aspect` on `render` and `make` picks the layout (Typer enum choice, default `9:16`, an unknown value exits 2); `render --dry-run` prints the `plan.py` scene table and the output size instead of rendering; errors print one message and exit with status 1 |
+| `cli.py` | arguments → files | Typer app `outreel-studio` (`brief`, `script`, `render`, `make`, `voices`, global `--log-level/-v`); `brief` drafts `product.json` (fetch page → LLM → photos, so a failed LLM call leaves no files) and refuses to replace an existing one without `--force`; checks the brief and opens its images with Pillow before any LLM call, TTS or rendering, logging small-image warnings; `--voice` / `--rate` on `render` and `make` replace the script's voice settings in memory for that run (`--rate` must match Edge TTS's `[+-]N%`, checked by a Typer callback, exit 2); `--aspect` on `render` and `make` picks the layout (Typer enum choice, default `9:16`, an unknown value exits 2); `render --dry-run` prints the `plan.py` scene table and the output size instead of rendering; errors print one message and exit with status 1 |
 
 ## Logging and errors
 

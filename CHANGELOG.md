@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `outreel-studio brief <URL or text file> [-o folder] [--force]` drafts `product.json` for review (FR-S10). For a public `http`/`https` product page it downloads the page with httpx2 (user agent `outreel`, 20 s timeout, 5 MB limit), reads the title, meta description, JSON-LD product facts and visible text with Beautiful Soup, and saves up to 6 product photos (`og:image`, JSON-LD product image, large `<img>`) as `img_1.jpg` … that pass the image check. URLs with credentials and hosts with private, loopback or link-local addresses are refused, redirects included. The new `product_brief` task (routed in `config/llm.toml` like `video_script`) fills name, description, features, price, offer, audience and language only from the text. A text file gives a brief with no photos. New modules `outreel_studio.webpage` and `outreel_studio.briefgen`, `Product.save()`; `beautifulsoup4` and `httpx2` are new direct dependencies of `outreel-studio`.
 - Provider kind `"openrouter"` in `config/llm.toml` (now used by the bundled `[providers.openrouter]`): OpenRouter calls are built with Pydantic AI's `OpenRouterModel`, ask for usage accounting, and the ledger records the charge OpenRouter reports (`usage.cost`, plus the upstream charge for BYOK keys) instead of the config price estimate (FR-L6). Calls whose responses report no charge are still priced from config.
 
 ### Changed

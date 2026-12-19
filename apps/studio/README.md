@@ -2,6 +2,7 @@
 
 Turn a product brief and product photos into a vertical 9:16 promo video for TikTok Shop, Instagram Reels and YouTube Shorts, or a 1:1 or 16:9 one for feeds and YouTube (`--aspect`):
 
+- **Brief from a product page or pasted text** (`brief`): the LLM routed to `product_brief` drafts `product.json` from a public product page (plus up to 6 of its photos) or a text file, using only facts in that text.
 - **Script** from the LLM routed to `video_script` in `config/llm.toml`: hook, benefits taken only from the brief, CTA.
 - **Hook variants** (`script --variants N`, up to 5): N scripts from one LLM call, each with a different hook and angle, for A/B tests.
 - **Voiceover** by Edge TTS (free, no key).
@@ -15,7 +16,11 @@ Runs on a normal laptop, no GPU.
 
 Commands run from the repository root.
 
-1. Make a folder per product with `product.json` and the product photos (see `examples/demo/`).
+1. Make a folder per product with `product.json` and the product photos (see `examples/demo/`), or let the LLM draft them from a public product page or a pasted description, then review and edit `product.json`:
+   ```bash
+   uv run outreel-studio brief https://shop.example/products/bottle -o products/bottle
+   uv run outreel-studio brief products/bottle/pasted.txt   # writes products/bottle/product.json, no photos
+   ```
 2. Write the script, then review and edit `script.json` by hand:
    ```bash
    uv run outreel-studio script path/to/product.json
@@ -44,6 +49,7 @@ uv run outreel-studio render apps/studio/examples/demo/product.json apps/studio/
 
 | Command | Arguments | Options |
 |---|---|---|
+| `brief` | `SOURCE`: an `http`/`https` URL of a public product page, or a UTF-8 text file | `-o/--out` folder for `product.json` and the photos (required for a URL; default for a file: the file's folder; created if missing), `--force` replace an existing `product.json` (otherwise exit 1 before any network or LLM call). For a URL: downloads the page (user agent `outreel`, 20 s timeout, at most 5 MB), reads its title, meta description, JSON-LD product facts and visible text (at most 20,000 characters go to the LLM), asks the `product_brief` model for the brief, then downloads up to 6 photos (from `og:image` / `twitter:image`, the JSON-LD product `image`, then `<img>` tags not declared under 400 px; at most 20 tried, 15 MB each) as `img_1.jpg` … and keeps only JPEG, PNG or WebP files that pass the image check with a shorter side of at least 400 px. Existing files with those names are replaced. Only public pages are fetched: URLs with a user name or password and hosts that resolve to private, loopback or link-local addresses are refused, on redirects too, and no cookies are sent. For a text file: the brief has no `images`; a warning reminds you to add photos. The model fills name, description, features (up to 8), price, offer, audience and language only from the text; tone and length keep their defaults |
 | `script` | `BRIEF` (product.json) | `-o/--out` script.json (default: `script.json` next to the brief), `--variants N` 1–5 (default 1): with N above 1, one LLM call writes `script.v1.json` … `script.vN.json`, each with a different hook (scene 1) and angle, next to the brief or in the `-o` folder (created if missing); each hook is logged at INFO |
 | `render` | `BRIEF` `SCRIPT` | `-o/--out` video (default: `video.mp4` next to the brief), `--music` file, `--keep-work` keep intermediate files in `<out>_work/`, `--voice NAME` and `--rate ±N%` replace the script's `voice` and `rate` for this run (the file is not changed), `--aspect 9:16\|1:1\|16:9` output size: 1080×1920 (default), 1080×1080 or 1920×1080, `--dry-run` checks the brief, script and images and prints a table of scenes (number, image file, headline, words, estimated seconds), the output size and the estimated total instead of rendering: no Edge TTS, no ffmpeg, no files written |
 | `make` | `BRIEF` | `-o/--out` video, `--music` file, `--voice NAME`, `--rate ±N%`, `--aspect` (as for `render`; the saved `script.json` keeps the generated values). The script is always written to `script.json` next to the brief. |
@@ -51,9 +57,9 @@ uv run outreel-studio render apps/studio/examples/demo/product.json apps/studio/
 
 Global option, placed before the command: `-v/--log-level LEVEL` (for example `uv run outreel-studio -v DEBUG render …`). Without it the level comes from `OUTREEL_LOG_LEVEL`, default `INFO`.
 
-- **stdout:** result paths only (`Script: …`, `Video: …`, `Caption: …`), or for `render --dry-run` the scene table, an `Output: ASPECT, WxH` line and an `Estimated total: N s (S scenes, VOICE at RATE)` line. The estimate is about 2.6 words per second at `+0%`, scaled by the rate (`+8%` is 8 % faster), plus the 0.25 s pause after each scene; real Edge TTS timing differs by voice and text.
+- **stdout:** result paths only (`Image: …`, `Brief: …`, `Script: …`, `Video: …`, `Caption: …`), or for `render --dry-run` the scene table, an `Output: ASPECT, WxH` line and an `Estimated total: N s (S scenes, VOICE at RATE)` line. The estimate is about 2.6 words per second at `+0%`, scaled by the rate (`+8%` is 8 % faster), plus the 0.25 s pause after each scene; real Edge TTS timing differs by voice and text.
 - **stderr:** progress and diagnostics as log lines through Rich (`1/4 Voiceover…` to `4/4 Final render…`, one line per LLM call with model, tokens and cost).
-- **Exit status:** `0` on success; `1` with one message on stderr for an invalid or missing `product.json` or `script.json`, a missing image or a file Pillow cannot read as an image (all such images are listed in one message), a script that does not fit the images, a script `rate` that `--dry-run` cannot read as `±N%`, a failed LLM call (including no API key for the `video_script` route), a voice list that cannot be fetched, or no voice matching the `voices` filters; `2` for a usage error reported by Typer (unknown option, missing argument, a `--rate` that is not a signed percentage such as `+8%` or `-5%`, an empty `--voice`, an `--aspect` other than `9:16`, `1:1` or `16:9`, a `--variants` outside 1–5, a `--gender` other than `Female` or `Male`), before any LLM call or rendering.
+- **Exit status:** `0` on success; `1` with one message on stderr for an invalid or missing `product.json` or `script.json`, a missing image or a file Pillow cannot read as an image (all such images are listed in one message), a script that does not fit the images, a script `rate` that `--dry-run` cannot read as `±N%`, a failed LLM call (including no API key for the `video_script` or `product_brief` route), a `brief` source that is refused, cannot be fetched or read, is not an HTML page or is too large, a `brief` text that names no product, an existing `product.json` without `--force`, a voice list that cannot be fetched, or no voice matching the `voices` filters; `2` for a usage error reported by Typer (unknown option, missing argument, a `--rate` that is not a signed percentage such as `+8%` or `-5%`, an empty `--voice`, an `--aspect` other than `9:16`, `1:1` or `16:9`, a `--variants` outside 1–5, a `--gender` other than `Female` or `Male`, a `brief` URL without `-o`), before any LLM call or rendering.
 
 ## Data models
 
@@ -78,13 +84,13 @@ Before any LLM call, TTS or rendering, every image in the brief is opened and fu
 
 ## Tests
 
-Tests live in `apps/studio/tests/` (models, image checks on temporary images, subtitles and their layout per aspect, settings and font lookup, frame geometry per aspect, render-plan estimates, script generation with a Pydantic AI `FunctionModel`, the CLI with `typer.testing.CliRunner`). They need no network, keys or real renders. From the repository root:
+Tests live in `apps/studio/tests/` (models, image checks on temporary images, subtitles and their layout per aspect, settings and font lookup, frame geometry per aspect, render-plan estimates, script and brief generation with a Pydantic AI `FunctionModel`, page parsing and photo downloads with `httpx2.MockTransport`, the CLI with `typer.testing.CliRunner`). They need no network, keys or real renders. From the repository root:
 
 ```bash
 uv run pytest apps/studio/tests
 ```
 
-The suite includes `tests/test_render_e2e.py` (marker `render`, a few seconds): a 2-scene render through the bundled ffmpeg with a stubbed TTS, probed for size, H.264, AAC and duration. Only the Edge TTS call in `tts.py` needs network; the demo render above is its check.
+The suite includes `tests/test_render_e2e.py` (marker `render`, a few seconds): a 2-scene render through the bundled ffmpeg with a stubbed TTS, probed for size, H.264, AAC and duration. Only the Edge TTS call in `tts.py` and real page fetches by `brief` need network; the demo render above is the TTS check.
 
 ## Notes
 

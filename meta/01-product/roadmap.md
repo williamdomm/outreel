@@ -14,13 +14,13 @@ Ordered by what most improves the chance of landing the first paying clients.
 - Other aspect ratios (FR-S12): `--aspect 9:16|1:1|16:9`
 - Subtitle fonts on macOS, Linux and Windows (FR-S13), image checks before any work (FR-S14), `--voice` / `--rate` overrides (FR-S15), `outreel-studio voices` (FR-S16), `render --dry-run` (FR-S17)
 - Spending caps per day and per task (FR-L8); `outreel-llm ping`; `outreel-llm usage --today`, `--since` and `--json` (FR-L5)
-- Finished after the release (unreleased): provider-reported cost for OpenRouter (FR-L6)
+- Finished after the release (unreleased): provider-reported cost for OpenRouter (FR-L6); `outreel-studio brief` from a product URL or pasted text (FR-S10)
 
 ## Next: "demo in every first message"
 
 1. **Hook variants, rendering** (FR-S9): one product, several hooks, doubling as an A/B-testing offer. Scripts are done (0.2.0); still to do: render every variant in one command.
 2. **Agent, first slice** (FR-A1, A5, A6, A7, A9): lead list in, personalised demo and drafted intro out, review queue, lead tracker. Sending stays manual.
-3. **Brief from URL or pasted text** (FR-S10): cut preparation time per lead to minutes.
+3. **Brief from URL or pasted text** (FR-S10): cut preparation time per lead to minutes. Done (unreleased): `outreel-studio brief <URL or text file> -o folder`.
 
 Exit criterion: 100 leads taken through the pipeline; reply rate measured.
 

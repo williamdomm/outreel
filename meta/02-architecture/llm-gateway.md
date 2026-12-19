@@ -157,7 +157,7 @@ The check runs before the call, not during it, so the call that crosses a cap st
 
 | Task | Route |
 |---|---|
-| `video_script`, `outreach_message` | DeepSeek V4.1 Flash (OpenRouter) → DeepSeek direct → Claude Opus 5.5 |
+| `video_script`, `product_brief`, `outreach_message` | DeepSeek V4.1 Flash (OpenRouter) → DeepSeek direct → Claude Opus 5.5 |
 | `lead_score`, `reply_triage` | DeepSeek V4.1 Flash (OpenRouter) → DeepSeek direct → Claude Haiku 5.5 |
 | `default` | DeepSeek V4.1 Flash (OpenRouter) → DeepSeek direct → Claude Sonnet 5.5 |
 

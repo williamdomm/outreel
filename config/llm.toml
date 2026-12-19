@@ -92,6 +92,7 @@ price = { input = 0.10, output = 0.50 }
 [routes]
 default          = ["deepseek-flash", "deepseek-direct", "claude-sonnet"]
 video_script     = ["deepseek-flash", "deepseek-direct", "claude-opus"]
+product_brief    = ["deepseek-flash", "deepseek-direct", "claude-opus"]
 lead_score       = ["deepseek-flash", "deepseek-direct", "claude-haiku"]
 outreach_message = ["deepseek-flash", "deepseek-direct", "claude-opus"]
 reply_triage     = ["deepseek-flash", "deepseek-direct", "claude-haiku"]

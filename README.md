@@ -57,6 +57,7 @@ To let an LLM write the script, add a key for at least one provider:
 cp .env.example .env          # OPENROUTER_API_KEY, ANTHROPIC_API_KEY or DEEPSEEK_API_KEY
 uv run outreel-llm check      # which providers are ready, which model serves each task
 uv run outreel-llm ping       # one tiny real (billed) request: which model answered, latency, tokens, cost
+uv run outreel-studio brief https://shop.example/product -o products/bottle   # drafts product.json + photos from a public page
 uv run outreel-studio script apps/studio/examples/demo/product.json   # writes script.json for you to review
 uv run outreel-studio script apps/studio/examples/demo/product.json --variants 3   # or script.v1..v3.json, three different hooks
 ```
@@ -127,7 +128,7 @@ outreel/
 │   ├── src/outreel_llm/         config · settings · models · gateway · ledger · log · cli
 │   └── tests/                   TestModel / FunctionModel tests, no network or keys
 ├── apps/studio/                 outreel-studio: brief + photos → 9:16 video
-│   ├── src/outreel_studio/      models · scriptgen · tts · visuals · subtitles · ffmpeg · render · plan · voices · cli
+│   ├── src/outreel_studio/      models · webpage · briefgen · scriptgen · tts · visuals · subtitles · ffmpeg · render · plan · voices · cli
 │   ├── tests/                   models, subtitles, frames, script generation, CLI
 │   └── examples/demo/           sample brief, script and image generator
 ├── apps/agent/                  outreel-agent: outreach pipeline (planned)
@@ -205,7 +206,7 @@ Why these: [ADR-0008](meta/adr/0008-pydantic-ai-gateway.md) (Pydantic AI gateway
 - [x] Engineering foundation: Pydantic AI gateway, typed models, Typer CLIs, Ruff, mypy strict, tests, CI
 - [x] Hook variants: one product → N scripts with different hooks for A/B testing (`script --variants N`)
 - [ ] Render every hook variant in one command
-- [ ] Brief from a product URL
+- [x] Brief from a public product URL or pasted text (`outreel-studio brief`)
 - [ ] Agent: demo + intro drafting from a lead list, review queue, rate-limited email with unsubscribe
 - [ ] Agent: reply triage
 - [ ] Web UI
