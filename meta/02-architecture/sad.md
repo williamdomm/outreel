@@ -232,7 +232,6 @@ No server component exists today; nothing is exposed to the internet.
 | Edge TTS is an unofficial free endpoint | Voiceover could stop working | Add a TTS provider interface with paid fallbacks (ElevenLabs, Azure, OpenAI) |
 | Subtitle font (Arial Black) is not installed on most Linux systems | libass substitutes another font, so the look differs | Fonts folder per platform and configurable (`OUTREEL_FONTS_DIR`, `OUTREEL_SUBTITLE_FONT`); a warning is logged before rendering. Remaining: bundle an open-licensed font |
 | Provider price tables in config go stale | Wrong cost estimates | Prefer provider-reported cost; review prices monthly |
-| OpenRouter's reported charge does not reach the gateway (OpenRouter is built as a plain OpenAI-compatible model) | Ledger cost is an estimate from config prices (FR-L6 in progress) | Review prices monthly; switch to the reported charge when available |
 | Platforms ship free generators | Studio alone has little value | Service positioning, hook variants, outreach demos ([ADR-0007](../adr/0007-service-first-positioning.md)) |
 | Deliverability of cold email | Domain lands in spam | Low daily volume, warmed domain, unsubscribe, personal content |
 

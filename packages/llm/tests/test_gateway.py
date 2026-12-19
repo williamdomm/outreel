@@ -24,7 +24,7 @@ from pydantic_ai.usage import RequestUsage
 from outreel_llm import LLM, LLMError, NoProviderAvailable
 from outreel_llm import gateway as gateway_module
 from outreel_llm.config import ModelConfig, ProviderConfig
-from outreel_llm.gateway import _Candidate, _reported_cost, _served_by
+from outreel_llm.gateway import _Candidate, _reported_cost, _run_reported_cost, _served_by
 from outreel_llm.ledger import read
 
 SECRET_A = "sk-test-alpha-0123456789"
@@ -260,6 +260,21 @@ def test_reported_cost_only_numbers() -> None:
     assert _reported_cost(ModelResponse(parts=[], provider_details={"cost": "1"})) is None
     assert _reported_cost(ModelResponse(parts=[], provider_details={"cost": True})) is None
     assert _reported_cost(ModelResponse(parts=[])) is None
+
+
+def test_reported_cost_adds_upstream_charge_for_byok() -> None:
+    byok = {"cost": 0.001, "is_byok": True, "upstream_inference_cost": 0.02}
+    assert _reported_cost(ModelResponse(parts=[], provider_details=byok)) == pytest.approx(0.021)
+    not_byok = {"cost": 0.001, "upstream_inference_cost": 0.02}
+    assert _reported_cost(ModelResponse(parts=[], provider_details=not_byok)) == 0.001
+
+
+def test_run_reported_cost_needs_every_response_priced() -> None:
+    priced = ModelResponse(parts=[], provider_details={"cost": 0.5})
+    unpriced = ModelResponse(parts=[])
+    assert _run_reported_cost([priced, priced]) == 1.0
+    assert _run_reported_cost([priced, unpriced]) is None
+    assert _run_reported_cost([]) is None
 
 
 def reply(text: str, **response_kwargs: Any) -> Behaviour:

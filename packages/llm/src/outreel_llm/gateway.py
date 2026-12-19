@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import time
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TypeVar
@@ -18,7 +19,7 @@ from pydantic_ai.exceptions import (
     OutputTokenLimitExceeded,
     UserError,
 )
-from pydantic_ai.messages import ModelResponse
+from pydantic_ai.messages import ModelMessage, ModelResponse
 from pydantic_ai.models import Model
 from pydantic_ai.models.fallback import FallbackModel
 from pydantic_ai.output import OutputSpec
@@ -262,7 +263,7 @@ class LLM:
 
         served = _served_by(result.response, candidates)
         usage = result.usage
-        cost = _reported_cost(result.response)
+        cost = _run_reported_cost(result.new_messages())
         if cost is None:
             cost = (
                 served.cfg.price.cost(
@@ -367,9 +368,45 @@ def _served_by(response: ModelResponse, candidates: list[_Candidate]) -> _Candid
     return candidates[0]
 
 
-def _reported_cost(response: ModelResponse) -> float | None:
-    """Returns the charge the provider reported for the call, if the response carries one."""
-    reported = (response.provider_details or {}).get("cost")
-    if isinstance(reported, int | float) and not isinstance(reported, bool):
-        return float(reported)
+def _number(value: object) -> float | None:
+    """Returns ``value`` as a float if it is a JSON number (not a bool), else ``None``."""
+    if isinstance(value, int | float) and not isinstance(value, bool):
+        return float(value)
     return None
+
+
+def _reported_cost(response: ModelResponse) -> float | None:
+    """Returns the charge the provider reported for one response, if it carries one.
+
+    Reads ``provider_details["cost"]`` (what OpenRouter puts there from ``usage.cost``). With a
+    BYOK key OpenRouter's ``cost`` is only its own fee and the upstream provider bills the
+    inference to that key, so ``upstream_inference_cost`` is added, as Pydantic AI does for
+    ``usage.cost``.
+    """
+    details = response.provider_details or {}
+    cost = _number(details.get("cost"))
+    if cost is None:
+        return None
+    if details.get("is_byok") is True:
+        upstream = _number(details.get("upstream_inference_cost"))
+        if upstream is not None:
+            cost += upstream
+    return cost
+
+
+def _run_reported_cost(messages: Sequence[ModelMessage]) -> float | None:
+    """Returns the reported charge of a whole run, or ``None`` if any response lacks one.
+
+    A run makes one request per model response (output retries add more), so the charges are
+    summed. If any response carries no charge, the caller prices the run from config instead,
+    so a call is never recorded as cheaper than it was.
+    """
+    costs = [_reported_cost(m) for m in messages if isinstance(m, ModelResponse)]
+    if not costs:
+        return None
+    total = 0.0
+    for cost in costs:
+        if cost is None:
+            return None
+        total += cost
+    return total

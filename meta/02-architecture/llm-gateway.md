@@ -37,7 +37,7 @@ For tests, `LLM.load(model_override=TestModel())` (or a `FunctionModel`) serves 
 | `__init__.py` | The public surface: `LLM`, `BudgetExceeded`, `ConfigError`, `LLMError`, `NoProviderAvailable`, `UsageRecord`, `configure_logging` |
 | `config.py` | Pydantic v2 models of `config/llm.toml`: `LLMConfig`, `ProviderConfig`, `ModelConfig`, `Price`, `LedgerConfig`, `LimitsConfig`; unknown keys rejected; models checked against providers and routes against models; `find_config()`; `ConfigError` for a missing or invalid file |
 | `settings.py` | `Settings` (pydantic-settings, `OUTREEL_` prefix, `.env`): `llm_config`, `log_level`; `resolve_api_key()` reads the variable named by `api_key_env` from the environment, then the repository-root and working-directory `.env`, as a `SecretStr` |
-| `models.py` | Model factory: `AnthropicModel` + `AnthropicProvider` or `OpenAIChatModel` + `OpenAIProvider`, each given `base_url` and `api_key` explicitly; per-model settings; output-mode mapping |
+| `models.py` | Model factory: `AnthropicModel` + `AnthropicProvider`, `OpenRouterModel` + `OpenRouterProvider`, or `OpenAIChatModel` + `OpenAIProvider`, each given `base_url` and `api_key` explicitly; per-model settings; output-mode mapping |
 | `gateway.py` | `LLM`: `generate()` and `ping()` (a one-word connectivity call returning the reply and its `UsageRecord`), spending-cap check (`check_budget`, `BudgetExceeded`), route resolution, `FallbackModel`, `Agent.run_sync`, which alias answered, cost, ledger, one INFO log line per call |
 | `ledger.py` | `UsageRecord` (with its UTC `day`), the JSONL `append()` / `read()` (old rows stay readable), `today()`, `on_day()` and `spent()` for the caps, `since()` and `group()` (`Totals` / `GroupTotals`) for `usage` |
 | `log.py` | `configure_logging()`: stdlib `logging` with `rich.logging.RichHandler` on stderr, used by the CLIs |
@@ -49,7 +49,7 @@ For tests, `LLM.load(model_override=TestModel())` (or a `FunctionModel`) serves 
 classDiagram
     class Provider {
       name
-      kind: anthropic | openai
+      kind: anthropic | openai | openrouter
       base_url
       api_key_env
       headers
@@ -115,18 +115,19 @@ ledger.append(UsageRecord(...)); log one INFO line; return result.output
 
 ## Base URLs and keys
 
-`models.py` builds every client with `base_url` and `api_key` taken from config and the key lookup: `AnthropicProvider(api_key=..., base_url=...)` or `OpenAIProvider(base_url=..., api_key=...)`. Nothing is read from `ANTHROPIC_BASE_URL`, `OPENAI_BASE_URL` or key variables other than the one named in `api_key_env`, so a value left in the shell by another tool never redirects requests. Keys are `SecretStr`, never copied into `os.environ`, logged or written to the ledger.
+`models.py` builds every client with `base_url` and `api_key` taken from config and the key lookup: `AnthropicProvider(api_key=..., base_url=...)`, `OpenRouterProvider(api_key=..., base_url=...)` or `OpenAIProvider(base_url=..., api_key=...)`. Nothing is read from `ANTHROPIC_BASE_URL`, `OPENAI_BASE_URL` or key variables other than the one named in `api_key_env`, so a value left in the shell by another tool never redirects requests. (`OpenRouterProvider` does read `OPENROUTER_APP_URL` / `OPENROUTER_APP_TITLE`, if set, for OpenRouter's app attribution headers; they change no URL or key.) Keys are `SecretStr`, never copied into `os.environ`, logged or written to the ledger.
 
 ## Adding a provider
 
+- **OpenRouter:** `kind = "openrouter"` (OpenAI-compatible on the wire, built as Pydantic AI's `OpenRouterModel` so the charge OpenRouter reports reaches the ledger). Routing preferences such as `provider = { data_collection = "deny" }` go in the model's `extra_body`.
 - **OpenAI-compatible** (most providers, local servers): add `[providers.name]` with `kind = "openai"`, `base_url`, `api_key_env` (and `headers` if needed), then `[models.alias]` entries and route them. Config only, no code.
 - **New wire protocol:** add a value to `ProviderKind` in `config.py` and a branch in the model factory (`build_model` and `model_settings` in `models.py`) that builds the matching Pydantic AI model with an explicit base URL.
 
 ## Cost accounting
 
-`cost = (uncached_input × input + cache_read × cache_read_price + output × output) / 1e6` (`Price.cost`), using the run's usage from Pydantic AI and the served model's price from config (`cache_read_price` falls back to the input price). If a response carries a provider-reported charge in `provider_details["cost"]`, that number is used instead.
+`cost = (uncached_input × input + cache_read × cache_read_price + output × output) / 1e6` (`Price.cost`), using the run's usage from Pydantic AI and the served model's price from config (`cache_read_price` falls back to the input price). If every response of the call carries a provider-reported charge in `provider_details["cost"]`, the sum of those charges is used instead (a call makes more than one request when invalid output is retried). If any response lacks one, the whole call is priced from config, so a call is never recorded as cheaper than it was.
 
-OpenRouter today: the gateway builds OpenRouter as a plain OpenAI-compatible model (`OpenAIChatModel`), which does not put OpenRouter's `usage.cost` into `provider_details`, so OpenRouter calls are priced from config. FR-L6 stays in progress until the reported charge reaches the gateway.
+OpenRouter (FR-L6): `kind = "openrouter"` builds Pydantic AI's `OpenRouterModel`, which copies OpenRouter's `usage.cost` into `provider_details["cost"]` (and `usage.is_byok` / `cost_details.upstream_inference_cost` into `is_byok` / `upstream_inference_cost`). Requests ask for usage accounting (`usage = {"include": true}`). With a BYOK key OpenRouter's `cost` is only its fee, so the gateway adds the upstream charge, as Pydantic AI does for its own `usage.cost`. Pydantic AI only copies a non-zero `cost`, so a free call reported as `0` is priced from config. A test replays a mocked OpenRouter HTTP response with `usage.cost` and checks the ledger records it.
 
 Every successful call appends one JSON line to the ledger with `task`, `model` (alias), `model_id`, `provider`, `input_tokens`, `output_tokens`, `cache_read_tokens`, `cost_usd`, `seconds` and `at`. Prompt text and keys are never stored or logged. Failed calls are not recorded.
 

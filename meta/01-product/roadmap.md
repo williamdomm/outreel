@@ -14,7 +14,7 @@ Ordered by what most improves the chance of landing the first paying clients.
 - Other aspect ratios (FR-S12): `--aspect 9:16|1:1|16:9`
 - Subtitle fonts on macOS, Linux and Windows (FR-S13), image checks before any work (FR-S14), `--voice` / `--rate` overrides (FR-S15), `outreel-studio voices` (FR-S16), `render --dry-run` (FR-S17)
 - Spending caps per day and per task (FR-L8); `outreel-llm ping`; `outreel-llm usage --today`, `--since` and `--json` (FR-L5)
-- Still open from this stretch: provider-reported cost for OpenRouter (FR-L6, in progress)
+- Finished after the release (unreleased): provider-reported cost for OpenRouter (FR-L6)
 
 ## Next: "demo in every first message"
 

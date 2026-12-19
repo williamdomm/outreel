@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Provider kind `"openrouter"` in `config/llm.toml` (now used by the bundled `[providers.openrouter]`): OpenRouter calls are built with Pydantic AI's `OpenRouterModel`, ask for usage accounting, and the ledger records the charge OpenRouter reports (`usage.cost`, plus the upstream charge for BYOK keys) instead of the config price estimate (FR-L6). Calls whose responses report no charge are still priced from config.
+
 ### Changed
 
 - CI: macOS tests moved out of the push workflow into `.github/workflows/macos.yml`, which runs weekly and on demand (`workflow_dispatch`) with a 30-minute timeout. GitHub often left the macOS job queued until it was cancelled, turning CI red although nothing had run. Push and pull request CI now tests Python 3.11 and 3.12 on Ubuntu only.

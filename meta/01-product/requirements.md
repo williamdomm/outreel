@@ -35,12 +35,12 @@ Status: ✅ done · 🚧 in progress · ⏳ planned. Priority: **M** must · **S
 | FR-L3 | Per-task route: ordered list of models; skip models without a key; fall back on failure | M | ✅ |
 | FR-L4 | Structured output validated by Pydantic against the caller's output model (nested fields included), with a corrective retry that sends the validation errors back to the model | M | ✅ |
 | FR-L5 | Ledger of tokens, cost, latency per call; summaries by task, model, provider, from a given UTC day (`--since`), as a table or JSON (`--json`) | M | ✅ |
-| FR-L6 | Prefer the provider-reported charge (e.g. OpenRouter) over estimated cost | S | 🚧 |
+| FR-L6 | Prefer the provider-reported charge (e.g. OpenRouter) over estimated cost | S | ✅ |
 | FR-L7 | Batch mode for non-urgent bulk work at discounted rates | C | ⏳ |
 | FR-L8 | Spending cap per day / per task; `usage --today` shows today's spending against each cap | S | ✅ |
 | FR-L9 | Check that keys work with one tiny real request through a task's route, showing the model that answered, latency, tokens and cost (`outreel-llm ping`) | C | ✅ |
 
-FR-L6 note: the gateway already prefers a reported cost whenever a response carries one (`provider_details["cost"]`). OpenRouter is built as a plain OpenAI-compatible model (`OpenAIChatModel`), which does not pass OpenRouter's `usage.cost` through, so OpenRouter calls are priced from `config/llm.toml`.
+FR-L6 note: providers with `kind = "openrouter"` are built as Pydantic AI's `OpenRouterModel`, which puts OpenRouter's `usage.cost` into `provider_details["cost"]`; the ledger records that charge (plus the upstream charge for BYOK keys), summed over every request of the call. A call where any response reports no charge, and every other provider, is priced from `config/llm.toml`.
 
 ### Agent (outreach)
 

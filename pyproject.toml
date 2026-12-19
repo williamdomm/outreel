@@ -19,6 +19,7 @@ outreel-agent = { workspace = true }
 
 [dependency-groups]
 dev = [
+    "httpx2>=2.18.1",
     "mypy>=2.4.1",
     "pre-commit>=4.7.0",
     "pytest>=9.2.0",

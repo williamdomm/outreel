@@ -143,7 +143,7 @@ outreel/
 ```toml
 # config/llm.toml (excerpt)
 [providers.openrouter]
-kind = "openai"                        # any OpenAI-compatible API
+kind = "openrouter"                    # OpenRouter; the ledger records the charge it reports
 base_url = "https://openrouter.ai/api/v1"
 api_key_env = "OPENROUTER_API_KEY"
 
@@ -157,7 +157,7 @@ price = { input = 0.30, output = 1.20, cache_read = 0.006 }   # USD per 1M token
 video_script = ["deepseek-flash", "deepseek-direct", "claude-opus"]   # first with a key wins
 ```
 
-- Add a provider: a `[providers.x]` block with `kind = "anthropic"` or `"openai"` (any OpenAI-compatible API, no code). `base_url` is always sent from config, so `ANTHROPIC_BASE_URL` / `OPENAI_BASE_URL` in your shell never redirect requests.
+- Add a provider: a `[providers.x]` block with `kind = "anthropic"`, `"openrouter"` or `"openai"` (any OpenAI-compatible API, no code). `base_url` is always sent from config, so `ANTHROPIC_BASE_URL` / `OPENAI_BASE_URL` in your shell never redirect requests.
 - `output` picks how a model is asked for structured output: `native` (JSON Schema, the default), `tool` (a forced tool call) or `prompted` (schema in the prompt; works with any model).
 - Run everything on Claude: put a Claude model first in each route, or leave the other keys empty.
 - See where the money goes:

@@ -1,11 +1,12 @@
 # Which LLM serves which task. Change providers, models or keys here; no code changes needed.
 #
-# - providers: where to send requests. kind = "anthropic" (Claude via the Anthropic API) or
+# - providers: where to send requests. kind = "anthropic" (Claude via the Anthropic API),
+#   "openrouter" (OpenRouter; the ledger records the charge it reports for each call) or
 #   "openai" (any OpenAI-compatible chat API). base_url is always sent explicitly, so
 #   ANTHROPIC_BASE_URL / OPENAI_BASE_URL left in the shell are ignored. The key is read from the
 #   environment variable named in api_key_env (or from .env). Optional: headers = { ... }.
 # - models: an alias -> provider + model id + price (USD per million tokens, used for the cost
-#   ledger). Optional keys:
+#   ledger when the provider reports no charge). Optional keys:
 #     output     = "native" (JSON Schema structured output, the default), "tool" (a forced
 #                  output tool call) or "prompted" (schema in the prompt; works with any model)
 #     max_tokens = output token limit per request (default 8000)
@@ -35,7 +36,7 @@ path = "data/llm_usage.jsonl"
 # ---------------- providers ----------------
 
 [providers.openrouter]
-kind = "openai"
+kind = "openrouter"
 base_url = "https://openrouter.ai/api/v1"
 api_key_env = "OPENROUTER_API_KEY"
 

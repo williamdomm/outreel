@@ -62,7 +62,7 @@ Use `pydantic_ai.models.function.FunctionModel` when a test needs to control the
 
 | Table | Keys |
 |---|---|
-| `[providers.<name>]` | `kind` (`"anthropic"` or `"openai"`), `base_url`, `api_key_env`, optional `headers` |
+| `[providers.<name>]` | `kind` (`"anthropic"`, `"openrouter"` or `"openai"`), `base_url`, `api_key_env`, optional `headers`. With `"openrouter"` the ledger records the charge OpenRouter reports instead of the config price |
 | `[models.<alias>]` | `provider`, `id`, `price = { input, output, cache_read }` (USD per million tokens), `output` (`"native"` default, `"tool"`, `"prompted"`), `max_tokens` (default 8000), `effort` (Anthropic: `low` … `max`), `extra_body` |
 | `[routes]` | task = ordered list of model aliases; `default` is required |
 | `[ledger]` | `path` of the JSON Lines ledger, relative to the repository root |

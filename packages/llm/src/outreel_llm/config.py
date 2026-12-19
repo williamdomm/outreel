@@ -19,8 +19,9 @@ DEFAULT_ROUTE = "default"
 OutputMode = Literal["native", "tool", "prompted"]
 """How a model is asked for structured output (see ADR-0008)."""
 
-ProviderKind = Literal["anthropic", "openai"]
-"""API style of a provider: the Anthropic Messages API or an OpenAI-compatible chat API."""
+ProviderKind = Literal["anthropic", "openai", "openrouter"]
+"""API style of a provider: the Anthropic Messages API, an OpenAI-compatible chat API, or
+OpenRouter (OpenAI-compatible, plus the charge it reports for each call)."""
 
 
 class ConfigError(ValueError):
@@ -91,7 +92,8 @@ class ProviderConfig(_Strict):
 
     Attributes:
         name: Provider name used by models, e.g. ``"openrouter"``; filled from the table key.
-        kind: API style: ``"anthropic"`` or ``"openai"`` (any OpenAI-compatible API).
+        kind: API style: ``"anthropic"``, ``"openai"`` (any OpenAI-compatible API) or
+            ``"openrouter"`` (OpenRouter; its reported charge goes to the ledger).
         base_url: API base URL; always passed to the client so nothing is inherited from the shell.
         api_key_env: Name of the environment variable that holds the API key.
         headers: Extra HTTP headers sent with every request.

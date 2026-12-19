@@ -73,4 +73,4 @@ Agents remain **pipelines** with LLM calls at fixed points (ADR-0002); Pydantic 
 - Unit tests use Pydantic AI test models instead of hand-made fake providers.
 - New dependency with a fast release cadence; we pin through `uv.lock` and let Dependabot propose upgrades (ADR-0009). Code must be checked against the installed version's API, not memory.
 - `config/llm.toml` changes once: `json` becomes `output` with the values above; `anthropic_fallbacks` (an Anthropic server-side beta) goes away unless Pydantic AI supports it, since `FallbackModel` covers fallbacks.
-- If Pydantic AI does not expose OpenRouter's reported charge, the ledger uses the config price estimate and FR-L6 is marked in progress until it does.
+- If Pydantic AI does not expose OpenRouter's reported charge, the ledger uses the config price estimate and FR-L6 is marked in progress until it does. (Update: Pydantic AI's `OpenRouterModel` exposes it; OpenRouter providers now use `kind = "openrouter"` and FR-L6 is done.)
