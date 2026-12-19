@@ -16,6 +16,7 @@ dependencies = [
     "typer>=0.29.3",
     "beautifulsoup4>=4.15.0",
     "httpx2>=2.18.1",
+    "platformdirs>=4.15.1",
 ]
 
 [project.scripts]

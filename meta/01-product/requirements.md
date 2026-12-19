@@ -25,6 +25,7 @@ Status: ✅ done · 🚧 in progress · ⏳ planned. Priority: **M** must · **S
 | FR-S15 | Override the script's Edge TTS voice and rate for one run (`--voice`, `--rate` on `render` and `make`) without editing `script.json`; a rate not in the `+N%` / `-N%` form is a usage error | S | ✅ |
 | FR-S16 | List the available Edge TTS voices as a table, filtered by locale or language and by gender (`outreel-studio voices`) | C | ✅ |
 | FR-S17 | Preview a render without making it (`render --dry-run`): check the brief, script and images, then show each scene's image, headline, word count and estimated length (~2.6 words/s scaled by the rate, plus the scene gap) and the estimated total, with no TTS or ffmpeg | S | ✅ |
+| FR-S18 | Re-rendering after a small script edit only speaks the scenes that changed: each scene's MP3 and word timings are cached in a folder (`OUTREEL_CACHE_DIR`, default the platform's user cache folder via platformdirs), keyed by a hash of the text, voice, rate and Edge TTS version; only speech that was received and decoded is stored; `--no-cache` on `render` and `make` speaks every scene and stores nothing | S | ✅ |
 
 ### LLM gateway
 

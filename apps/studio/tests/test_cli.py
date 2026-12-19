@@ -19,6 +19,7 @@ from outreel_studio.layout import Aspect
 from outreel_studio.models import Product, Script
 from outreel_studio.scriptgen import generate_script, generate_variants
 from outreel_studio.tts import SceneAudio, Word
+from outreel_studio.voicecache import VoiceCache
 
 DEMO = Path(__file__).resolve().parents[1] / "examples" / "demo"
 
@@ -68,6 +69,7 @@ def renders(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
         music: Path | None,
         keep_work: bool,
         aspect: Aspect,
+        use_cache: bool,
     ) -> Path:
         script.check_images(len(images))
         calls.append(
@@ -78,6 +80,7 @@ def renders(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
                 "music": music,
                 "keep": keep_work,
                 "aspect": aspect,
+                "cache": use_cache,
             }
         )
         return out
@@ -118,6 +121,7 @@ def test_render_help_lists_options() -> None:
         "--rate",
         "--dry-run",
         "--aspect",
+        "--no-cache",
     ):
         assert word in result.output
 
@@ -484,7 +488,9 @@ def test_override_reaches_edge_tts(monkeypatch: pytest.MonkeyPatch, brief: Path)
     """With the real renderer, the overridden voice and rate are what TTS receives."""
     calls: list[tuple[list[str], str, str]] = []
 
-    def fake_synthesize(texts: list[str], voice: str, rate: str, workdir: Path) -> None:
+    def fake_synthesize(
+        texts: list[str], voice: str, rate: str, workdir: Path, cache: VoiceCache | None
+    ) -> None:
         calls.append((texts, voice, rate))
         raise _StopAfterTTSError
 
@@ -589,6 +595,25 @@ def test_make_aspect(brief: Path, renders: list[dict[str, Any]], fake_llm: None)
     assert renders[0]["aspect"] is Aspect.LANDSCAPE
 
 
+@pytest.mark.parametrize(("args", "cache"), [([], True), (["--no-cache"], False)])
+def test_render_cache_option(
+    brief: Path, renders: list[dict[str, Any]], args: list[str], cache: bool
+) -> None:
+    script = _script_file(brief.parent)
+    result = runner.invoke(cli.app, ["render", str(brief), str(script), *args])
+    assert result.exit_code == 0, result.output
+    assert renders[0]["cache"] is cache
+
+
+@pytest.mark.parametrize(("args", "cache"), [([], True), (["--no-cache"], False)])
+def test_make_cache_option(
+    brief: Path, renders: list[dict[str, Any]], fake_llm: None, args: list[str], cache: bool
+) -> None:
+    result = runner.invoke(cli.app, ["make", str(brief), *args])
+    assert result.exit_code == 0, result.output
+    assert renders[0]["cache"] is cache
+
+
 @pytest.mark.parametrize("value", ["4:5", "square", ""])
 def test_unknown_aspect_is_a_usage_error(
     brief: Path, renders: list[dict[str, Any]], value: str
@@ -627,7 +652,7 @@ def test_aspect_reaches_frames_clips_and_subtitles(
     """With the real renderer and faked TTS and ffmpeg, every step gets the 1:1 geometry."""
 
     def fake_synthesize(
-        texts: list[str], voice: str, rate: str, workdir: Path
+        texts: list[str], voice: str, rate: str, workdir: Path, cache: VoiceCache | None
     ) -> tuple[Path, list[SceneAudio], list[Word]]:
         scenes = [SceneAudio(start=float(i), duration=1.0) for i in range(len(texts))]
         return workdir / "voice.wav", scenes, [Word("hi", 0.0, 0.5)]

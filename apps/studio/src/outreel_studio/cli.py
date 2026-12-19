@@ -108,6 +108,14 @@ AspectOpt = Annotated[
         help="Output aspect ratio: 9:16 is 1080x1920, 1:1 is 1080x1080, 16:9 is 1920x1080.",
     ),
 ]
+NoCacheOpt = Annotated[
+    bool,
+    typer.Option(
+        "--no-cache",
+        help="Speak every scene with Edge TTS instead of reusing cached voiceovers "
+        "($OUTREEL_CACHE_DIR or the user cache folder); nothing is cached.",
+    ),
+]
 
 
 def _override_voice(script: Script, voice: str | None, rate: str | None) -> Script:
@@ -193,6 +201,7 @@ def _render(
     music: Path | None,
     keep_work: bool,
     aspect: Aspect,
+    use_cache: bool = True,
 ) -> None:
     """Renders the video and writes the post text next to it.
 
@@ -203,12 +212,21 @@ def _render(
         music: Optional background music.
         keep_work: Keep the intermediate files.
         aspect: Output aspect ratio.
+        use_cache: Reuse and store per-scene voiceovers.
 
     Raises:
         typer.Exit: The script does not fit the images (status 1).
     """
     try:
-        render(script, images, out, music=music, keep_work=keep_work, aspect=aspect)
+        render(
+            script,
+            images,
+            out,
+            music=music,
+            keep_work=keep_work,
+            aspect=aspect,
+            use_cache=use_cache,
+        )
     except ValueError as e:
         raise _fail(str(e)) from e
     typer.echo(f"Video: {out}")
@@ -447,12 +465,14 @@ def render_cmd(
         ),
     ] = False,
     aspect: AspectOpt = Aspect.PORTRAIT,
+    no_cache: NoCacheOpt = False,
 ) -> None:
     """Render a video from a brief and a (reviewed) script.
 
     --voice and --rate replace the script's voice settings for this run; script.json is
     not changed. --dry-run estimates each scene at about 2.6 words per second, scaled by
-    the rate, plus the pause after each scene.
+    the rate, plus the pause after each scene. Each scene's voiceover is cached, so a
+    re-render only speaks scenes whose text, voice or rate changed (--no-cache skips it).
     """
     _, images = _load_product(brief)
     try:
@@ -463,7 +483,15 @@ def render_cmd(
     if dry_run:
         _show_plan(loaded, images, aspect)
         return
-    _render(loaded, images, out or brief.with_name("video.mp4"), music, keep_work, aspect)
+    _render(
+        loaded,
+        images,
+        out or brief.with_name("video.mp4"),
+        music,
+        keep_work,
+        aspect,
+        use_cache=not no_cache,
+    )
 
 
 @app.command()
@@ -477,6 +505,7 @@ def make(
     voice: VoiceOpt = None,
     rate: RateOpt = None,
     aspect: AspectOpt = Aspect.PORTRAIT,
+    no_cache: NoCacheOpt = False,
 ) -> None:
     """Script + render in one go (no review step).
 
@@ -493,6 +522,7 @@ def make(
         music,
         keep_work=False,
         aspect=aspect,
+        use_cache=not no_cache,
     )
 
 

@@ -15,6 +15,8 @@ from pathlib import Path
 from PIL import ImageFont
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from .voicecache import default_cache_dir
+
 logger = logging.getLogger(__name__)
 
 DEFAULT_FONT = "Arial Black"
@@ -53,6 +55,9 @@ class StudioSettings(BaseSettings):
         fonts_dir: Folder libass searches for the subtitle font (``OUTREEL_FONTS_DIR``);
             the platform's system fonts folder when unset (see `default_fonts_dir`).
         subtitle_font: Font family of the subtitles and headlines (``OUTREEL_SUBTITLE_FONT``).
+        cache_dir: Folder of the per-scene voiceover cache (``OUTREEL_CACHE_DIR``); the
+            platform's user cache folder when unset (see
+            `outreel_studio.voicecache.default_cache_dir`).
     """
 
     model_config = SettingsConfigDict(
@@ -61,10 +66,15 @@ class StudioSettings(BaseSettings):
 
     fonts_dir: Path | None = None
     subtitle_font: str = DEFAULT_FONT
+    cache_dir: Path | None = None
 
     def resolved_fonts_dir(self) -> Path:
         """Returns `fonts_dir`, or the platform default when it is unset."""
         return self.fonts_dir if self.fonts_dir is not None else default_fonts_dir()
+
+    def resolved_cache_dir(self) -> Path:
+        """Returns `cache_dir`, or the platform's user cache folder when it is unset."""
+        return self.cache_dir if self.cache_dir is not None else default_cache_dir()
 
 
 def _key(name: str) -> str:

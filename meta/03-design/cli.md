@@ -7,8 +7,8 @@ Both command lines are [Typer](https://typer.tiangolo.com/) apps ([ADR-0009](../
 | `outreel-studio [-v/--log-level LEVEL] <command>` | Global option: logging level for this run |
 | `outreel-studio brief <URL\|text file> [-o/--out folder] [--force]` | Draft `product.json` (and, for a URL, save up to 6 product photos as `img_1.jpg` …) from a public product page or a pasted description, for review; `-o` is required for a URL, and an existing `product.json` is only replaced with `--force` |
 | `outreel-studio script <brief> [-o/--out script.json] [--variants N]` | Write `script.json` next to the brief for review; `--variants N` (2–5) writes `script.v1.json` … `script.vN.json` with different hooks, and `-o` is then their folder |
-| `outreel-studio render <brief> <script> [-o/--out video.mp4] [--music file] [--keep-work] [--voice NAME] [--rate ±N%] [--dry-run]` | Render from a reviewed script; `--dry-run` only checks the inputs and prints the scene plan with estimated lengths |
-| `outreel-studio make <brief> [-o/--out video.mp4] [--music file] [--voice NAME] [--rate ±N%]` | Script + render with no review (only when trusted) |
+| `outreel-studio render <brief> <script> [-o/--out video.mp4] [--music file] [--keep-work] [--voice NAME] [--rate ±N%] [--aspect 9:16\|1:1\|16:9] [--no-cache] [--dry-run]` | Render from a reviewed script; `--dry-run` only checks the inputs and prints the scene plan with estimated lengths; `--no-cache` speaks every scene instead of reusing cached voiceovers |
+| `outreel-studio make <brief> [-o/--out video.mp4] [--music file] [--voice NAME] [--rate ±N%] [--aspect 9:16\|1:1\|16:9] [--no-cache]` | Script + render with no review (only when trusted) |
 | `outreel-studio voices [--locale en-US\|en] [--gender Female\|Male]` | Table of Edge TTS voices for `--voice` (needs network) |
 | `outreel-llm check` | Providers, keys and routes at a glance |
 | `outreel-llm ping [TASK]` | Send one tiny **real, billed** request through TASK's route (default `default`) and print which model answered, latency, tokens and cost; it is written to the ledger |
@@ -22,6 +22,7 @@ Conventions:
 - **Fail early and clearly.** Input checks run before any rendering or paid call.
 - **Look before you render.** `render --dry-run` runs the same brief, script and image checks (and applies `--voice` / `--rate`), then prints the plan instead of calling Edge TTS or ffmpeg; it writes no files.
 - **Overrides are per run.** `--voice` and `--rate` on `render` and `make` replace the script's values for that run only (logged at INFO); `script.json` is never rewritten by them.
+- **Cheap re-renders.** `render` and `make` reuse each scene's cached voiceover when its text, voice, rate and the Edge TTS version are unchanged, and log `Voiceover: N of M scenes from the cache`. `--no-cache` turns this off for one run; deleting the cache folder (`OUTREEL_CACHE_DIR`) is always safe.
 - **Review by default.** Commands that skip human review are explicit (`make`).
 - **Paths in files are relative to the file** (`images` in `product.json` are relative to that file).
 - **No network in `outreel-llm`, except `ping`.** `check` and `usage` only read the config, keys and ledger. `ping` is the one command that calls a model; it says so in its help, and its cost lands in the ledger.

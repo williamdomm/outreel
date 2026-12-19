@@ -18,7 +18,10 @@ KEY_VARS = ("OPENROUTER_API_KEY", "ANTHROPIC_API_KEY", "DEEPSEEK_API_KEY")
 
 @pytest.fixture(autouse=True)
 def clean_env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    """Runs every test in an empty folder with no keys, so no real LLM can be reached."""
+    """Runs every test in an empty folder with no keys, so no real LLM can be reached.
+
+    The voiceover cache points into ``tmp_path`` so no test reads or fills the user's cache.
+    """
     for var in (
         *KEY_VARS,
         "OUTREEL_LLM_CONFIG",
@@ -27,6 +30,7 @@ def clean_env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
         "OUTREEL_SUBTITLE_FONT",
     ):
         monkeypatch.delenv(var, raising=False)
+    monkeypatch.setenv("OUTREEL_CACHE_DIR", str(tmp_path / "cache"))
     work = tmp_path / "cwd"
     work.mkdir()
     monkeypatch.chdir(work)

@@ -11,6 +11,7 @@ from pathlib import Path
 import edge_tts
 
 from . import ffmpeg
+from .voicecache import VoiceCache
 
 logger = logging.getLogger(__name__)
 
@@ -65,15 +66,25 @@ def _wav_frames(path: Path) -> bytes:
 
 
 def synthesize(
-    texts: list[str], voice: str, rate: str, workdir: Path
+    texts: list[str],
+    voice: str,
+    rate: str,
+    workdir: Path,
+    cache: VoiceCache | None = None,
 ) -> tuple[Path, list[SceneAudio], list[Word]]:
     """Speaks each scene and joins them with short gaps.
+
+    With a cache, a scene whose text, voice and rate were spoken before (by the same
+    Edge TTS version) is taken from it instead of calling Edge TTS; a newly spoken scene
+    is stored once its audio has been decoded.
 
     Args:
         texts: What the voice says, one string per scene.
         voice: Edge TTS voice name.
         rate: Edge TTS speaking rate, e.g. ``"+8%"``.
         workdir: Folder for the per-scene and joined audio files.
+        cache: Where to look up and store each scene's voiceover; ``None`` speaks every
+            scene.
 
     Returns:
         The full voice track (``voice.wav``), each scene's timing, and every word's timing.
@@ -86,15 +97,24 @@ def synthesize(
     pcm = bytearray()
     gap = bytes(int(SAMPLE_RATE * GAP_SECONDS) * 2)  # 16-bit mono silence
     cursor = 0.0
+    hits = 0
 
     for i, text in enumerate(texts):
         mp3 = workdir / f"voice_{i:02d}.mp3"
         wav = workdir / f"voice_{i:02d}.wav"
-        logger.debug("Scene %d: speaking %d characters", i + 1, len(text))
-        scene_words = asyncio.run(_speak(text, voice, rate, mp3))
+        cached = cache.get(text, voice, rate, mp3) if cache is not None else None
+        if cached is not None:
+            logger.debug("Scene %d: voiceover from the cache", i + 1)
+            hits += 1
+            scene_words = cached
+        else:
+            logger.debug("Scene %d: speaking %d characters", i + 1, len(text))
+            scene_words = asyncio.run(_speak(text, voice, rate, mp3))
         ffmpeg.run(
             ["-i", str(mp3), "-ac", "1", "-ar", str(SAMPLE_RATE), "-sample_fmt", "s16", str(wav)]
         )
+        if cache is not None and cached is None:
+            cache.put(text, voice, rate, mp3, scene_words)
         frames = _wav_frames(wav)
         spoken = len(frames) / 2 / SAMPLE_RATE
 
@@ -103,6 +123,8 @@ def synthesize(
         scenes.append(SceneAudio(start=cursor, duration=spoken + GAP_SECONDS))
         cursor += spoken + GAP_SECONDS
 
+    if cache is not None:
+        logger.info("Voiceover: %d of %d scenes from the cache", hits, len(texts))
     track = workdir / "voice.wav"
     with wave.open(str(track), "wb") as w:
         w.setnchannels(1)

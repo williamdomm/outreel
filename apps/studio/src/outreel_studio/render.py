@@ -11,6 +11,7 @@ from .images import check_images
 from .layout import Aspect, layout_for
 from .models import Script
 from .settings import StudioSettings, check_font
+from .voicecache import VoiceCache
 
 logger = logging.getLogger(__name__)
 
@@ -23,6 +24,7 @@ def render(
     keep_work: bool = False,
     settings: StudioSettings | None = None,
     aspect: Aspect = Aspect.PORTRAIT,
+    use_cache: bool = True,
 ) -> Path:
     """Renders a script into an MP4 of the given aspect ratio (vertical 9:16 by default).
 
@@ -34,6 +36,8 @@ def render(
         keep_work: Keep the intermediate files in ``<out>_work/``.
         settings: Fonts folder and subtitle font; read from ``OUTREEL_*`` when ``None``.
         aspect: Output aspect ratio: 9:16 (1080x1920), 1:1 (1080x1080) or 16:9 (1920x1080).
+        use_cache: Reuse and store each scene's voiceover in the voiceover cache
+            (``settings.resolved_cache_dir()``); ``False`` speaks every scene.
 
     Returns:
         The path of the rendered video.
@@ -54,8 +58,9 @@ def render(
     work.mkdir(parents=True, exist_ok=True)
 
     logger.info("1/4 Voiceover…")
+    cache = VoiceCache(settings.resolved_cache_dir()) if use_cache else None
     _voice_track, scene_audio, words = tts.synthesize(
-        [s.text for s in script.scenes], script.voice, script.rate, work
+        [s.text for s in script.scenes], script.voice, script.rate, work, cache=cache
     )
 
     logger.info("2/4 Product clips…")
