@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- `outreel-studio brief` connects only to the address it checked: a new `PublicOnlyBackend` network backend resolves the host for each connection, refuses it if any address is not public and connects to a checked address, so a host whose DNS answer changes between the check and the connection (DNS rebinding) can no longer reach loopback, private or link-local addresses. NAT64 (`64:ff9b::/96`) and IPv4-compatible (`::/96`) IPv6 addresses are checked by the IPv4 address inside them. The client keeps no cookies between requests and ignores proxy settings from the environment. `httpcore2` is a new direct dependency of `outreel-studio`.
+
 ## [0.3.0] - 2026-12-19
 
 ### Added

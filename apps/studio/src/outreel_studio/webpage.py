@@ -2,9 +2,15 @@
 
 Only public pages are fetched: the URL must be ``http`` or ``https`` with no user name or
 password, and every request (redirects included) must go to a host whose addresses are
-all public (`ipaddress.IPv4Address.is_global`), so private, loopback and link-local
-addresses are refused. No cookies or credentials are sent. Each response has a size limit
-and every request a timeout.
+all public (`is_public_address`), so private, loopback and link-local addresses are
+refused, also when they are embedded in NAT64 (``64:ff9b::/96``) or IPv4-compatible
+(``::/96``) IPv6 addresses. The check runs twice: a request hook checks every URL, and
+the network backend of `open_client` resolves the host again when it opens a
+connection, checks those addresses and connects to one of them, never to a name. A
+host that answers DNS with a public address for the check and a private one for the
+connection (DNS rebinding) is therefore still refused. Cookies are neither stored nor
+sent, and no credentials are sent. Each response has a size limit and every request a
+timeout.
 
 Photo candidates come from ``og:image`` / ``twitter:image`` meta tags, the ``image`` of a
 ``Product`` in JSON-LD, then ``<img>`` tags not declared smaller than `MIN_SIDE`. Each
@@ -17,13 +23,15 @@ import ipaddress
 import json
 import logging
 import socket
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass, field
+from http.cookiejar import CookieJar, DefaultCookiePolicy
 from io import BytesIO
 from pathlib import Path
 from typing import Any
 from urllib.parse import urljoin, urlsplit
 
+import httpcore2
 import httpx2
 from bs4 import BeautifulSoup, Tag
 from PIL import Image
@@ -48,6 +56,9 @@ MAX_TEXT_CHARS = 20_000
 _NOISE_TAGS = ("script", "style", "noscript", "template", "svg", "iframe", "nav", "footer", "form")
 _IMAGE_META = ("og:image", "og:image:secure_url", "og:image:url", "twitter:image")
 _FORMATS = {"JPEG": ".jpg", "PNG": ".png", "WEBP": ".webp"}
+# IPv6 ranges whose last 32 bits are an IPv4 address that `is_global` does not look at
+# on Python 3.11: NAT64 (RFC 6052) and the deprecated IPv4-compatible addresses.
+_IPV4_EMBEDDING = (ipaddress.IPv6Network("64:ff9b::/96"), ipaddress.IPv6Network("::/96"))
 
 
 class FetchError(Exception):
@@ -79,6 +90,49 @@ def _resolve(host: str) -> list[str]:
     return sorted({str(info[4][0]) for info in socket.getaddrinfo(host, None)})
 
 
+def is_public_address(address: str) -> bool:
+    """Whether an IP address is public, looking into IPv6 addresses that embed an IPv4 one.
+
+    Args:
+        address: An IPv4 or IPv6 address, optionally with an IPv6 zone (``%en0``).
+
+    Returns:
+        ``True`` when the address is global and, for an IPv4-mapped, 6to4, NAT64
+        (``64:ff9b::/96``) or IPv4-compatible (``::/96``) address, so is the IPv4
+        address inside it.
+    """
+    ip = ipaddress.ip_address(address.split("%")[0])
+    if not ip.is_global:
+        return False
+    if isinstance(ip, ipaddress.IPv6Address):
+        embedded = ip.ipv4_mapped or ip.sixtofour
+        if embedded is None and any(ip in network for network in _IPV4_EMBEDDING):
+            embedded = ipaddress.IPv4Address(int(ip) & 0xFFFFFFFF)
+        if embedded is not None and not embedded.is_global:
+            return False
+    return True
+
+
+def _public_addresses(host: str) -> list[str]:
+    """Resolves ``host`` and returns its addresses if every one of them is public.
+
+    Raises:
+        FetchError: The host cannot be resolved or one of its addresses is not public.
+    """
+    try:
+        addresses = [host] if _is_ip(host) else _resolve(host)
+    except OSError as e:
+        raise FetchError(f"Cannot resolve {host}: {e}") from e
+    if not addresses:
+        raise FetchError(f"Cannot resolve {host}: no addresses.")
+    for address in addresses:
+        if not is_public_address(address):
+            raise FetchError(
+                f"{host} is not a public address ({address}); only public pages are fetched."
+            )
+    return addresses
+
+
 def check_public_url(url: str) -> None:
     """Refuses URLs that are not plain public ``http``/``https`` addresses.
 
@@ -97,15 +151,7 @@ def check_public_url(url: str) -> None:
     host = parts.hostname
     if not host:
         raise FetchError(f"URL has no host: {url!r}.")
-    try:
-        addresses = [host] if _is_ip(host) else _resolve(host)
-    except OSError as e:
-        raise FetchError(f"Cannot resolve {host}: {e}") from e
-    for address in addresses:
-        if not ipaddress.ip_address(address.split("%")[0]).is_global:
-            raise FetchError(
-                f"{host} is not a public address ({address}); only public pages are fetched."
-            )
+    _public_addresses(host)
 
 
 def _is_ip(host: str) -> bool:
@@ -121,16 +167,90 @@ def _guard(request: httpx2.Request) -> None:
     check_public_url(str(request.url))
 
 
+class PublicOnlyBackend(httpcore2.NetworkBackend):
+    """Network backend that connects only to public addresses it has just checked.
+
+    The host name of each new connection is resolved here, every address is checked
+    with `is_public_address`, and the TCP connection goes to one of those addresses,
+    so a second DNS answer cannot send it elsewhere. TLS still verifies the
+    certificate against the host name of the URL.
+    """
+
+    def __init__(self, inner: httpcore2.NetworkBackend | None = None) -> None:
+        """Wraps ``inner``.
+
+        Args:
+            inner: Backend that opens the sockets; ``httpcore2.SyncBackend`` when
+                ``None``.
+        """
+        self._inner = inner if inner is not None else httpcore2.SyncBackend()
+
+    def connect_tcp(
+        self,
+        host: str,
+        port: int,
+        timeout: float | None = None,
+        local_address: str | None = None,
+        socket_options: Iterable[httpcore2.SOCKET_OPTION] | None = None,
+    ) -> httpcore2.NetworkStream:
+        """Connects to the first reachable checked address of ``host``.
+
+        Raises:
+            FetchError: The host cannot be resolved or has a non-public address.
+            httpcore2.ConnectError: No address accepts the connection.
+        """
+        addresses = _public_addresses(host)
+        for address in addresses[:-1]:
+            try:
+                return self._inner.connect_tcp(
+                    address, port, timeout, local_address, socket_options
+                )
+            except (httpcore2.ConnectError, httpcore2.ConnectTimeout):
+                logger.debug("Cannot connect to %s (%s); trying the next address", host, address)
+        return self._inner.connect_tcp(addresses[-1], port, timeout, local_address, socket_options)
+
+    def connect_unix_socket(
+        self,
+        path: str,
+        timeout: float | None = None,
+        socket_options: Iterable[httpcore2.SOCKET_OPTION] | None = None,
+    ) -> httpcore2.NetworkStream:
+        """Refuses Unix sockets: only public network addresses are fetched."""
+        raise FetchError("Unix sockets are not fetched.")
+
+    def sleep(self, seconds: float) -> None:
+        """Sleeps with the inner backend (used between connection retries)."""
+        self._inner.sleep(seconds)
+
+
+def _public_transport() -> httpx2.HTTPTransport:
+    """An ``HTTPTransport`` whose connection pool uses `PublicOnlyBackend`."""
+    transport = httpx2.HTTPTransport()
+    # HTTPTransport has no network_backend argument; its pool is replaced with one
+    # built from the same defaults (verified TLS, HTTP/1.1, the default limits) and the
+    # checking backend.
+    transport._pool = httpcore2.ConnectionPool(
+        ssl_context=httpx2.create_ssl_context(),
+        max_connections=100,
+        max_keepalive_connections=20,
+        keepalive_expiry=5.0,
+        network_backend=PublicOnlyBackend(),
+    )
+    return transport
+
+
 def open_client(transport: httpx2.BaseTransport | None = None) -> httpx2.Client:
     """Builds the HTTP client used for pages and photos.
 
     Args:
-        transport: Transport to send requests with; the network when ``None``. Tests
-            pass an ``httpx2.MockTransport``.
+        transport: Transport to send requests with; when ``None``, the network through
+            `PublicOnlyBackend`. Tests pass an ``httpx2.MockTransport``.
 
     Returns:
         A client with the ``outreel`` user agent, a timeout, at most `MAX_REDIRECTS`
-        redirects and the public-address check on every request.
+        redirects, the public-address check on every request and a cookie jar that
+        accepts no cookies. Proxy settings from the environment are not used, so the
+        address check applies to the connection itself.
     """
     return httpx2.Client(
         headers={"User-Agent": USER_AGENT},
@@ -138,7 +258,8 @@ def open_client(transport: httpx2.BaseTransport | None = None) -> httpx2.Client:
         follow_redirects=True,
         max_redirects=MAX_REDIRECTS,
         event_hooks={"request": [_guard]},
-        transport=transport,
+        cookies=CookieJar(policy=DefaultCookiePolicy(allowed_domains=[])),
+        transport=transport if transport is not None else _public_transport(),
     )
 
 

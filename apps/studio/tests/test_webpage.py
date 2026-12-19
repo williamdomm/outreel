@@ -7,6 +7,7 @@ from collections.abc import Callable
 from io import BytesIO
 from pathlib import Path
 
+import httpcore2
 import httpx2
 import pytest
 from PIL import Image
@@ -272,3 +273,83 @@ def test_read_text(tmp_path: Path) -> None:
     path = tmp_path / "pasted.txt"
     path.write_text("  Frost Bottle keeps drinks cold.\n\n", encoding="utf-8")
     assert read_text(path) == "Frost Bottle keeps drinks cold."
+
+
+@pytest.mark.parametrize(
+    ("address", "public"),
+    [
+        (PUBLIC_IP, True),
+        ("2606:4700::1111", True),
+        ("64:ff9b::5db8:d70e", True),  # NAT64 of a public IPv4 address
+        ("127.0.0.1", False),
+        ("::ffff:127.0.0.1", False),
+        ("64:ff9b::7f00:1", False),  # NAT64 of 127.0.0.1
+        ("64:ff9b::a9fe:a9fe", False),  # NAT64 of 169.254.169.254
+        ("::a9fe:a9fe", False),  # IPv4-compatible 169.254.169.254
+        ("2002:7f00:1::", False),  # 6to4 of 127.0.0.1
+        ("fe80::1%en0", False),
+    ],
+)
+def test_is_public_address(address: str, public: bool) -> None:
+    assert webpage.is_public_address(address) is public
+
+
+class RecordingBackend(httpcore2.NetworkBackend):
+    """Opens no socket; records where a connection would go."""
+
+    def __init__(self, refuse: set[str] | None = None) -> None:
+        self.hosts: list[str] = []
+        self.refuse = refuse or set()
+
+    def connect_tcp(
+        self,
+        host: str,
+        port: int,
+        timeout: float | None = None,
+        local_address: str | None = None,
+        socket_options: object = None,
+    ) -> httpcore2.NetworkStream:
+        self.hosts.append(host)
+        if host in self.refuse:
+            raise httpcore2.ConnectError(f"refused by {host}")
+        return httpcore2.MockStream([b"HTTP/1.1 204 No Content\r\n\r\n"])
+
+
+def test_backend_connects_to_checked_address(public_dns: dict[str, list[str]]) -> None:
+    public_dns["shop.example"] = ["93.184.215.15", PUBLIC_IP]
+    inner = RecordingBackend(refuse={"93.184.215.15"})
+    webpage.PublicOnlyBackend(inner).connect_tcp("shop.example", 443)
+    assert inner.hosts == ["93.184.215.15", PUBLIC_IP]  # an address, never the name
+
+
+def test_backend_refuses_non_public_address(public_dns: dict[str, list[str]]) -> None:
+    public_dns["rebind.example"] = ["169.254.169.254"]
+    inner = RecordingBackend()
+    with pytest.raises(FetchError, match="not a public address"):
+        webpage.PublicOnlyBackend(inner).connect_tcp("rebind.example", 80)
+    assert inner.hosts == []
+    with pytest.raises(FetchError, match="Unix sockets"):
+        webpage.PublicOnlyBackend(inner).connect_unix_socket("/var/run/docker.sock")
+
+
+def test_open_client_refuses_dns_rebinding(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The request hook sees a public address, the connection a private one."""
+    answers = iter([[PUBLIC_IP], ["127.0.0.1"]])
+    monkeypatch.setattr(webpage, "_resolve", lambda host: next(answers))
+    with open_client() as client, pytest.raises(FetchError, match=r"127\.0\.0\.1"):
+        fetch_page("http://rebind.example/", client)
+
+
+def test_open_client_keeps_no_cookies() -> None:
+    seen: list[httpx2.Request] = []
+    routes = {
+        BASE: httpx2.Response(200, headers={"Set-Cookie": "session=abc; Path=/"}, html=PAGE),
+        "https://shop.example/img/og.jpg": httpx2.Response(
+            200, headers={"Content-Type": "image/jpeg"}, content=jpeg()
+        ),
+    }
+    with client_for(routes, seen) as client:
+        fetch_page(BASE, client)
+        client.get("https://shop.example/img/og.jpg")
+        assert len(client.cookies) == 0
+    assert "cookie" not in seen[-1].headers
