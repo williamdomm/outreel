@@ -642,7 +642,7 @@ def batch(
     outcomes: dict[Job, _Outcome] = {}
     todo: list[Job] = []
     for job in found:
-        if not force and is_up_to_date(job):
+        if not force and is_up_to_date(job, aspect):
             logger.info("Up to date: %s", job.out)
             outcomes[job] = _Outcome(job, "skipped", "up to date")
         else:

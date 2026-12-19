@@ -14,6 +14,8 @@ from pathlib import Path
 
 from pydantic import ValidationError
 
+from . import ffmpeg
+from .layout import Aspect, layout_for
 from .models import Product
 
 logger = logging.getLogger(__name__)
@@ -104,13 +106,16 @@ def inputs(job: Job) -> list[Path]:
     return files + [(job.brief.parent / p).resolve() for p in product.images]
 
 
-def is_up_to_date(job: Job) -> bool:
-    """Whether the job's video exists and is newer than every one of its inputs.
+def is_up_to_date(job: Job, aspect: Aspect = Aspect.PORTRAIT) -> bool:
+    """Whether the job's video exists, is newer than its inputs and has the right size.
 
-    A missing input counts as changed, so the job runs and reports the problem.
+    A missing input counts as changed, so the job runs and reports the problem. The
+    video's frame size is read with ffmpeg and must match ``aspect``; a video ffmpeg
+    cannot read (such as a partial file) is not up to date.
 
     Args:
         job: The job.
+        aspect: Aspect ratio the video should have.
 
     Returns:
         ``True`` when the video can be kept.
@@ -123,4 +128,10 @@ def is_up_to_date(job: Job) -> bool:
         newest = max(path.stat().st_mtime for path in inputs(job))
     except OSError:
         return False
-    return made > newest
+    if made <= newest:
+        return False
+    size = ffmpeg.video_size(job.out)
+    if size != layout_for(aspect).size:
+        logger.info("%s is %s, not %s; rendering it again.", job.out, size, aspect.value)
+        return False
+    return True

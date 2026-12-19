@@ -12,8 +12,8 @@ import pytest
 from PIL import Image
 from typer.testing import CliRunner
 
-from outreel_studio import batch, cli
-from outreel_studio.layout import Aspect
+from outreel_studio import batch, cli, ffmpeg
+from outreel_studio.layout import Aspect, layout_for
 from outreel_studio.models import Script
 
 DEMO = Path(__file__).resolve().parents[1] / "examples" / "demo"
@@ -27,6 +27,20 @@ def setup(monkeypatch: pytest.MonkeyPatch) -> None:
     """No log setup by the CLI and a wide console, so table cells are not wrapped."""
     monkeypatch.setattr(cli, "configure_logging", lambda level: None)
     monkeypatch.setenv("COLUMNS", "250")
+
+
+@pytest.fixture(autouse=True)
+def sizes(monkeypatch: pytest.MonkeyPatch) -> dict[Path, tuple[int, int] | None]:
+    """Frame sizes of the fake videos: 9:16 for any existing file unless a test sets one."""
+    table: dict[Path, tuple[int, int] | None] = {}
+
+    def video_size(path: Path) -> tuple[int, int] | None:
+        if path in table:
+            return table[path]
+        return layout_for(Aspect.PORTRAIT).size if path.exists() else None
+
+    monkeypatch.setattr(ffmpeg, "video_size", video_size)
+    return table
 
 
 def _product(folder: Path, scripts: tuple[str, ...] = ("script.json",)) -> Path:
@@ -51,7 +65,9 @@ def _age(path: Path, seconds: float) -> None:
 
 
 @pytest.fixture
-def renders(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
+def renders(
+    monkeypatch: pytest.MonkeyPatch, sizes: dict[Path, tuple[int, int] | None]
+) -> list[dict[str, Any]]:
     """Replaces the renderer with one that writes an empty video; calls are recorded."""
     calls: list[dict[str, Any]] = []
     lock = threading.Lock()
@@ -68,6 +84,7 @@ def renders(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
         script.check_images(len(images))
         out.write_bytes(b"")
         with lock:
+            sizes[out] = layout_for(aspect).size
             calls.append({"out": out, "aspect": aspect, "cache": use_cache, "music": music})
         return out
 
@@ -163,6 +180,36 @@ def test_batch_skips_up_to_date_videos(tmp_path: Path, renders: list[dict[str, A
     assert [c["out"].name for c in renders] == ["video.v1.mp4"]
     assert "up to date" in result.stdout
     assert "Rendered 1, skipped 1, failed 0." in result.stdout
+
+
+def test_up_to_date_needs_a_readable_video_of_the_aspect(
+    tmp_path: Path, sizes: dict[Path, tuple[int, int] | None]
+) -> None:
+    brief = _product(tmp_path / "p")
+    job = batch.find_jobs(tmp_path)[0]
+    job.out.write_bytes(b"")
+    for path in [brief, job.script, *(brief.parent / n for n in IMAGES)]:
+        _age(path, 60)
+    assert batch.is_up_to_date(job, Aspect.PORTRAIT)
+    assert not batch.is_up_to_date(job, Aspect.LANDSCAPE)
+    sizes[job.out] = None  # a partial or corrupt file
+    assert not batch.is_up_to_date(job, Aspect.PORTRAIT)
+
+
+def test_batch_renders_again_for_another_aspect(
+    tmp_path: Path, renders: list[dict[str, Any]]
+) -> None:
+    brief = _product(tmp_path / "p")
+    assert runner.invoke(cli.app, ["batch", str(tmp_path)]).exit_code == 0
+    for path in [brief, brief.parent / "script.json", *(brief.parent / n for n in IMAGES)]:
+        _age(path, 60)
+    renders.clear()
+
+    assert runner.invoke(cli.app, ["batch", str(tmp_path)]).exit_code == 0
+    assert renders == []
+    result = runner.invoke(cli.app, ["batch", str(tmp_path), "--aspect", "16:9"])
+    assert result.exit_code == 0, result.output
+    assert [c["aspect"] for c in renders] == [Aspect.LANDSCAPE]
 
 
 def test_batch_force_renders_up_to_date_videos(

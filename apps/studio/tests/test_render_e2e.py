@@ -104,6 +104,8 @@ def test_render_two_scenes_end_to_end(
     assert result == out
     assert out.stat().st_size > 0
     assert not (tmp_path / "video_work").exists()
+    assert not (tmp_path / "video.part.mp4").exists()
+    assert ffmpeg.video_size(out) == layout_for(aspect).size
     info = probe(out)
     width, height = layout_for(aspect).size
     video = re.search(r"Video: (\w+).*?, (\d+)x(\d+)", info)
@@ -115,3 +117,38 @@ def test_render_two_scenes_end_to_end(
     words = sum(len(s.text.split()) for s in script.scenes)
     expected = words * WORD_SECONDS + len(script.scenes) * tts.GAP_SECONDS
     assert duration(info) == pytest.approx(expected, abs=0.25)
+
+
+def test_failed_render_keeps_the_previous_video(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, images: list[Path]
+) -> None:
+    """The final encode writes to a .part file; a failure leaves video.mp4 as it was."""
+    monkeypatch.setattr(tts, "_speak", fake_speak)
+    real_run = ffmpeg.run
+
+    def fail_final(args: list[str], cwd: Path | None = None) -> None:
+        if "+faststart" not in args:
+            real_run(args, cwd)
+            return
+        Path(args[-1]).write_bytes(b"half a video")  # interrupted mid-encode
+        raise RuntimeError("ffmpeg failed (255):\nInterrupted")
+
+    monkeypatch.setattr(ffmpeg, "run", fail_final)
+    empty_fonts = tmp_path / "fonts"
+    empty_fonts.mkdir()
+    out = tmp_path / "video.mp4"
+    out.write_bytes(b"previous video")
+    script = Script(title="Bottle", scenes=[Scene(text="Cold all day", image=0)])
+
+    with pytest.raises(RuntimeError, match="Interrupted"):
+        render(script, images, out, settings=StudioSettings(fonts_dir=empty_fonts))
+
+    assert out.read_bytes() == b"previous video"
+    assert not (tmp_path / "video.part.mp4").exists()
+
+
+def test_video_size_of_unreadable_files(tmp_path: Path) -> None:
+    empty = tmp_path / "empty.mp4"
+    empty.write_bytes(b"")
+    assert ffmpeg.video_size(empty) is None
+    assert ffmpeg.video_size(tmp_path / "missing.mp4") is None

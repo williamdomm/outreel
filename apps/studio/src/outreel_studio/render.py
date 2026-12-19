@@ -31,7 +31,9 @@ def render(
     Args:
         script: The reviewed script.
         images: Product photos; scenes refer to them by index.
-        out: Destination video file.
+        out: Destination video file. ffmpeg writes ``<stem>.part<suffix>`` next to it,
+            renamed to ``out`` only when the encode succeeds and deleted when it fails, so
+            ``out`` is never a partial video.
         music: Optional background music, mixed under the voice and faded out.
         keep_work: Keep the intermediate files in ``<out>_work/``.
         settings: Fonts folder and subtitle font; read from ``OUTREEL_*`` when ``None``.
@@ -86,6 +88,7 @@ def render(
 
     logger.info("4/4 Final render…")
     total = sum(a.duration for a in scene_audio)
+    partial = out.with_name(f"{out.stem}.part{out.suffix}")
     args = ["-f", "concat", "-safe", "0", "-i", "clips.txt", "-i", "voice.wav"]
     if music:
         fade_at = max(0.0, total - 1.5)
@@ -120,9 +123,13 @@ def render(
         f"{total:.2f}",
         "-movflags",
         "+faststart",
-        str(out.resolve()),
+        str(partial.resolve()),
     ]
-    ffmpeg.run(args, cwd=work)
+    try:
+        ffmpeg.run(args, cwd=work)
+        partial.replace(out)
+    finally:
+        partial.unlink(missing_ok=True)
 
     if not keep_work:
         shutil.rmtree(work)

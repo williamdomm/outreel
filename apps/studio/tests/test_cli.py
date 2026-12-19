@@ -658,8 +658,14 @@ def test_aspect_reaches_frames_clips_and_subtitles(
         return workdir / "voice.wav", scenes, [Word("hi", 0.0, 0.5)]
 
     ffmpeg_calls: list[list[str]] = []
+
+    def fake_run(args: list[str], cwd: Path | None = None) -> None:
+        ffmpeg_calls.append(args)
+        if "+faststart" in args:  # the final encode; render renames its output
+            Path(args[-1]).write_bytes(b"")
+
     monkeypatch.setattr(tts, "synthesize", fake_synthesize)
-    monkeypatch.setattr(ffmpeg, "run", lambda args, cwd=None: ffmpeg_calls.append(args))
+    monkeypatch.setattr(ffmpeg, "run", fake_run)
     monkeypatch.setattr(render_module, "check_font", lambda fonts_dir, family: None)
     script = _script_file(brief.parent)
     out = tmp_path / "square.mp4"

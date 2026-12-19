@@ -48,3 +48,26 @@ def run(args: list[str], cwd: Path | None = None) -> None:
     result = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, check=False)
     if result.returncode != 0:
         raise RuntimeError(f"ffmpeg failed ({result.returncode}):\n{result.stderr.strip()}")
+
+
+def video_size(path: Path) -> tuple[int, int] | None:
+    """Reads the frame size of a video from its header, without decoding frames.
+
+    Args:
+        path: The video file.
+
+    Returns:
+        ``(width, height)``, or ``None`` when ffmpeg cannot read the file (missing,
+        empty, truncated or not a video).
+    """
+    try:
+        frames = imageio_ffmpeg.read_frames(str(path))
+        try:
+            meta = next(frames)
+        finally:
+            frames.close()
+        width, height = meta["source_size"]
+    except (OSError, RuntimeError, StopIteration, KeyError, TypeError, ValueError) as e:
+        logger.debug("Cannot read the size of %s: %s", path, e)
+        return None
+    return int(width), int(height)
