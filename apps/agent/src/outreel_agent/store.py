@@ -1,14 +1,15 @@
 """The lead store: a SQLite file read and written through the SQLAlchemy 2 ORM.
 
-Two tables:
+Three tables:
 
 - ``leads``: one row per lead (public business contact data only) with its current state.
 - ``state_changes``: every state a lead has entered, with a UTC timestamp and a note. Rows
   are only ever added; SQLite triggers abort any ``UPDATE`` or ``DELETE`` on this table, so
   the history of each lead stays auditable (FR-A9).
+- ``drafts``: intro messages waiting for, or done with, review (FR-A6, FR-A7).
 
 The current state in ``leads.state`` and the new ``state_changes`` row are always written in
-the same transaction.
+the same transaction, together with the draft change that caused them.
 """
 
 from __future__ import annotations
@@ -16,6 +17,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Iterable
 from datetime import UTC, datetime
+from enum import StrEnum
 from pathlib import Path
 from types import TracebackType
 from typing import Any
@@ -28,11 +30,12 @@ from sqlalchemy import (
     Enum,
     ForeignKey,
     String,
+    Text,
     create_engine,
     event,
     select,
 )
-from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
+from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
 
 from .leads import TRANSITIONS, LeadInput, LeadState
 
@@ -51,10 +54,18 @@ class Base(DeclarativeBase):
     """Declarative base of the lead store tables."""
 
 
-def _state_type(column: str) -> Enum:
-    """A `LeadState` column stored as text, with a CHECK constraint named after the column."""
+class DraftStatus(StrEnum):
+    """Where a draft is in the review queue."""
+
+    PENDING = "pending"
+    APPROVED = "approved"
+    REJECTED = "rejected"
+
+
+def _state_type(column: str, enum: type[StrEnum] = LeadState) -> Enum:
+    """An enum column stored as text, with a CHECK constraint named after the column."""
     return Enum(
-        LeadState,
+        enum,
         name=f"ck_{column}",
         values_callable=lambda states: [s.value for s in states],
         native_enum=False,
@@ -89,6 +100,22 @@ class StateChange(Base):
     to_state: Mapped[LeadState] = mapped_column(_state_type("to_state"))
     at: Mapped[datetime] = mapped_column(DateTime(), default=_utcnow)
     note: Mapped[str | None] = mapped_column(String(500))
+
+
+class Draft(Base):
+    """An intro message drafted for a lead, and its review status."""
+
+    __tablename__ = "drafts"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    lead_id: Mapped[int] = mapped_column(ForeignKey("leads.id"), index=True)
+    subject: Mapped[str] = mapped_column(String(200))
+    body: Mapped[str] = mapped_column(Text())
+    demo_path: Mapped[str | None] = mapped_column(String(2000))
+    status: Mapped[DraftStatus] = mapped_column(_state_type("status", DraftStatus), index=True)
+    reason: Mapped[str | None] = mapped_column(String(500))
+    created_at: Mapped[datetime] = mapped_column(DateTime(), default=_utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(), default=_utcnow)
 
 
 _APPEND_ONLY_TRIGGERS = tuple(
@@ -151,6 +178,34 @@ class HistoryEntry(BaseModel):
     note: str | None
 
 
+class DraftRecord(BaseModel):
+    """A drafted intro message as read from the store.
+
+    Attributes:
+        id: Store id.
+        lead_id: The lead it is addressed to.
+        subject: Email subject line.
+        body: Email body, with the sender line and the unsubscribe placeholder.
+        demo_path: The demo video to attach, if any.
+        status: Review status.
+        reason: Why it was rejected, if given.
+        created_at: When it was drafted (UTC).
+        updated_at: When it was last edited, approved or rejected (UTC).
+    """
+
+    model_config = ConfigDict(from_attributes=True, frozen=True)
+
+    id: int
+    lead_id: int
+    subject: str
+    body: str
+    demo_path: str | None
+    status: DraftStatus
+    reason: str | None
+    created_at: datetime
+    updated_at: datetime
+
+
 class LeadNotFoundError(LookupError):
     """No lead has the requested id."""
 
@@ -161,6 +216,48 @@ class InvalidTransitionError(ValueError):
 
 class DuplicateLeadError(ValueError):
     """A lead with the same domain is already in the store."""
+
+
+class DraftNotFoundError(LookupError):
+    """No draft has the requested id."""
+
+
+class DraftNotPendingError(ValueError):
+    """The draft was already approved or rejected, so it cannot change any more."""
+
+
+def _move(session: Session, row: Lead, to_state: LeadState, note: str | None) -> LeadState:
+    """Moves ``row`` to ``to_state`` in ``session`` and appends the history entry.
+
+    Returns:
+        The state the lead left.
+
+    Raises:
+        InvalidTransitionError: The pipeline does not allow this move.
+    """
+    from_state = row.state
+    if to_state not in TRANSITIONS[from_state]:
+        raise InvalidTransitionError(
+            f"Lead {row.id} cannot move from {from_state.value} to {to_state.value}."
+        )
+    session.add(
+        StateChange(
+            lead_id=row.id, from_state=from_state, to_state=to_state, at=_utcnow(), note=note
+        )
+    )
+    row.state = to_state
+    return from_state
+
+
+def _log_move(lead_id: int, from_state: LeadState, to_state: LeadState, note: str | None) -> None:
+    """Logs a committed state change at INFO."""
+    logger.info(
+        "Lead %d: %s -> %s%s",
+        lead_id,
+        from_state.value,
+        to_state.value,
+        f" ({note})" if note else "",
+    )
 
 
 def _enable_foreign_keys(dbapi_connection: Any, _record: Any) -> None:
@@ -314,25 +411,155 @@ class LeadStore:
             row = session.get(Lead, lead_id)
             if row is None:
                 raise LeadNotFoundError(f"No lead with id {lead_id}.")
-            if to_state not in TRANSITIONS[row.state]:
-                raise InvalidTransitionError(
-                    f"Lead {lead_id} cannot move from {row.state.value} to {to_state.value}."
-                )
-            session.add(
-                StateChange(
-                    lead_id=row.id,
-                    from_state=row.state,
-                    to_state=to_state,
-                    at=_utcnow(),
-                    note=note,
-                )
+            from_state = _move(session, row, to_state, note)
+            record = LeadRecord.model_validate(row)
+        _log_move(lead_id, from_state, to_state, note)
+        return record
+
+    def add_draft(
+        self, lead_id: int, *, subject: str, body: str, demo_path: str | None = None
+    ) -> DraftRecord:
+        """Saves a pending draft and moves its lead to ``drafted``, in one transaction.
+
+        Args:
+            lead_id: The lead the draft is addressed to.
+            subject: Email subject line.
+            body: Email body.
+            demo_path: The demo video to attach, if any.
+
+        Returns:
+            The saved draft.
+
+        Raises:
+            LeadNotFoundError: No lead has this id.
+            InvalidTransitionError: The lead cannot move to ``drafted`` from its state.
+        """
+        with self._sessions.begin() as session:
+            lead = session.get(Lead, lead_id)
+            if lead is None:
+                raise LeadNotFoundError(f"No lead with id {lead_id}.")
+            now = _utcnow()
+            row = Draft(
+                lead_id=lead_id,
+                subject=subject,
+                body=body,
+                demo_path=demo_path,
+                status=DraftStatus.PENDING,
+                created_at=now,
+                updated_at=now,
             )
-            row.state = to_state
-            return LeadRecord.model_validate(row)
+            session.add(row)
+            session.flush()
+            note = f"draft {row.id} written"
+            from_state = _move(session, lead, LeadState.DRAFTED, note)
+            record = DraftRecord.model_validate(row)
+        _log_move(lead_id, from_state, LeadState.DRAFTED, note)
+        return record
+
+    def get_draft(self, draft_id: int) -> DraftRecord:
+        """Returns one draft.
+
+        Raises:
+            DraftNotFoundError: No draft has this id.
+        """
+        with self._sessions() as session:
+            row = session.get(Draft, draft_id)
+            if row is None:
+                raise DraftNotFoundError(f"No draft with id {draft_id}.")
+            return DraftRecord.model_validate(row)
+
+    def drafts(self, status: DraftStatus | None = None) -> list[DraftRecord]:
+        """Returns drafts, oldest first.
+
+        Args:
+            status: Only drafts with this review status; every draft when ``None``.
+        """
+        query = select(Draft).order_by(Draft.id)
+        if status is not None:
+            query = query.where(Draft.status == status)
+        with self._sessions() as session:
+            return [DraftRecord.model_validate(row) for row in session.scalars(query)]
+
+    def edit_draft(self, draft_id: int, *, subject: str, body: str) -> DraftRecord:
+        """Replaces the subject and body of a pending draft; its lead stays ``drafted``.
+
+        Raises:
+            DraftNotFoundError: No draft has this id.
+            DraftNotPendingError: The draft was already approved or rejected.
+        """
+        with self._sessions.begin() as session:
+            row = self._pending(session, draft_id)
+            row.subject = subject
+            row.body = body
+            row.updated_at = _utcnow()
+            record = DraftRecord.model_validate(row)
+        logger.info("Draft %d edited (lead %d stays drafted)", draft_id, record.lead_id)
+        return record
+
+    def approve_draft(self, draft_id: int) -> DraftRecord:
+        """Approves a pending draft and moves its lead to ``approved``, in one transaction.
+
+        Raises:
+            DraftNotFoundError: No draft has this id.
+            DraftNotPendingError: The draft was already approved or rejected.
+            InvalidTransitionError: The lead is no longer ``drafted``.
+        """
+        return self._decide(draft_id, DraftStatus.APPROVED, None)
+
+    def reject_draft(self, draft_id: int, reason: str | None = None) -> DraftRecord:
+        """Rejects a pending draft and moves its lead to ``rejected``, in one transaction.
+
+        A rejected lead is never contacted (ADR-0006).
+
+        Args:
+            draft_id: The draft.
+            reason: Why, kept with the draft and in the lead's history.
+
+        Raises:
+            DraftNotFoundError: No draft has this id.
+            DraftNotPendingError: The draft was already approved or rejected.
+            InvalidTransitionError: The lead is no longer ``drafted``.
+        """
+        return self._decide(draft_id, DraftStatus.REJECTED, reason)
+
+    def _decide(self, draft_id: int, status: DraftStatus, reason: str | None) -> DraftRecord:
+        """Sets a pending draft's final status and moves its lead to the matching state."""
+        to_state = LeadState.APPROVED if status is DraftStatus.APPROVED else LeadState.REJECTED
+        note = f"draft {draft_id} {status.value}" + (f": {reason}" if reason else "")
+        with self._sessions.begin() as session:
+            row = self._pending(session, draft_id)
+            lead = session.get_one(Lead, row.lead_id)
+            from_state = _move(session, lead, to_state, note)
+            row.status = status
+            row.reason = reason
+            row.updated_at = _utcnow()
+            record = DraftRecord.model_validate(row)
+        _log_move(record.lead_id, from_state, to_state, note)
+        return record
+
+    @staticmethod
+    def _pending(session: Session, draft_id: int) -> Draft:
+        """Returns a draft row that is still pending.
+
+        Raises:
+            DraftNotFoundError: No draft has this id.
+            DraftNotPendingError: The draft was already approved or rejected.
+        """
+        row = session.get(Draft, draft_id)
+        if row is None:
+            raise DraftNotFoundError(f"No draft with id {draft_id}.")
+        if row.status is not DraftStatus.PENDING:
+            raise DraftNotPendingError(f"Draft {draft_id} is {row.status.value}, not pending.")
+        return row
 
 
 __all__ = [
     "Base",
+    "Draft",
+    "DraftNotFoundError",
+    "DraftNotPendingError",
+    "DraftRecord",
+    "DraftStatus",
     "DuplicateLeadError",
     "HistoryEntry",
     "InvalidTransitionError",

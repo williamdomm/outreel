@@ -34,7 +34,7 @@ class LeadState(StrEnum):
 
 
 TRANSITIONS: dict[LeadState, frozenset[LeadState]] = {
-    LeadState.NEW: frozenset({LeadState.ENRICHED, LeadState.SKIPPED}),
+    LeadState.NEW: frozenset({LeadState.ENRICHED, LeadState.SKIPPED, LeadState.DRAFTED}),
     LeadState.ENRICHED: frozenset({LeadState.QUALIFIED, LeadState.SKIPPED}),
     LeadState.SKIPPED: frozenset(),
     LeadState.QUALIFIED: frozenset({LeadState.DEMOED}),
@@ -48,7 +48,12 @@ TRANSITIONS: dict[LeadState, frozenset[LeadState]] = {
     LeadState.LOST: frozenset(),
     LeadState.UNSUBSCRIBED: frozenset(),
 }
-"""The state diagram of the agent pipeline: the states each state may move to."""
+"""The state diagram of the agent pipeline: the states each state may move to.
+
+``new -> drafted`` lets the operator draft an intro for a lead picked by hand while the
+enrich, filter, score and demo stages are not built yet; a demo made by hand can be
+attached to the draft.
+"""
 
 _LABEL = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
 

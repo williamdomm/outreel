@@ -1,4 +1,7 @@
-"""Command line: ``outreel-agent leads import | list | show``.
+"""Command line: ``outreel-agent leads import | list | show`` and the draft review queue.
+
+``draft``, ``review``, ``approve``, ``reject`` and ``edit`` write intro messages and let the
+operator decide on each one; nothing is sent from here.
 
 Results go to stdout; progress and diagnostics are log records on stderr.
 """
@@ -9,23 +12,34 @@ import logging
 from pathlib import Path
 from typing import Annotated
 
+import click
 import typer
+from pydantic import ValidationError
 from rich.console import Console
 from rich.table import Table
 
-from outreel_llm import configure_logging
+from outreel_llm import ConfigError, LLMError, configure_logging
 from outreel_llm.settings import Settings
 
+from .drafts import Message, Sender, draft_intro, from_editable, to_editable
 from .importer import CsvFormatError, import_csv
-from .leads import LeadState
+from .leads import TRANSITIONS, LeadState
 from .settings import AgentSettings
-from .store import LeadNotFoundError, LeadStore
+from .store import (
+    DraftNotFoundError,
+    DraftNotPendingError,
+    DraftRecord,
+    DraftStatus,
+    InvalidTransitionError,
+    LeadNotFoundError,
+    LeadStore,
+)
 
 logger = logging.getLogger(__name__)
 
 app = typer.Typer(
     name="outreel-agent",
-    help="Outreach pipeline: lead store and tracking.",
+    help="Outreach pipeline: lead store, intro drafts and their review queue.",
     no_args_is_help=True,
     add_completion=False,
 )
@@ -59,7 +73,7 @@ def _main(
         ),
     ] = None,
 ) -> None:
-    """Outreach pipeline: lead store and tracking."""
+    """Outreach pipeline: lead store, intro drafts and their review queue."""
     configure_logging(log_level or Settings().log_level)
     ctx.obj = db if db is not None else AgentSettings().agent_db
 
@@ -156,3 +170,170 @@ def show_cmd(
             entry.note or "",
         )
     Console().print(table)
+
+
+DraftId = Annotated[int, typer.Argument(help="Draft id from `review`.", show_default=False)]
+
+
+def _sender() -> Sender:
+    """The sender from the settings.
+
+    Raises:
+        typer.Exit: ``OUTREEL_SENDER_NAME`` or ``OUTREEL_SENDER_ADDRESS`` is missing or
+            invalid (status 1).
+    """
+    settings = AgentSettings()
+    if not settings.sender_name or not settings.sender_address:
+        raise _fail(
+            "Set OUTREEL_SENDER_NAME and OUTREEL_SENDER_ADDRESS (postal address, one line) "
+            "in the environment or .env: every intro carries a real sender."
+        )
+    try:
+        return Sender(name=settings.sender_name, address=settings.sender_address)
+    except ValidationError as exc:
+        raise _fail(f"Invalid sender settings: {exc}") from exc
+
+
+@app.command("draft")
+def draft_cmd(
+    ctx: typer.Context,
+    lead_id: Annotated[int, typer.Argument(help="Lead id from `leads list`.", show_default=False)],
+    demo: Annotated[
+        Path | None,
+        typer.Option(
+            "--demo",
+            help="Demo video made for this lead, to attach when the draft is sent.",
+            exists=True,
+            dir_okay=False,
+            show_default=False,
+        ),
+    ] = None,
+) -> None:
+    """Draft an intro with the LLM set for outreach_message and queue it for review.
+
+    The lead must be new or demoed; it moves to drafted. Nothing is sent.
+    """
+    sender = _sender()
+    with _store(ctx) as store:
+        try:
+            lead = store.get(lead_id)
+        except LeadNotFoundError as exc:
+            raise _fail(str(exc)) from exc
+        if LeadState.DRAFTED not in TRANSITIONS[lead.state]:
+            raise _fail(
+                f"Lead {lead_id} is {lead.state.value}; only new or demoed leads can be drafted."
+            )
+        demo_path = demo.resolve() if demo is not None else None
+        try:
+            message = draft_intro(lead, sender, demo_path)
+        except (ConfigError, LLMError) as exc:
+            raise _fail(f"Could not draft: {exc}") from exc
+        try:
+            draft = store.add_draft(
+                lead_id,
+                subject=message.subject,
+                body=message.body,
+                demo_path=str(demo_path) if demo_path is not None else None,
+            )
+        except InvalidTransitionError as exc:
+            raise _fail(str(exc)) from exc
+    typer.echo(f"Draft {draft.id} for lead {lead.id} ({lead.name}): {draft.subject}")
+    typer.echo("Review it with: outreel-agent review")
+
+
+def _print_draft(draft: DraftRecord, store: LeadStore) -> None:
+    """Prints one draft with its lead, subject and body."""
+    lead = store.get(draft.lead_id)
+    to = f" <{lead.email}>" if lead.email else " (no email: copy by hand)"
+    typer.echo(f"=== Draft {draft.id} · lead {lead.id} · {lead.name}{to}")
+    typer.echo(f"Drafted (UTC): {draft.created_at.strftime(_TIME)}")
+    if draft.demo_path:
+        typer.echo(f"Demo: {draft.demo_path}")
+    typer.echo(f"Subject: {draft.subject}")
+    typer.echo("")
+    typer.echo(draft.body.rstrip("\n"))
+    typer.echo("")
+
+
+@app.command("review")
+def review_cmd(ctx: typer.Context) -> None:
+    """Print every draft waiting for review, oldest first."""
+    with _store(ctx) as store:
+        pending = store.drafts(DraftStatus.PENDING)
+        for draft in pending:
+            _print_draft(draft, store)
+    if not pending:
+        typer.echo("No drafts waiting for review.")
+        return
+    typer.echo(
+        f"{len(pending)} draft{'' if len(pending) == 1 else 's'} waiting. "
+        "Next: outreel-agent approve | edit | reject <id>"
+    )
+
+
+@app.command("approve")
+def approve_cmd(ctx: typer.Context, draft_id: DraftId) -> None:
+    """Approve a pending draft; its lead moves to approved. Nothing is sent."""
+    with _store(ctx) as store:
+        try:
+            draft = store.approve_draft(draft_id)
+        except (DraftNotFoundError, DraftNotPendingError, InvalidTransitionError) as exc:
+            raise _fail(str(exc)) from exc
+    typer.echo(f"Draft {draft.id} approved; lead {draft.lead_id} is now approved.")
+
+
+@app.command("reject")
+def reject_cmd(
+    ctx: typer.Context,
+    draft_id: DraftId,
+    reason: Annotated[
+        str | None,
+        typer.Option("--reason", help="Why, kept in the lead's history.", show_default=False),
+    ] = None,
+) -> None:
+    """Reject a pending draft; its lead moves to rejected and is never contacted."""
+    reason = reason.strip() if reason and reason.strip() else None
+    with _store(ctx) as store:
+        try:
+            draft = store.reject_draft(draft_id, reason)
+        except (DraftNotFoundError, DraftNotPendingError, InvalidTransitionError) as exc:
+            raise _fail(str(exc)) from exc
+    typer.echo(f"Draft {draft.id} rejected; lead {draft.lead_id} will not be contacted.")
+
+
+@app.command("edit")
+def edit_cmd(ctx: typer.Context, draft_id: DraftId) -> None:
+    """Open a pending draft in $VISUAL or $EDITOR and save the changes.
+
+    Keep the Subject: line, the "Sent by" line and %UNSUBSCRIBE_URL%; an edit without
+    them is not saved.
+    """
+    with _store(ctx) as store:
+        try:
+            draft = store.get_draft(draft_id)
+            if draft.status is not DraftStatus.PENDING:
+                raise DraftNotPendingError(
+                    f"Draft {draft_id} is {draft.status.value}, not pending."
+                )
+        except (DraftNotFoundError, DraftNotPendingError) as exc:
+            raise _fail(str(exc)) from exc
+        current = Message(subject=draft.subject, body=draft.body)
+        try:
+            text = click.edit(to_editable(current), extension=".txt")
+        except click.ClickException as exc:
+            raise _fail(f"Could not open an editor: {exc.format_message()}") from exc
+        if text is None:
+            typer.echo(f"No changes; draft {draft_id} kept as it was.")
+            return
+        try:
+            edited = from_editable(text)
+        except ValueError as exc:
+            raise _fail(f"Edit not saved: {exc}.") from exc
+        if edited == current:
+            typer.echo(f"No changes; draft {draft_id} kept as it was.")
+            return
+        try:
+            store.edit_draft(draft_id, subject=edited.subject, body=edited.body)
+        except (DraftNotFoundError, DraftNotPendingError) as exc:
+            raise _fail(str(exc)) from exc
+    typer.echo(f"Draft {draft_id} saved.")

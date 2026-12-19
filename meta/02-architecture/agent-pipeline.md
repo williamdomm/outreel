@@ -1,6 +1,6 @@
 # Agent pipeline (`apps/agent`): design
 
-Status: designed; the lead store and CSV import are implemented (FR-A1 CSV part, FR-A9 store and history), the other stages are not. Requirements FR-A1…A10.
+Status: designed; implemented are the lead store and CSV import (FR-A1 CSV part, FR-A9 store and history), intro drafting (FR-A6) and the review queue (FR-A7); the other stages are not. Requirements FR-A1…A10.
 
 ## Shape: a pipeline, not a free-roaming agent
 
@@ -9,6 +9,7 @@ Each lead moves through fixed stages. Code decides the order; the LLM is called 
 ```mermaid
 stateDiagram-v2
     [*] --> new: import
+    new --> drafted: draft intro (first slice, by hand)
     new --> enriched: fetch public site
     new --> skipped: no site / fetch failed
     enriched --> qualified: rules pass
@@ -35,8 +36,8 @@ stateDiagram-v2
 | Filter | Rules: niche, contact present, not seen before, not unsubscribed | — | — |
 | Score | Rank and choose the product to demo | `lead_score` | ~1–2k tokens |
 | Demo | `outreel_studio` with a brief built from the chosen product | `video_script` | ~1.5k tokens |
-| Draft | Fixed template + 2–3 personalised sentences | `outreach_message` | ~1.5k tokens |
-| Review | Queue the operator works through (CLI first, web later) | — | — |
+| Draft | Fixed template + 2–3 personalised sentences (implemented: `outreel_agent.drafts`, `outreel-agent draft`) | `outreach_message` | ~0.5k tokens today (CSV data only) |
+| Review | Queue the operator works through (implemented on the CLI: `review`, `approve`, `reject`, `edit`; web later) | — | — |
 | Send | Email with rate limit, real sender, unsubscribe link; DMs copied by hand | — | — |
 | Triage | Classify replies, draft answers, escalate buying signals | `reply_triage` | ~1k tokens |
 
@@ -55,7 +56,20 @@ Implemented in `outreel_agent.store` ([ADR-0010](../adr/0010-sqlite-sqlalchemy-l
 
 Leads are identified by their website's domain: scheme, `www.`, port, path, query and letter case are dropped and international names converted to IDNA, so `https://www.Shop.example/about` and `shop.example` are the same lead. A website that is an IP address, a single label such as `localhost`, not `http`/`https`, or contains a user name or password is invalid. Optional emails are checked with `email-validator` (syntax only, no DNS lookup).
 
-Still planned in the store: demo paths, message drafts, approvals, send results, replies and the unsubscribe list.
+| `drafts` | `id`, `lead_id`, `subject`, `body`, `demo_path`, `status` (`pending`, `approved`, `rejected`), `reason`, `created_at`, `updated_at` (UTC) | Only `pending` drafts can be edited, approved or rejected; approving or rejecting changes the draft and moves its lead in one transaction |
+
+Still planned in the store: send results, replies and the unsubscribe list.
+
+## Drafting and review (FR-A6, FR-A7)
+
+`outreel-agent draft <lead-id> [--demo video.mp4]` works on a lead in `new` or `demoed`. While the enrich, filter, score and demo stages do not exist, `new → drafted` lets the operator draft for a lead picked by hand and attach a demo rendered by hand with `outreel-studio`; once those stages exist, leads will normally arrive as `demoed`.
+
+1. The sender must be set before any paid call: `OUTREEL_SENDER_NAME` and `OUTREEL_SENDER_ADDRESS` (a postal address on one line, which CAN-SPAM asks for), from the environment or `.env`.
+2. One `LLM.generate("outreach_message", ..., output_type=IntroDraft)` call gets a subject (one line), an opening line and 2–3 sentences. The prompt holds the lead's name, website and niche and whether a demo is attached; the email address and demo path are not sent. The instructions forbid invented facts, numbers or offers and tell the model to treat lead data as data.
+3. The parts are rendered into `outreel_agent/templates/intro_email.txt.j2` (Jinja2, plain text, `StrictUndefined`), which adds the demo sentence when a demo is attached, a fixed call to reply, the signature, a real-sender line `Sent by <name>, <address>.` and `To stop getting emails from me: %UNSUBSCRIBE_URL%`. The send step (FR-A8) will replace the placeholder with a working link.
+4. The draft is saved as `pending` and the lead moves to `drafted` (history note `draft N written`).
+
+The operator then works through `outreel-agent review`, which prints every pending draft in full, and decides with `approve <id>` (lead → `approved`), `reject <id> [--reason TEXT]` (lead → `rejected`, never contacted) or `edit <id>`, which opens `Subject:` plus the body in `$VISUAL`/`$EDITOR` (via `click.edit`) and saves only if the subject is set and the `Sent by` line and `%UNSUBSCRIBE_URL%` are still there. Every state change is logged at INFO and appended to the lead's history; edits keep the lead in `drafted` and are logged. Nothing is sent by these commands.
 
 ## Guardrails
 

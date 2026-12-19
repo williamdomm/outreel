@@ -7,6 +7,9 @@ import pytest
 
 from outreel_agent.leads import LeadInput, LeadState
 from outreel_agent.store import (
+    DraftNotFoundError,
+    DraftNotPendingError,
+    DraftStatus,
     DuplicateLeadError,
     InvalidTransitionError,
     LeadNotFoundError,
@@ -108,3 +111,84 @@ def test_reopening_keeps_data(tmp_path: Path) -> None:
         store.add_many([_lead("a.example")])
     with LeadStore(path) as store:
         assert store.domains() == {"a.example"}
+
+
+def test_add_draft_moves_new_lead_to_drafted(store: LeadStore) -> None:
+    (lead,) = store.add_many([_lead("a.example")])
+    draft = store.add_draft(lead.id, subject="Hi", body="Body\n", demo_path="/v/demo.mp4")
+    assert draft.status is DraftStatus.PENDING
+    assert draft.demo_path == "/v/demo.mp4"
+    assert store.get(lead.id).state is LeadState.DRAFTED
+    assert store.history(lead.id)[-1].note == f"draft {draft.id} written"
+    assert store.get_draft(draft.id) == draft
+    assert store.drafts(DraftStatus.PENDING) == [draft]
+
+
+def test_add_draft_rejects_a_lead_in_another_state(store: LeadStore) -> None:
+    (lead,) = store.add_many([_lead("a.example")])
+    store.transition(lead.id, LeadState.SKIPPED)
+    with pytest.raises(InvalidTransitionError, match="skipped to drafted"):
+        store.add_draft(lead.id, subject="Hi", body="Body")
+    assert store.drafts() == []
+    with pytest.raises(LeadNotFoundError):
+        store.add_draft(99, subject="Hi", body="Body")
+
+
+def test_approve_and_reject_move_the_lead(
+    store: LeadStore, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level("INFO")
+    a, b = store.add_many([_lead("a.example"), _lead("b.example")])
+    first = store.add_draft(a.id, subject="A", body="Body")
+    second = store.add_draft(b.id, subject="B", body="Body")
+
+    approved = store.approve_draft(first.id)
+    assert approved.status is DraftStatus.APPROVED
+    assert store.get(a.id).state is LeadState.APPROVED
+    assert store.history(a.id)[-1].note == f"draft {first.id} approved"
+
+    rejected = store.reject_draft(second.id, "too generic")
+    assert rejected.status is DraftStatus.REJECTED
+    assert rejected.reason == "too generic"
+    assert store.get(b.id).state is LeadState.REJECTED
+    assert store.history(b.id)[-1].note == f"draft {second.id} rejected: too generic"
+
+    assert store.drafts(DraftStatus.PENDING) == []
+    assert [d.id for d in store.drafts()] == [first.id, second.id]
+    assert f"Lead {a.id}: drafted -> approved" in caplog.text
+    assert f"Lead {b.id}: drafted -> rejected" in caplog.text
+
+
+def test_decided_drafts_cannot_change(store: LeadStore) -> None:
+    (lead,) = store.add_many([_lead("a.example")])
+    draft = store.add_draft(lead.id, subject="A", body="Body")
+    store.approve_draft(draft.id)
+    with pytest.raises(DraftNotPendingError, match="approved, not pending"):
+        store.reject_draft(draft.id)
+    with pytest.raises(DraftNotPendingError):
+        store.approve_draft(draft.id)
+    with pytest.raises(DraftNotPendingError):
+        store.edit_draft(draft.id, subject="B", body="Other")
+    assert store.get(lead.id).state is LeadState.APPROVED
+
+
+def test_edit_draft_keeps_lead_state(store: LeadStore, caplog: pytest.LogCaptureFixture) -> None:
+    caplog.set_level("INFO")
+    (lead,) = store.add_many([_lead("a.example")])
+    draft = store.add_draft(lead.id, subject="A", body="Body")
+    edited = store.edit_draft(draft.id, subject="B", body="New body")
+    assert (edited.subject, edited.body, edited.status) == ("B", "New body", DraftStatus.PENDING)
+    assert edited.updated_at >= draft.updated_at
+    assert store.get(lead.id).state is LeadState.DRAFTED
+    assert len(store.history(lead.id)) == 2
+    assert f"Draft {draft.id} edited" in caplog.text
+
+
+def test_unknown_draft(store: LeadStore) -> None:
+    with pytest.raises(DraftNotFoundError, match="7"):
+        store.get_draft(7)
+    for call in (store.approve_draft, store.reject_draft):
+        with pytest.raises(DraftNotFoundError):
+            call(7)
+    with pytest.raises(DraftNotFoundError):
+        store.edit_draft(7, subject="S", body="B")

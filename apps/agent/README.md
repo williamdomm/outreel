@@ -1,6 +1,6 @@
 # Outreel Agent
 
-The outreach pipeline. **Early: only the lead store and CSV import run today.** Leads are imported from a CSV file into a SQLite lead store with an append-only state history; listing and inspecting them works from the command line. Enrichment, filtering, scoring, demos, drafting, review, sending and reply triage are not built yet. The design is in [meta/02-architecture/agent-pipeline.md](../../meta/02-architecture/agent-pipeline.md) and the requirements are FR-A1…A10 in [meta/01-product/requirements.md](../../meta/01-product/requirements.md).
+The outreach pipeline. **Early: the lead store, CSV import, intro drafts and the review queue run today.** Leads are imported from a CSV file into a SQLite lead store with an append-only state history; listing and inspecting them works from the command line, and an intro can be drafted for a lead and approved, edited or rejected. Enrichment, filtering, scoring, demos from the agent, sending and reply triage are not built yet. The design is in [meta/02-architecture/agent-pipeline.md](../../meta/02-architecture/agent-pipeline.md) and the requirements are FR-A1…A10 in [meta/01-product/requirements.md](../../meta/01-product/requirements.md).
 
 ## Lead store and CSV import
 
@@ -18,9 +18,27 @@ uv run outreel-agent --db other.db leads list      # another store (or set OUTRE
 - **Store:** `data/agent.db` in the working directory by default (`--db` or `OUTREEL_AGENT_DB` to change), SQLite through the SQLAlchemy ORM ([ADR-0010](../../meta/adr/0010-sqlite-sqlalchemy-lead-store.md)). Every lead starts in `new`; each state change is appended to its history and never edited or deleted.
 - **Exit codes:** `0` success (also when some rows were skipped); `1` a CSV that cannot be read, is not UTF-8 or not valid CSV, or lacks a required column (nothing is imported), or `leads show` with an unknown id; `2` usage errors, such as an unknown `--state`.
 
-Modules: `leads` (states, allowed transitions, domain normalisation, `LeadInput`), `store` (`LeadStore`), `importer` (`import_csv`), `settings` (`AgentSettings`), `cli`.
+## Intro drafts and the review queue
 
-Tests live in `apps/agent/tests/` and use a SQLite file in a temporary folder; no network. From the repository root: `uv run pytest apps/agent/tests`.
+```bash
+export OUTREEL_SENDER_NAME="Your Studio"                 # or put both in .env
+export OUTREEL_SENDER_ADDRESS="1 Example Street, Town, Country"
+uv run outreel-agent draft 3                             # LLM task outreach_message; prints "Draft 1 for lead 3 (…): subject"
+uv run outreel-agent draft 4 --demo out/acme/video.mp4   # mention and remember a demo made with outreel-studio
+uv run outreel-agent review                              # every pending draft in full
+uv run outreel-agent edit 1                              # opens $VISUAL / $EDITOR
+uv run outreel-agent approve 1                           # lead -> approved (nothing is sent)
+uv run outreel-agent reject 2 --reason "wrong niche"     # lead -> rejected, never contacted
+```
+
+- **What the LLM writes:** a subject, an opening line and 2-3 sentences, validated as a Pydantic model, from the lead's name, website and niche only (no enrichment yet, so personalisation is light). It is told not to invent facts, numbers or offers. The lead's email address and the demo's path are not sent to it.
+- **What the template adds** (`src/outreel_agent/templates/intro_email.txt.j2`, Jinja2): the demo sentence when `--demo` is given, a fixed invitation to reply, the signature, a real-sender line `Sent by <name>, <address>.` and `To stop getting emails from me: %UNSUBSCRIBE_URL%`. The send step (FR-A8, not built) will replace the placeholder with a working link.
+- **States:** `draft` works on leads in `new` (while enrich, filter, score and demo are not built) or `demoed`, and moves them to `drafted`. `approve` moves the lead to `approved`, `reject` to `rejected`; both are logged and appended to the lead's history (`leads show`). `edit` keeps the lead in `drafted`; it saves only when the `Subject:` line, the `Sent by` line and `%UNSUBSCRIBE_URL%` are still there. Only pending drafts can be changed.
+- **Exit codes:** `1` for a missing sender, an unknown lead or draft, a lead in another state, a draft that is no longer pending, a failed LLM call, no editor, or an edit that lost a required line; `2` for usage errors such as a `--demo` file that does not exist.
+
+Modules: `leads` (states, allowed transitions, domain normalisation, `LeadInput`), `store` (`LeadStore`, drafts), `importer` (`import_csv`), `drafts` (`IntroDraft`, `draft_intro`, the template and edit checks), `settings` (`AgentSettings`), `cli`.
+
+Tests live in `apps/agent/tests/` and use a SQLite file in a temporary folder and a Pydantic AI `FunctionModel` in place of the LLM; no network. From the repository root: `uv run pytest apps/agent/tests`.
 
 ## How it will be built
 
@@ -37,8 +55,8 @@ Tests live in `apps/agent/tests/` and use a SQLite file in a temporary folder; n
 | 3. Filter | Hard rules: niche, has contact, not contacted before | none |
 | 4. Score | Rank leads and pick the product to demo | `lead_score` |
 | 5. Demo | Script + render with Outreel Studio | `video_script` |
-| 6. Draft intro | Fixed template plus 2-3 personalised sentences | `outreach_message` |
-| 7. Review and send | A human approves each message. Email goes out rate-limited, with a working unsubscribe link (CAN-SPAM). Social DMs are copied by hand, never sent by a bot. | none |
+| 6. Draft intro | Fixed template plus 2-3 personalised sentences (done) | `outreach_message` |
+| 7. Review and send | A human approves each message (review queue done; sending not built). Email goes out rate-limited, with a working unsubscribe link (CAN-SPAM). Social DMs are copied by hand, never sent by a bot. | none |
 | 8. Replies | Sort replies (interested, pricing question, not now, unsubscribe) and draft answers | `reply_triage` |
 
 ## Cost rules

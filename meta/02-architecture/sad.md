@@ -83,7 +83,7 @@ flowchart LR
             scli[CLI: script · render · make]
         end
 
-        subgraph agent[apps/agent · outreel-agent · lead store implemented]
+        subgraph agent[apps/agent · outreel-agent · lead store, drafts and review implemented]
             src[sources]
             enr[enrich + filter]
             sc[score]
@@ -112,7 +112,7 @@ flowchart LR
 |---|---|---|---|
 | **outreel-llm** | Load config, route a task to a model chain, call providers, validate structured output, record usage | `config` · `settings` · `models` · `gateway` · `ledger` · `log` · `cli` ([details](llm-gateway.md)) | Pydantic AI (`pydantic-ai-slim[anthropic,openai]`), Pydantic, pydantic-settings, python-dotenv, Rich, Typer |
 | **outreel-studio** | Brief → script → audio → clips → subtitles → MP4 | `models` · `settings` · `webpage` · `briefgen` · `scriptgen` · `tts` · `voicecache` · `visuals` · `subtitles` · `ffmpeg` · `render` · `cli` ([details](studio-pipeline.md)) | outreel-llm, Pydantic, pydantic-settings, `edge-tts`, platformdirs, Pillow, `imageio-ffmpeg`, httpx2, Beautiful Soup, Typer |
-| **outreel-agent** | Lead lifecycle from import to reply. Implemented: CSV import into a SQLite lead store with append-only state history; the other stages are planned | `leads` · `store` · `importer` · `settings` · `cli` ([design](agent-pipeline.md)) | outreel-llm, outreel-studio, SQLAlchemy 2 (SQLite), Pydantic, pydantic-settings, email-validator, Rich, Typer |
+| **outreel-agent** | Lead lifecycle from import to reply. Implemented: CSV import into a SQLite lead store with append-only state history, intro drafts (`outreach_message`, Jinja2 template) and the review queue; the other stages are planned | `leads` · `store` · `importer` · `drafts` · `settings` · `cli` ([design](agent-pipeline.md)) | outreel-llm, outreel-studio, SQLAlchemy 2 (SQLite), Pydantic, pydantic-settings, email-validator, Jinja2, Click (`click.edit`), Rich, Typer |
 
 Dependency rule: `agent → studio → llm`. Lower layers never import higher ones. Only `outreel-llm` talks to LLM providers.
 
@@ -172,7 +172,7 @@ sequenceDiagram
     T->>Op: buying signals escalated
 ```
 
-Lead states: `new → enriched → qualified → demoed → drafted → approved → sent → replied → won | lost | unsubscribed`, with `rejected` and `skipped` as exits.
+Lead states: `new → enriched → qualified → demoed → drafted → approved → sent → replied → won | lost | unsubscribed`, with `rejected` and `skipped` as exits. While enrich, filter, score and demo are not built, `outreel-agent draft` may also move a lead straight from `new` to `drafted`.
 
 ### 5.3 Provider failure
 
@@ -206,14 +206,14 @@ No server component exists today; nothing is exposed to the internet.
 | Concern | Approach |
 |---|---|
 | **Configuration** | `config/llm.toml` (non-secret, committed), validated by Pydantic models that reject unknown keys. Found by walking up from the working directory or via `OUTREEL_LLM_CONFIG`. |
-| **Settings and secrets** | `Settings` (pydantic-settings, `OUTREEL_` prefix, `.env`) holds the config path and log level; the studio's `StudioSettings` holds the fonts folder, subtitle font and voiceover cache folder (`OUTREEL_FONTS_DIR`, `OUTREEL_SUBTITLE_FONT`, `OUTREEL_CACHE_DIR`). Provider keys are looked up by the variable each provider names in `api_key_env`: process environment first, then the repository-root and working-directory `.env`; held as `SecretStr`, never copied into `os.environ`, logged or written to the ledger. Every provider's base URL is passed from config, so `ANTHROPIC_BASE_URL` / `OPENAI_BASE_URL` in the shell are never used. |
+| **Settings and secrets** | `Settings` (pydantic-settings, `OUTREEL_` prefix, `.env`) holds the config path and log level; the studio's `StudioSettings` holds the fonts folder, subtitle font and voiceover cache folder (`OUTREEL_FONTS_DIR`, `OUTREEL_SUBTITLE_FONT`, `OUTREEL_CACHE_DIR`); the agent's `AgentSettings` holds the lead store path and the sender of intro messages (`OUTREEL_AGENT_DB`, `OUTREEL_SENDER_NAME`, `OUTREEL_SENDER_ADDRESS`). Provider keys are looked up by the variable each provider names in `api_key_env`: process environment first, then the repository-root and working-directory `.env`; held as `SecretStr`, never copied into `os.environ`, logged or written to the ledger. Every provider's base URL is passed from config, so `ANTHROPIC_BASE_URL` / `OPENAI_BASE_URL` in the shell are never used. |
 | **Logging** | Libraries log through `logging.getLogger(__name__)`; only the command lines call `configure_logging()`, which installs a Rich handler on stderr. Level: `outreel-studio --log-level/-v`, else `OUTREEL_LOG_LEVEL`, default `INFO`. Results go to stdout. Each LLM call logs one INFO line (task, model, tokens, cost, seconds); prompt text is not logged. |
 | **Cost control** | Ledger per call; provider-reported cost used when the response carries it; prices in config otherwise; cheap default routes; stable prompt prefixes for caching. |
 | **Structured output** | A Pydantic model per call; per-model mode `native`, `tool` or `prompted`; Pydantic validates the whole object and Pydantic AI re-asks once on errors ([ADR-0008](../adr/0008-pydantic-ai-gateway.md)). Studio files (`product.json`, `script.json`) are Pydantic models too. |
 | **Error handling** | Provider errors are recoverable (fallback). Gateway failures surface as `LLMError` / `NoProviderAvailable`. Input and config errors (missing images, invalid brief or script, missing or invalid `config/llm.toml` as `ConfigError`) stop the CLI with one message and exit status 1 before any expensive work. |
 | **Privacy** | Only public lead data is processed; OpenRouter routed to providers that do not train on prompts; nothing leaves except to configured providers. |
 | **Compliance** | Human gates for scripts and outgoing messages; no social DM automation; unsubscribe honoured; no re-uploads. |
-| **Testing strategy** | Unit tests in `packages/llm/tests`, `apps/studio/tests` and `apps/agent/tests`, hermetic: no network, no keys, no real LLM call. The gateway is tested with Pydantic AI `TestModel` / `FunctionModel` (fallback, key skipping, retries, cost, ledger); studio script generation with a `FunctionModel` behind `LLM.load(model_override=...)`; command lines with Typer's `CliRunner`; the agent's lead store on a SQLite file in each test's temporary folder (including a check that the database refuses edits to the history). `render.py` is covered by an end-to-end render (`test_render_e2e.py`, marker `render`) of two scenes with the real bundled ffmpeg and a stubbed TTS, probed for size, H.264, AAC and duration; the voiceover cache by `test_voicecache.py`, which counts calls to a stubbed Edge TTS across two runs (every test points `OUTREEL_CACHE_DIR` into its temporary folder); `tts.py` (Edge TTS, network) is excluded from coverage and checked by rendering the demo video. |
+| **Testing strategy** | Unit tests in `packages/llm/tests`, `apps/studio/tests` and `apps/agent/tests`, hermetic: no network, no keys, no real LLM call. The gateway is tested with Pydantic AI `TestModel` / `FunctionModel` (fallback, key skipping, retries, cost, ledger); studio script generation with a `FunctionModel` behind `LLM.load(model_override=...)`; command lines with Typer's `CliRunner`; the agent's lead store on a SQLite file in each test's temporary folder (including a check that the database refuses edits to the history); agent intro drafting with a `FunctionModel` behind `LLM.load(model_override=...)` and the `edit` command with a stubbed `click.edit`. `render.py` is covered by an end-to-end render (`test_render_e2e.py`, marker `render`) of two scenes with the real bundled ffmpeg and a stubbed TTS, probed for size, H.264, AAC and duration; the voiceover cache by `test_voicecache.py`, which counts calls to a stubbed Edge TTS across two runs (every test points `OUTREEL_CACHE_DIR` into its temporary folder); `tts.py` (Edge TTS, network) is excluded from coverage and checked by rendering the demo video. |
 | **Quality gates and CI** | `uv lock --check`, `ruff check`, `ruff format --check`, `mypy` (strict), `pytest --cov` (fails below 80 %), locally (also as pre-commit hooks) and in GitHub Actions on Python 3.11 and 3.12 on Ubuntu on every push and pull request; the tests also run on Python 3.12 on macOS weekly and on demand (`macos.yml`). Dependabot proposes uv and Actions updates weekly ([ADR-0009](../adr/0009-engineering-standards-and-tech-stack.md)). |
 
 ## 9. Quality scenarios
