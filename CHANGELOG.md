@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-19
+
 ### Added
 
 - Intro drafts and a review queue in `outreel-agent` (FR-A6, FR-A7). `outreel-agent draft <lead-id> [--demo video.mp4]` asks the `outreach_message` route for a validated subject, opening line and 2-3 sentences from the lead's name, website and niche, renders them into a Jinja2 plain-text email template that always carries a real-sender line (`OUTREEL_SENDER_NAME`, `OUTREEL_SENDER_ADDRESS`; drafting refuses to start without them) and an `%UNSUBSCRIBE_URL%` placeholder, saves the draft as pending in a new `drafts` table and moves the lead to `drafted` (allowed from `new` or `demoed`; `new -> drafted` is new in the state diagram while the earlier stages are not built). `review` prints every pending draft; `approve <id>` and `reject <id> [--reason]` move the lead to `approved` / `rejected` in the same transaction, logged and kept in its history; `edit <id>` opens the draft in `$VISUAL`/`$EDITOR` and keeps it only if the subject, sender line and unsubscribe placeholder survive. Nothing is sent. New module `outreel_agent.drafts`; `jinja2` and `click` (for `click.edit`, which Typer 0.29 no longer re-exports as `typer.edit`) are new direct dependencies of `outreel-agent`.
@@ -75,6 +77,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - First version of the uv workspace: `outreel-llm` (one call interface for every task, per-task routes with fallbacks across providers, a JSONL cost ledger and the `outreel-llm check` / `usage` commands), `outreel-studio` (product brief to script, Edge TTS voiceover, word-by-word subtitles and a 1080×1920 H.264/AAC video with the bundled ffmpeg; `script`, `render` and `make` commands) and a README-only `apps/agent` skeleton.
 
-[Unreleased]: https://github.com/williamdomm/outreel/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/williamdomm/outreel/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/williamdomm/outreel/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/williamdomm/outreel/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/williamdomm/outreel/releases/tag/v0.1.0

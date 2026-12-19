@@ -1,6 +1,6 @@
 [project]
 name = "outreel-agent"
-version = "0.2.0"
+version = "0.3.0"
 description = "Outreach pipeline: find leads, qualify them, make a demo, draft the intro, track replies."
 requires-python = ">=3.11"
 license = "MIT"
