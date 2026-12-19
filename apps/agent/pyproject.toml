@@ -4,7 +4,19 @@ version = "0.2.0"
 description = "Outreach pipeline: find leads, qualify them, make a demo, draft the intro, track replies."
 requires-python = ">=3.11"
 license = "MIT"
-dependencies = ["outreel-llm", "outreel-studio"]
+dependencies = [
+    "email-validator>=2.4.0",
+    "outreel-llm",
+    "outreel-studio",
+    "pydantic>=2.14.4",
+    "pydantic-settings>=2.16.4",
+    "rich>=15.0.0",
+    "sqlalchemy>=2.1.10",
+    "typer>=0.29.3",
+]
+
+[project.scripts]
+outreel-agent = "outreel_agent.cli:app"
 
 [tool.uv.sources]
 outreel-llm = { workspace = true }

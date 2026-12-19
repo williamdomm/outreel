@@ -83,7 +83,7 @@ flowchart LR
             scli[CLI: script · render · make]
         end
 
-        subgraph agent[apps/agent · outreel-agent · planned]
+        subgraph agent[apps/agent · outreel-agent · lead store implemented]
             src[sources]
             enr[enrich + filter]
             sc[score]
@@ -112,7 +112,7 @@ flowchart LR
 |---|---|---|---|
 | **outreel-llm** | Load config, route a task to a model chain, call providers, validate structured output, record usage | `config` · `settings` · `models` · `gateway` · `ledger` · `log` · `cli` ([details](llm-gateway.md)) | Pydantic AI (`pydantic-ai-slim[anthropic,openai]`), Pydantic, pydantic-settings, python-dotenv, Rich, Typer |
 | **outreel-studio** | Brief → script → audio → clips → subtitles → MP4 | `models` · `settings` · `webpage` · `briefgen` · `scriptgen` · `tts` · `voicecache` · `visuals` · `subtitles` · `ffmpeg` · `render` · `cli` ([details](studio-pipeline.md)) | outreel-llm, Pydantic, pydantic-settings, `edge-tts`, platformdirs, Pillow, `imageio-ffmpeg`, httpx2, Beautiful Soup, Typer |
-| **outreel-agent** | Lead lifecycle from import to reply (planned; empty package today) | — ([design](agent-pipeline.md)) | outreel-llm, outreel-studio |
+| **outreel-agent** | Lead lifecycle from import to reply. Implemented: CSV import into a SQLite lead store with append-only state history; the other stages are planned | `leads` · `store` · `importer` · `settings` · `cli` ([design](agent-pipeline.md)) | outreel-llm, outreel-studio, SQLAlchemy 2 (SQLite), Pydantic, pydantic-settings, email-validator, Rich, Typer |
 
 Dependency rule: `agent → studio → llm`. Lower layers never import higher ones. Only `outreel-llm` talks to LLM providers.
 
@@ -183,7 +183,7 @@ A model API error (network, HTTP error, rate limit), a refusal or cut-off output
 | Stage | Where it runs | Notes |
 |---|---|---|
 | v0.x (now) | Operator's laptop (macOS tested) | `uv sync`; keys in `.env`; outputs next to the brief; ledger in `data/` |
-| Daily agent runs (planned) | Same laptop via a scheduler, or a small VPS | Needs fonts for libass on Linux; email credentials; lead store on disk (SQLite planned) |
+| Daily agent runs (planned) | Same laptop via a scheduler, or a small VPS | Needs fonts for libass on Linux; email credentials; lead store on disk (SQLite, `data/agent.db`, [ADR-0010](../adr/0010-sqlite-sqlalchemy-lead-store.md)) |
 | Web UI (later) | Single small server | Same packages behind a thin web layer |
 
 No server component exists today; nothing is exposed to the internet.
@@ -213,7 +213,7 @@ No server component exists today; nothing is exposed to the internet.
 | **Error handling** | Provider errors are recoverable (fallback). Gateway failures surface as `LLMError` / `NoProviderAvailable`. Input and config errors (missing images, invalid brief or script, missing or invalid `config/llm.toml` as `ConfigError`) stop the CLI with one message and exit status 1 before any expensive work. |
 | **Privacy** | Only public lead data is processed; OpenRouter routed to providers that do not train on prompts; nothing leaves except to configured providers. |
 | **Compliance** | Human gates for scripts and outgoing messages; no social DM automation; unsubscribe honoured; no re-uploads. |
-| **Testing strategy** | Unit tests in `packages/llm/tests` and `apps/studio/tests`, hermetic: no network, no keys, no real LLM call. The gateway is tested with Pydantic AI `TestModel` / `FunctionModel` (fallback, key skipping, retries, cost, ledger); studio script generation with a `FunctionModel` behind `LLM.load(model_override=...)`; command lines with Typer's `CliRunner`. `render.py` is covered by an end-to-end render (`test_render_e2e.py`, marker `render`) of two scenes with the real bundled ffmpeg and a stubbed TTS, probed for size, H.264, AAC and duration; the voiceover cache by `test_voicecache.py`, which counts calls to a stubbed Edge TTS across two runs (every test points `OUTREEL_CACHE_DIR` into its temporary folder); `tts.py` (Edge TTS, network) is excluded from coverage and checked by rendering the demo video. |
+| **Testing strategy** | Unit tests in `packages/llm/tests`, `apps/studio/tests` and `apps/agent/tests`, hermetic: no network, no keys, no real LLM call. The gateway is tested with Pydantic AI `TestModel` / `FunctionModel` (fallback, key skipping, retries, cost, ledger); studio script generation with a `FunctionModel` behind `LLM.load(model_override=...)`; command lines with Typer's `CliRunner`; the agent's lead store on a SQLite file in each test's temporary folder (including a check that the database refuses edits to the history). `render.py` is covered by an end-to-end render (`test_render_e2e.py`, marker `render`) of two scenes with the real bundled ffmpeg and a stubbed TTS, probed for size, H.264, AAC and duration; the voiceover cache by `test_voicecache.py`, which counts calls to a stubbed Edge TTS across two runs (every test points `OUTREEL_CACHE_DIR` into its temporary folder); `tts.py` (Edge TTS, network) is excluded from coverage and checked by rendering the demo video. |
 | **Quality gates and CI** | `uv lock --check`, `ruff check`, `ruff format --check`, `mypy` (strict), `pytest --cov` (fails below 80 %), locally (also as pre-commit hooks) and in GitHub Actions on Python 3.11 and 3.12 on Ubuntu on every push and pull request; the tests also run on Python 3.12 on macOS weekly and on demand (`macos.yml`). Dependabot proposes uv and Actions updates weekly ([ADR-0009](../adr/0009-engineering-standards-and-tech-stack.md)). |
 
 ## 9. Quality scenarios

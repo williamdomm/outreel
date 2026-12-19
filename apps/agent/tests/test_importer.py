@@ -1,0 +1,102 @@
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from outreel_agent.importer import CsvFormatError, import_csv
+from outreel_agent.leads import LeadState
+from outreel_agent.store import LeadStore
+
+
+def write_csv(path: Path, text: str) -> Path:
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
+GOOD = (
+    "Name , Website,EMAIL,niche,Phone\n"
+    "Acme Shop,https://www.Acme.example/shop,hello@acme.example,skincare,555\n"
+    "Acme again,acme.example,,,\n"
+    "No domain,localhost,,,\n"
+    "Bad email,bottle.example,not-an-email,,\n"
+    ",nameless.example,,,\n"
+    "\n"
+    "Books,Bücher.example,,books,\n"
+)
+
+
+def test_imports_valid_rows_and_reports_the_rest(tmp_path: Path, store: LeadStore) -> None:
+    report = import_csv(write_csv(tmp_path / "leads.csv", GOOD), store)
+
+    assert [lead.name for lead in report.imported] == ["Acme Shop", "Books"]
+    acme = report.imported[0]
+    assert acme.domain == "acme.example"
+    assert acme.email == "hello@acme.example"
+    assert acme.niche == "skincare"
+    assert acme.state is LeadState.NEW
+    assert [(p.line, p.reason) for p in report.duplicates] == [(3, "acme.example repeats line 2")]
+    assert [p.line for p in report.invalid] == [4, 5, 6]
+    assert "website" in report.invalid[0].reason
+    assert "email" in report.invalid[1].reason
+    assert report.invalid[2].reason.startswith("name:")
+    assert report.ignored_columns == ["Phone"]
+    assert store.history(acme.id)[0].note == "imported from leads.csv"
+
+
+def test_second_import_finds_only_duplicates(tmp_path: Path, store: LeadStore) -> None:
+    path = write_csv(tmp_path / "leads.csv", GOOD)
+    import_csv(path, store)
+    report = import_csv(path, store)
+    assert report.imported == []
+    assert [p.line for p in report.duplicates] == [2, 3, 8]
+    assert all("already in the store" in p.reason for p in report.duplicates)
+
+
+def test_optional_columns_may_be_absent(tmp_path: Path, store: LeadStore) -> None:
+    path = write_csv(tmp_path / "l.csv", "website,name\nshop.example,Shop\n")
+    (lead,) = import_csv(path, store).imported
+    assert (lead.name, lead.email, lead.niche) == ("Shop", None, None)
+
+
+def test_short_rows_and_quoted_cells(tmp_path: Path, store: LeadStore) -> None:
+    text = 'name,website,email\n"Shop, Inc.",shop.example\n"Two\nLines",two.example,\n'
+    report = import_csv(write_csv(tmp_path / "l.csv", text), store)
+    assert [lead.name for lead in report.imported] == ["Shop, Inc.", "Two\nLines"]
+
+
+def test_line_numbers_count_multiline_cells(tmp_path: Path, store: LeadStore) -> None:
+    text = 'name,website\n"Two\nLines",two.example\nBad,localhost\n'
+    report = import_csv(write_csv(tmp_path / "l.csv", text), store)
+    assert [p.line for p in report.invalid] == [4]
+
+
+def test_excel_byte_order_mark(tmp_path: Path, store: LeadStore) -> None:
+    path = tmp_path / "l.csv"
+    path.write_bytes("name,website\nShop,shop.example\n".encode("utf-8-sig"))
+    assert len(import_csv(path, store).imported) == 1
+
+
+@pytest.mark.parametrize(
+    ("content", "message"),
+    [
+        (b"", "is empty"),
+        (b"name,email\nShop,a@b.example\n", "no website column"),
+        (b"title\nShop\n", "no name or website column"),
+        (b"name,website\n\xff\xfe,x\n", "not UTF-8"),
+        (b'name,website\n"Shop,shop.example\n', "not a valid CSV"),
+    ],
+)
+def test_format_errors_import_nothing(
+    tmp_path: Path, store: LeadStore, content: bytes, message: str
+) -> None:
+    path = tmp_path / "l.csv"
+    path.write_bytes(content)
+    with pytest.raises(CsvFormatError, match=message):
+        import_csv(path, store)
+    assert store.leads() == []
+
+
+def test_missing_file(tmp_path: Path, store: LeadStore) -> None:
+    with pytest.raises(CsvFormatError, match="Cannot read"):
+        import_csv(tmp_path / "missing.csv", store)

@@ -32,7 +32,7 @@ AI product-video studio + outreach agent, built on a provider-agnostic LLM layer
 |---|---|---|
 | **Studio** (`apps/studio`) | Working | Product brief + photos → vertical video with a hook-first script, AI voiceover, word-by-word TikTok-style subtitles, scene headlines, caption and hashtags. ~30 s to render a 25 s video on a laptop. |
 | **LLM gateway** (`packages/llm`) | Working | One call, many providers, with [Pydantic AI](https://ai.pydantic.dev/) underneath: `llm.generate(task, ..., output_type=MyModel)` returns a typed object validated by Pydantic (one corrective retry on invalid output), routes fall back through Pydantic AI's `FallbackModel`, and every call lands in a cost ledger (tokens, USD, seconds). |
-| **Agent** (`apps/agent`) | Planned | Finds leads, picks a product, renders a personalised demo, drafts the intro, and sorts replies, with a human approving every message that goes out. |
+| **Agent** (`apps/agent`) | Early: lead store only | Today: `outreel-agent leads import <csv>` loads leads into a SQLite lead store (deduplicated by website domain, append-only state history), and `leads list` / `leads show` print them. Planned: finds leads, picks a product, renders a personalised demo, drafts the intro, and sorts replies, with a human approving every message that goes out. |
 
 Outreel is built for people who make product videos **for others** (freelancers, small agencies, in-house marketers) and want to produce them in volume without a GPU, a video editor, or a single-vendor AI bill.
 
@@ -72,7 +72,7 @@ flowchart LR
         leads[lead list<br/>CSV / exports]
     end
 
-    subgraph agent[apps/agent · planned]
+    subgraph agent[apps/agent · lead store done, rest planned]
         enrich[enrich & filter<br/><i>code only</i>]
         score[score lead]
         draft[draft intro]
@@ -132,7 +132,9 @@ outreel/
 │   ├── src/outreel_studio/      models · webpage · briefgen · scriptgen · tts · visuals · subtitles · ffmpeg · render · plan · voices · cli
 │   ├── tests/                   models, subtitles, frames, script generation, CLI
 │   └── examples/demo/           sample brief, script and image generator
-├── apps/agent/                  outreel-agent: outreach pipeline (planned)
+├── apps/agent/                  outreel-agent: outreach pipeline (lead store and CSV import so far)
+│   ├── src/outreel_agent/       leads · store · importer · settings · cli
+│   └── tests/                   tmp SQLite store, CSV import, CLI
 ├── meta/                        product, requirements, architecture (SAD), design, ADRs
 ├── .github/                     CI workflow, Dependabot, issue and PR templates, CODEOWNERS
 ├── pyproject.toml               workspace, Ruff, mypy, pytest and coverage settings
@@ -191,6 +193,7 @@ More in [apps/studio/README.md](apps/studio/README.md).
 | LLM access | [Pydantic AI](https://ai.pydantic.dev/) (`pydantic-ai-slim[anthropic,openai]`): Anthropic via the official SDK, any OpenAI-compatible API, `FallbackModel`, typed structured output ([ADR-0008](meta/adr/0008-pydantic-ai-gateway.md)) |
 | Command lines | [Typer](https://typer.tiangolo.com/) |
 | Logging | stdlib `logging` with [Rich](https://rich.readthedocs.io/)'s `RichHandler` on stderr |
+| Lead store | SQLite through the [SQLAlchemy 2](https://www.sqlalchemy.org/) ORM, append-only state history ([ADR-0010](meta/adr/0010-sqlite-sqlalchemy-lead-store.md)) |
 | Images and video | [Pillow](https://python-pillow.org/), ffmpeg bundled by [imageio-ffmpeg](https://github.com/imageio/imageio-ffmpeg), subtitles rendered by libass |
 | Voiceover | [edge-tts](https://github.com/rany2/edge-tts) |
 | Lint and format | [Ruff](https://docs.astral.sh/ruff/) (Google docstring convention, line length 100) |
@@ -208,6 +211,7 @@ Why these: [ADR-0008](meta/adr/0008-pydantic-ai-gateway.md) (Pydantic AI gateway
 - [x] Hook variants: one product → N scripts with different hooks for A/B testing (`script --variants N`)
 - [x] Render every hook variant (and every product) in one command (`outreel-studio batch`)
 - [x] Brief from a public product URL or pasted text (`outreel-studio brief`)
+- [x] Agent: lead store with state history and CSV import (`outreel-agent leads`)
 - [ ] Agent: demo + intro drafting from a lead list, review queue, rate-limited email with unsubscribe
 - [ ] Agent: reply triage
 - [ ] Web UI

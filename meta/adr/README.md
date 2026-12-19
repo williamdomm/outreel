@@ -13,3 +13,4 @@ One file per decision. Copy [0000-template.md](0000-template.md), take the next 
 | [0007](0007-service-first-positioning.md) | Service toolkit, not a video SaaS | accepted |
 | [0008](0008-pydantic-ai-gateway.md) | Pydantic AI replaces the hand-written gateway internals; config-driven routing kept | accepted |
 | [0009](0009-engineering-standards-and-tech-stack.md) | Engineering standards and tech stack (Ruff, mypy strict, pytest, CI, Pydantic, Typer, logging) | accepted |
+| [0010](0010-sqlite-sqlalchemy-lead-store.md) | SQLite through the SQLAlchemy 2 ORM as the lead store, with append-only state history | accepted |

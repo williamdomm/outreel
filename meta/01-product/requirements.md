@@ -48,7 +48,7 @@ FR-L6 note: providers with `kind = "openrouter"` are built as Pydantic AI's `Ope
 
 | ID | Requirement | Priority | Status |
 |---|---|---|---|
-| FR-A1 | Import leads from CSV and exports of analytics tools | M | ⏳ |
+| FR-A1 | Import leads from CSV and exports of analytics tools. Done: `outreel-agent leads import <csv>` reads `name`, `website` and optional `email`, `niche` columns, validates each row, skips a row whose normalised website domain is already stored or repeats an earlier row, and reports imported, duplicate and invalid rows (with line numbers); other columns are not stored. Exports of analytics tools: not yet | M | 🚧 |
 | FR-A2 | Enrich a lead from its public website: products, images, public contact | M | ⏳ |
 | FR-A3 | Rule-based filter: niche, has contact, not contacted before, not unsubscribed | M | ⏳ |
 | FR-A4 | Score leads and pick the product to demo (LLM, `lead_score`) | S | ⏳ |
@@ -56,7 +56,7 @@ FR-L6 note: providers with `kind = "openrouter"` are built as Pydantic AI's `Ope
 | FR-A6 | Draft an intro from a fixed template plus a few personalised sentences (`outreach_message`) | M | ⏳ |
 | FR-A7 | Review queue: approve, edit or reject each message before sending | M | ⏳ |
 | FR-A8 | Send approved emails with rate limits, a real sender and a working unsubscribe link | M | ⏳ |
-| FR-A9 | Track every lead's state (new → demoed → contacted → replied → won/lost/unsubscribed) | M | ⏳ |
+| FR-A9 | Track every lead's state (new → demoed → contacted → replied → won/lost/unsubscribed). Done: a SQLite lead store (SQLAlchemy ORM, `data/agent.db` by default, `--db` or `OUTREEL_AGENT_DB`) holds each lead's current state and an append-only history (SQLite triggers refuse updates and deletes) of every state change with a UTC time and a note; moves follow the [pipeline state diagram](../02-architecture/agent-pipeline.md); `leads list [--state S]` and `leads show <id>` print them. Not yet: commands that move leads, which arrive with the stages that change state | M | 🚧 |
 | FR-A10 | Sort replies and draft answers (`reply_triage`); escalate buying signals to the operator | S | ⏳ |
 
 ## Non-functional requirements
@@ -82,7 +82,7 @@ Standards and tools are set in [ADR-0009](../adr/0009-engineering-standards-and-
 | NFR-10 Lint | No lint findings (Ruff rule set in `pyproject.toml`, pydocstyle with Google convention) | `uv run ruff check .` exits 0 |
 | NFR-11 Format | All Python formatted by the Ruff formatter, line length 100 | `uv run ruff format --check .` exits 0 |
 | NFR-12 Types | mypy strict passes on every package's `src/` and tests, with the Pydantic plugin; untyped third-party modules declared in config, no blanket `type: ignore` | `uv run mypy` exits 0 |
-| NFR-13 Test coverage | Line coverage of `outreel_llm` ≥ 85 %; combined `outreel_llm` + `outreel_studio` ≥ 80 % (network-bound `tts.py` excluded; `render.py` covered by a hermetic end-to-end render with the bundled ffmpeg and a stubbed TTS) | `uv run pytest --cov` with `fail_under = 80` in `pyproject.toml` |
+| NFR-13 Test coverage | Line coverage of `outreel_llm` ≥ 85 %; combined `outreel_llm` + `outreel_studio` + `outreel_agent` ≥ 80 % (network-bound `tts.py` excluded; `render.py` covered by a hermetic end-to-end render with the bundled ffmpeg and a stubbed TTS) | `uv run pytest --cov` with `fail_under = 80` in `pyproject.toml` |
 | NFR-14 Hermetic tests | Unit tests need no network, no API keys and no real LLM call; the full suite runs in under 60 s on a laptop | Pydantic AI test models; CI has no secrets |
 | NFR-15 Continuous integration | Every push and pull request runs lint, format check, type check and tests on Python 3.11 and 3.12 on Ubuntu; the tests also run on Python 3.12 on macOS weekly and on demand | GitHub Actions workflows green |
 | NFR-16 Reproducible dependencies | Dependencies locked; updates proposed automatically; new libraries are maintained, widely used and typed | `uv lock --check` in CI; Dependabot for uv and GitHub Actions |

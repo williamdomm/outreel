@@ -1,0 +1,135 @@
+"""Lead data: the pipeline states, their allowed transitions and one validated lead.
+
+A lead holds public business contact data only: the business name, its website, an optional
+business email and an optional niche. Leads are told apart by their website's domain
+(`normalise_domain`), so ``https://www.Shop.example/about`` and ``shop.example`` are the same
+lead.
+"""
+
+from __future__ import annotations
+
+import re
+from enum import StrEnum
+from urllib.parse import urlsplit
+
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
+
+
+class LeadState(StrEnum):
+    """Where a lead is in the pipeline (``meta/02-architecture/agent-pipeline.md``)."""
+
+    NEW = "new"
+    ENRICHED = "enriched"
+    SKIPPED = "skipped"
+    QUALIFIED = "qualified"
+    DEMOED = "demoed"
+    DRAFTED = "drafted"
+    APPROVED = "approved"
+    REJECTED = "rejected"
+    SENT = "sent"
+    REPLIED = "replied"
+    WON = "won"
+    LOST = "lost"
+    UNSUBSCRIBED = "unsubscribed"
+
+
+TRANSITIONS: dict[LeadState, frozenset[LeadState]] = {
+    LeadState.NEW: frozenset({LeadState.ENRICHED, LeadState.SKIPPED}),
+    LeadState.ENRICHED: frozenset({LeadState.QUALIFIED, LeadState.SKIPPED}),
+    LeadState.SKIPPED: frozenset(),
+    LeadState.QUALIFIED: frozenset({LeadState.DEMOED}),
+    LeadState.DEMOED: frozenset({LeadState.DRAFTED}),
+    LeadState.DRAFTED: frozenset({LeadState.APPROVED, LeadState.REJECTED}),
+    LeadState.APPROVED: frozenset({LeadState.SENT}),
+    LeadState.REJECTED: frozenset(),
+    LeadState.SENT: frozenset({LeadState.REPLIED, LeadState.LOST, LeadState.UNSUBSCRIBED}),
+    LeadState.REPLIED: frozenset({LeadState.WON, LeadState.LOST, LeadState.UNSUBSCRIBED}),
+    LeadState.WON: frozenset(),
+    LeadState.LOST: frozenset(),
+    LeadState.UNSUBSCRIBED: frozenset(),
+}
+"""The state diagram of the agent pipeline: the states each state may move to."""
+
+_LABEL = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
+
+
+def normalise_domain(website: str) -> str:
+    """Returns the domain that identifies a lead's website.
+
+    The scheme, ``www.``, port, path, query, letter case and a trailing dot are dropped, and
+    international names are converted to their ASCII (IDNA) form, so different spellings of
+    one website give one domain.
+
+    Args:
+        website: A URL (``https://www.shop.example/about``) or a bare host (``shop.example``).
+
+    Returns:
+        The domain, e.g. ``"shop.example"``.
+
+    Raises:
+        ValueError: The value is not an ``http``/``https`` website with a domain name (for
+            example it is empty, an IP address, a single label like ``localhost``, or holds a
+            user name or password).
+    """
+    text = website.strip()
+    if not text:
+        raise ValueError("website is empty")
+    if "://" not in text:
+        text = f"http://{text}"
+    parts = urlsplit(text)
+    if parts.scheme.lower() not in {"http", "https"}:
+        raise ValueError(f"website must be http or https, not {parts.scheme!r}")
+    if parts.username is not None or parts.password is not None:
+        raise ValueError("website must not contain a user name or password")
+    host = (parts.hostname or "").rstrip(".")
+    try:
+        host = host.encode("idna").decode("ascii")
+    except UnicodeError as exc:
+        raise ValueError(f"{website.strip()!r} has no valid domain name") from exc
+    host = host.removeprefix("www.")
+    labels = host.split(".")
+    if (
+        len(labels) < 2
+        or not all(_LABEL.fullmatch(label) for label in labels)
+        or labels[-1].isdigit()
+    ):
+        raise ValueError(f"{website.strip()!r} has no valid domain name")
+    return host
+
+
+class LeadInput(BaseModel):
+    """One lead to import, checked before it reaches the store.
+
+    Attributes:
+        name: Business name.
+        website: The business website as given; its domain identifies the lead.
+        email: Public business email address, if known.
+        niche: Market niche, e.g. ``"skincare"``, if known.
+    """
+
+    model_config = ConfigDict(str_strip_whitespace=True, frozen=True)
+
+    name: str = Field(min_length=1, max_length=200)
+    website: str = Field(min_length=1, max_length=2000)
+    email: EmailStr | None = None
+    niche: str | None = Field(default=None, max_length=100)
+
+    @field_validator("email", "niche", mode="before")
+    @classmethod
+    def _blank_is_none(cls, value: object) -> object:
+        """Treats an empty or blank optional field as missing."""
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value
+
+    @field_validator("website")
+    @classmethod
+    def _has_domain(cls, value: str) -> str:
+        """Rejects a website whose domain cannot be found (see `normalise_domain`)."""
+        normalise_domain(value)
+        return value
+
+    @property
+    def domain(self) -> str:
+        """The normalised domain of `website`."""
+        return normalise_domain(self.website)

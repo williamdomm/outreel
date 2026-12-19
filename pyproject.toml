@@ -58,6 +58,7 @@ files = [
     "apps/studio/src",
     "apps/studio/tests",
     "apps/agent/src",
+    "apps/agent/tests",
 ]
 mypy_path = ["packages/llm/src", "apps/studio/src", "apps/agent/src"]
 explicit_package_bases = true
@@ -68,7 +69,7 @@ module = ["imageio_ffmpeg", "imageio_ffmpeg.*"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]
-testpaths = ["packages/llm/tests", "apps/studio/tests"]
+testpaths = ["packages/llm/tests", "apps/studio/tests", "apps/agent/tests"]
 addopts = "--import-mode=importlib -ra"
 xfail_strict = true
 markers = [
@@ -76,7 +77,7 @@ markers = [
 ]
 
 [tool.coverage.run]
-source = ["outreel_llm", "outreel_studio"]
+source = ["outreel_llm", "outreel_studio", "outreel_agent"]
 branch = true
 # The Edge TTS call in tts.py needs network; render.py is covered by test_render_e2e.py.
 omit = ["*/outreel_studio/tts.py"]
