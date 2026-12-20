@@ -46,13 +46,13 @@ class Product(BaseModel):
     def load(cls, path: Path) -> Product:
         """Reads a brief from a JSON file.
 
+        The file must be UTF-8 text; a UTF-8 byte order mark at its start is ignored.
+
         Args:
             path: The ``product.json`` file.
 
         Returns:
             The product brief.
-
-        A UTF-8 byte order mark at the start of the file is ignored.
 
         Raises:
             UnicodeDecodeError: The file is not UTF-8 text.
@@ -112,13 +112,13 @@ class Script(BaseModel):
     def load(cls, path: Path) -> Script:
         """Reads a script from a JSON file.
 
+        The file must be UTF-8 text; a UTF-8 byte order mark at its start is ignored.
+
         Args:
             path: The ``script.json`` file.
 
         Returns:
             The script.
-
-        A UTF-8 byte order mark at the start of the file is ignored.
 
         Raises:
             UnicodeDecodeError: The file is not UTF-8 text.
