@@ -10,7 +10,7 @@ uv run outreel-agent leads list                    # table of every lead
 uv run outreel-agent leads list --state new        # only leads in one state
 uv run outreel-agent leads show 3                  # one lead and its full state history
 uv run outreel-agent --db other.db leads list      # another store (or set OUTREEL_AGENT_DB)
-uv run outreel-agent --version                     # prints e.g. "outreel-agent 0.3.0" and exits
+uv run outreel-agent --version                     # prints e.g. "outreel-agent 0.4.0" and exits
 ```
 
 - **CSV format:** a header row with `name` and `website`; `email` and `niche` are optional. Header names ignore case and spaces; a UTF-8 byte order mark (Excel) is fine. Cells may be separated by commas, semicolons or tabs (as Excel saves in locales with a decimal comma, or as tab-separated text); the delimiter is detected from the first 8 KB of the file, and commas are assumed when it cannot be told. Other columns are not stored (a warning names them).

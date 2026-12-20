@@ -22,6 +22,13 @@ Ordered by what most improves the chance of landing the first paying clients.
 - Provider-reported cost for OpenRouter (FR-L6); spending caps must name a routed task
 - Demo images without macOS fonts; macOS tests moved to a weekly workflow; a pip-audit dependency audit in CI and `make audit` (NFR-16)
 
+## Done: 0.4.0 (2026-12-20)
+
+- **Agent**: a suppression list with `outreel-agent unsubscribe` and `suppressions list`; `draft`, `approve` and `leads import` skip suppressed leads (unsubscribed part of FR-A3); CSV import detects semicolon- and tab-separated files (FR-A1); lead fields must be one line without control characters; store writes are serialised so two commands cannot race
+- **Studio**: SubRip `.srt` subtitles next to every video (FR-S20); safer `brief` downloads (DNS-rebinding-safe connections, existing photos never overwritten); partial videos never left under the output name; corrupt cached voiceovers spoken again; clear one-line errors for failed voiceovers, ffmpeg failures and non-UTF-8 briefs
+- **LLM gateway**: each response priced by the model that produced it; a damaged ledger line is a clear error; a paid answer is kept when the ledger cannot be written
+- **All command lines**: `--version`, the global `-v/--log-level` option on `outreel-llm`, a one-line error for an unknown log level; a test suite that cannot open network sockets (NFR-14) and a test that keeps the version and CHANGELOG in step
+
 ## Next: "demo in every first message"
 
 1. **Hook variants, rendering** (FR-S9, FR-S19): one product, several hooks, doubling as an A/B-testing offer. Scripts are done (0.2.0); done (0.3.0): `outreel-studio batch <folder>` renders every variant (and every product) in one command.

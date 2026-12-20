@@ -83,7 +83,7 @@ uv run outreel-llm usage --since 2026-12-01  # only calls on or after that UTC d
 uv run outreel-llm usage --json           # the same totals as JSON (groups, total, caps with --today)
 uv run outreel-llm ping [TASK]            # one tiny REAL request through TASK's route (default: "default")
 uv run outreel-llm -v DEBUG check         # global -v/--log-level, placed before the command
-uv run outreel-llm --version              # prints e.g. "outreel-llm 0.3.0" and exits
+uv run outreel-llm --version              # prints e.g. "outreel-llm 0.4.0" and exits
 ```
 
 `check` and `usage` make no network calls. `ping` does: it sends one short prompt ("reply with pong") through the task's route, with the usual key skipping and fallbacks, and prints which model answered, the latency, the tokens and the cost. It is billed by the provider, written to the ledger and counted against the `[limits]` caps, like any other call. An unknown task uses the default route (with a note on stderr); no key, a reached cap or every model failing exits with status 1. In code: `reply, record = LLM.load().ping("video_script")`. Logs go to stderr at the level given by the global `-v/--log-level LEVEL` option (placed before the command; `DEBUG`, `INFO`, `WARNING`, `ERROR` or `CRITICAL` in any letter case, any other value is a usage error, exit 2), else `OUTREEL_LOG_LEVEL`, default `INFO`.

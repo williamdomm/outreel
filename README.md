@@ -32,7 +32,7 @@ AI product-video studio + outreach agent, built on a provider-agnostic LLM layer
 |---|---|---|
 | **Studio** (`apps/studio`) | Working | Product brief + photos → vertical video with a hook-first script, AI voiceover, word-by-word TikTok-style subtitles, scene headlines, caption and hashtags. ~30 s to render a 25 s video on a laptop. |
 | **LLM gateway** (`packages/llm`) | Working | One call, many providers, with [Pydantic AI](https://ai.pydantic.dev/) underneath: `llm.generate(task, ..., output_type=MyModel)` returns a typed object validated by Pydantic (one corrective retry on invalid output), routes fall back through Pydantic AI's `FallbackModel`, and every call lands in a cost ledger (tokens, USD, seconds). |
-| **Agent** (`apps/agent`) | Early: lead store, drafts and review | Today: `outreel-agent leads import <csv>` loads leads into a SQLite lead store (deduplicated by website domain, append-only state history), and `leads list` / `leads show` print them; `outreel-agent draft <lead-id>` writes an intro (LLM sentences in a fixed template with a real sender and an unsubscribe placeholder) into a review queue that you work through with `review`, `approve`, `edit` and `reject`. Nothing is sent yet. Planned: finds leads, picks a product, renders a personalised demo, sends approved emails and sorts replies. |
+| **Agent** (`apps/agent`) | Early: lead store, drafts and review | Today: `outreel-agent leads import <csv>` loads leads into a SQLite lead store (deduplicated by website domain, append-only state history), and `leads list` / `leads show` print them; `outreel-agent draft <lead-id>` writes an intro (LLM sentences in a fixed template with a real sender and an unsubscribe placeholder) into a review queue that you work through with `review`, `approve`, `edit` and `reject`; `outreel-agent unsubscribe` puts an email address or domain on a suppression list that drafting, approval and import respect. Nothing is sent yet. Planned: finds leads, picks a product, renders a personalised demo, sends approved emails and sorts replies. |
 
 Outreel is built for people who make product videos **for others** (freelancers, small agencies, in-house marketers) and want to produce them in volume without a GPU, a video editor, or a single-vendor AI bill.
 
@@ -213,6 +213,7 @@ Why these: [ADR-0008](meta/adr/0008-pydantic-ai-gateway.md) (Pydantic AI gateway
 - [x] Brief from a public product URL or pasted text (`outreel-studio brief`)
 - [x] Agent: lead store with state history and CSV import (`outreel-agent leads`)
 - [x] Agent: intro drafting and review queue (`outreel-agent draft | review | approve | reject | edit`)
+- [x] Agent: suppression list (`outreel-agent unsubscribe`, `suppressions list`)
 - [ ] Agent: demo from a lead list, rate-limited email with unsubscribe
 - [ ] Agent: reply triage
 - [ ] Web UI

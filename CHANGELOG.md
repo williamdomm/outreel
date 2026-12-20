@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-20
+
 ### Added
 
 - Suppression list in `outreel-agent` (FR-A3, unsubscribed part): `outreel-agent unsubscribe <email|domain> [--reason TEXT]` stores an email address (lower-cased) or a domain (normalised like lead websites) in a new `suppressions` table and moves matching leads in `sent` or `replied` to `unsubscribed` with a history note; matching leads in other states keep their state and are logged. `outreel-agent suppressions list` prints the entries. `draft` and `approve` refuse a lead whose email address, website domain or email domain is suppressed (exit 1, one line), and `leads import` skips such rows; its report now reads `Imported N, duplicates M, suppressed S, invalid K.` New `LeadStore.suppress()`, `is_suppressed()`, `list_suppressions()`, `unsubscribe()` and `SuppressedLeadError`. Nothing is sent.
@@ -106,7 +108,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - First version of the uv workspace: `outreel-llm` (one call interface for every task, per-task routes with fallbacks across providers, a JSONL cost ledger and the `outreel-llm check` / `usage` commands), `outreel-studio` (product brief to script, Edge TTS voiceover, word-by-word subtitles and a 1080×1920 H.264/AAC video with the bundled ffmpeg; `script`, `render` and `make` commands) and a README-only `apps/agent` skeleton.
 
-[Unreleased]: https://github.com/williamdomm/outreel/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/williamdomm/outreel/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/williamdomm/outreel/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/williamdomm/outreel/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/williamdomm/outreel/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/williamdomm/outreel/releases/tag/v0.1.0
