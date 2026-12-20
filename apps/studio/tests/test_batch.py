@@ -259,6 +259,23 @@ def test_batch_reports_render_errors(monkeypatch: pytest.MonkeyPatch, tmp_path: 
     assert "failed 1." in result.stdout
 
 
+def test_batch_summary_shows_paths_and_reasons_literally(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _product(tmp_path / "[old]")
+
+    def broken(*args: Any, **kwargs: Any) -> Path:
+        raise RuntimeError("bad [red]tag")
+
+    monkeypatch.setattr(cli, "render", broken)
+    result = runner.invoke(cli.app, ["batch", str(tmp_path)])
+
+    assert result.exit_code == 1
+    assert "[old]/script.json" in result.stdout
+    assert "[old]/video.mp4" in result.stdout
+    assert "bad [red]tag" in result.stdout
+
+
 def test_batch_jobs_render_at_the_same_time(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

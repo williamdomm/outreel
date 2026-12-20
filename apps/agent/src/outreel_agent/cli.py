@@ -17,6 +17,7 @@ import typer
 from pydantic import ValidationError
 from rich.console import Console
 from rich.table import Table
+from rich.text import Text
 
 from outreel_llm import ConfigError, LLMError, configure_logging
 from outreel_llm.settings import Settings
@@ -132,10 +133,10 @@ def list_cmd(
     for lead in leads:
         table.add_row(
             str(lead.id),
-            lead.name,
-            lead.domain,
-            lead.email or "",
-            lead.niche or "",
+            Text(lead.name),
+            Text(lead.domain),
+            Text(lead.email or ""),
+            Text(lead.niche or ""),
             lead.state.value,
             lead.created_at.strftime(_TIME),
         )
@@ -167,7 +168,7 @@ def show_cmd(
             entry.at.strftime(_TIME),
             entry.from_state.value if entry.from_state else "-",
             entry.to_state.value,
-            entry.note or "",
+            Text(entry.note or ""),
         )
     Console().print(table)
 

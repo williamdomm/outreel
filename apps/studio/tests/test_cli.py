@@ -537,6 +537,20 @@ def test_render_dry_run_prints_plan(brief: Path, no_rendering: None) -> None:
     assert not brief.with_name("video_work").exists()
 
 
+def test_render_dry_run_shows_markup_literally(
+    brief: Path, no_rendering: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("COLUMNS", "250")
+    script = Script.load(DEMO / "script.json")
+    scenes = list(script.scenes)
+    scenes[0] = scenes[0].model_copy(update={"headline": "Cold [/b] all day"})
+    path = brief.parent / "script.json"
+    script.model_copy(update={"scenes": scenes}).save(path)
+    result = runner.invoke(cli.app, ["render", str(brief), str(path), "--dry-run"])
+    assert result.exit_code == 0, result.output
+    assert "Cold [/b] all day" in result.stdout
+
+
 def test_render_dry_run_uses_rate_override(brief: Path, no_rendering: None) -> None:
     script = _script_file(brief.parent)
     totals = []

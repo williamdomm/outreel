@@ -118,6 +118,30 @@ def test_show_prints_lead_and_history(db: Path, tmp_path: Path) -> None:
     assert out.index("imported from l.csv") < out.index("site fetched")
 
 
+def test_list_and_show_print_markup_literally(
+    db: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("COLUMNS", "250")
+    csv = "name,website,niche\nAcme [/],acme.example,[bold]tea\n"
+    imported = runner.invoke(
+        cli.app, ["--db", str(db), "leads", "import", str(write_csv(tmp_path / "l.csv", csv))]
+    )
+    assert imported.exit_code == 0, imported.output
+    with LeadStore(db) as store:
+        draft = store.add_draft(1, subject="Hi", body="Hello", demo_path=None)
+        store.reject_draft(draft.id, "[red]nope")
+
+    listed = runner.invoke(cli.app, ["--db", str(db), "leads", "list"])
+    assert listed.exit_code == 0, listed.output
+    assert "Acme [/]" in listed.stdout
+    assert "[bold]tea" in listed.stdout
+
+    shown = runner.invoke(cli.app, ["--db", str(db), "leads", "show", "1"])
+    assert shown.exit_code == 0, shown.output
+    assert "Lead 1: Acme [/]" in shown.stdout
+    assert "[red]nope" in shown.stdout
+
+
 def test_show_unknown_lead_exits_1(db: Path) -> None:
     result = runner.invoke(cli.app, ["--db", str(db), "leads", "show", "7"])
     assert result.exit_code == 1

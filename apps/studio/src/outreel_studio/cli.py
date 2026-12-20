@@ -16,6 +16,7 @@ import typer
 from pydantic import ValidationError
 from rich.console import Console
 from rich.table import Table
+from rich.text import Text
 
 from outreel_llm import ConfigError, LLMError, configure_logging
 from outreel_llm.settings import Settings
@@ -273,7 +274,11 @@ def _show_plan(script: Script, images: list[Path], aspect: Aspect) -> None:
         table.columns[column].justify = "right"
     for p in plans:
         table.add_row(
-            str(p.index), p.image.name, p.headline or "-", str(p.words), f"{p.seconds:.1f}"
+            str(p.index),
+            Text(p.image.name),
+            Text(p.headline or "-"),
+            str(p.words),
+            f"{p.seconds:.1f}",
         )
     Console().print(table)
     layout = layout_for(aspect)
@@ -595,10 +600,10 @@ def _show_summary(outcomes: list[_Outcome], root: Path) -> None:
     table = Table("Status", "Script", "Video", "Reason")
     for o in outcomes:
         table.add_row(
-            f"[{styles[o.status]}]{o.status}[/]",
-            str(o.job.script.relative_to(root)),
-            str(o.job.out.relative_to(root)),
-            o.reason or "-",
+            Text(o.status, style=styles[o.status]),
+            Text(str(o.job.script.relative_to(root))),
+            Text(str(o.job.out.relative_to(root))),
+            Text(o.reason or "-"),
         )
     Console().print(table)
     counts = {s: sum(o.status == s for o in outcomes) for s in styles}
@@ -724,7 +729,10 @@ def voices(
     for v in found:
         tag = v.get("VoiceTag") or {}
         table.add_row(
-            v["ShortName"], v["Gender"], v["Locale"], ", ".join(tag.get("VoicePersonalities", []))
+            Text(v["ShortName"]),
+            Text(v["Gender"]),
+            Text(v["Locale"]),
+            Text(", ".join(tag.get("VoicePersonalities", []))),
         )
     Console().print(table)
     logger.info("%d voices", len(found))
