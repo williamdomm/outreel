@@ -75,6 +75,7 @@ or simply `make demo`.
 - Prefer well-known, maintained, typed community libraries over hand-written code. A new dependency is a review topic: explain why in the pull request.
 - Untyped third-party modules are declared in `[tool.mypy]` overrides in `pyproject.toml`. Any `# type: ignore` must name the error code and give a reason.
 - Tests are hermetic: no network, no API keys, no real LLM calls (use fakes or Pydantic AI `TestModel` / `FunctionModel`).
+  Network access is blocked by [pytest-socket](https://github.com/miketheman/pytest-socket): `addopts` in the root `pyproject.toml` passes `--disable-socket --allow-unix-socket`, so any test that opens a network socket or resolves a host fails with `SocketBlockedError` (Unix sockets stay allowed for asyncio and subprocesses). Mock the network instead; a test that truly needs a localhost socket may use `@pytest.mark.enable_socket` with a comment saying why.
 - Provider base URLs always come from `config/llm.toml`, never from the shell environment.
 
 ## Commits, branches and pull requests

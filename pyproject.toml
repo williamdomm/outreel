@@ -24,6 +24,7 @@ dev = [
     "pre-commit>=4.7.0",
     "pytest>=9.2.0",
     "pytest-cov>=7.1.0",
+    "pytest-socket>=0.8.1",
     "ruff>=0.17.7",
 ]
 
@@ -70,7 +71,9 @@ ignore_missing_imports = true
 
 [tool.pytest.ini_options]
 testpaths = ["packages/llm/tests", "apps/studio/tests", "apps/agent/tests"]
-addopts = "--import-mode=importlib -ra"
+# --disable-socket blocks network in every test (NFR-14); Unix sockets stay allowed for
+# asyncio's self-pipe and subprocess plumbing.
+addopts = "--import-mode=importlib -ra --disable-socket --allow-unix-socket"
 xfail_strict = true
 markers = [
     "render: end-to-end render with the bundled ffmpeg and a stubbed TTS (deselect with -m 'not render')",
