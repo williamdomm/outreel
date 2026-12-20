@@ -109,3 +109,36 @@ def test_failure_with_keep_work_keeps_and_logs_the_folder(
     work = tmp_path / "video_work"
     assert (work / "voice.wav").exists()
     assert str(work) in caplog.text
+
+
+def test_success_writes_the_srt_next_to_the_video(
+    tmp_path: Path,
+    images: list[Path],
+    script: Script,
+    settings: StudioSettings,
+    ffmpeg_calls: list[list[str]],
+) -> None:
+    out = tmp_path / "video.v1.mp4"
+    render.render(script, images, out, settings=settings)
+    assert render.srt_path(out) == tmp_path / "video.v1.srt"
+    assert (tmp_path / "video.v1.srt").is_file()
+    assert not (tmp_path / "video.v1.part.srt").exists()
+
+
+def test_failed_encode_leaves_no_srt(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    images: list[Path],
+    script: Script,
+    settings: StudioSettings,
+    ffmpeg_calls: list[list[str]],
+) -> None:
+    def fail(args: list[str], cwd: Path | None = None) -> None:
+        raise RuntimeError("ffmpeg failed")
+
+    monkeypatch.setattr(ffmpeg, "run", fail)
+    with pytest.raises(RuntimeError, match="ffmpeg failed"):
+        render.render(script, images, tmp_path / "video.mp4", settings=settings)
+    assert not (tmp_path / "video.srt").exists()
+    assert not (tmp_path / "video.part.srt").exists()
+    assert not (tmp_path / "video.mp4").exists()

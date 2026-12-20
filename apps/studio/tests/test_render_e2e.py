@@ -66,6 +66,29 @@ def duration(info: str) -> float:
     return int(hours) * 3600 + int(minutes) * 60 + float(seconds)
 
 
+_CUE = re.compile(
+    r"(\d+)\n(\d{2,}):(\d{2}):(\d{2}),(\d{3}) --> (\d{2,}):(\d{2}):(\d{2}),(\d{3})\n(.+)"
+)
+
+
+def check_srt(srt: Path, script: Script, length: float) -> None:
+    """Parses every cue of a rendered ``.srt`` and checks numbering, times and words."""
+    blocks = srt.read_text(encoding="utf-8").strip("\n").split("\n\n")
+    spoken: list[str] = []
+    previous_end = 0.0
+    for number, block in enumerate(blocks, start=1):
+        match = _CUE.fullmatch(block)
+        assert match is not None, block
+        assert int(match.group(1)) == number
+        h1, m1, s1, ms1, h2, m2, s2, ms2 = (int(g) for g in match.groups()[1:9])
+        start = h1 * 3600 + m1 * 60 + s1 + ms1 / 1000
+        end = h2 * 3600 + m2 * 60 + s2 + ms2 / 1000
+        assert previous_end <= start <= end <= length + 0.25
+        previous_end = end
+        spoken += match.group(10).split()
+    assert spoken == [w for s in script.scenes for w in s.text.split()]
+
+
 @pytest.fixture
 def images(tmp_path: Path) -> list[Path]:
     """Two plain product photos, large enough to pass the image check."""
@@ -117,6 +140,7 @@ def test_render_two_scenes_end_to_end(
     words = sum(len(s.text.split()) for s in script.scenes)
     expected = words * WORD_SECONDS + len(script.scenes) * tts.GAP_SECONDS
     assert duration(info) == pytest.approx(expected, abs=0.25)
+    check_srt(tmp_path / "video.srt", script, duration(info))
 
 
 def test_failed_render_keeps_the_previous_video(
@@ -145,6 +169,8 @@ def test_failed_render_keeps_the_previous_video(
 
     assert out.read_bytes() == b"previous video"
     assert not (tmp_path / "video.part.mp4").exists()
+    assert not (tmp_path / "video.srt").exists()
+    assert not (tmp_path / "video.part.srt").exists()
 
 
 def test_video_size_of_unreadable_files(tmp_path: Path) -> None:

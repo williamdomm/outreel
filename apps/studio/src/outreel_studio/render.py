@@ -16,6 +16,19 @@ from .voicecache import VoiceCache
 logger = logging.getLogger(__name__)
 
 
+def srt_path(out: Path) -> Path:
+    """The SubRip subtitle file written next to a video: ``<out stem>.srt``.
+
+    Args:
+        out: The video file.
+
+    Returns:
+        ``out`` with its last suffix replaced by ``.srt`` (``video.v1.mp4`` gives
+        ``video.v1.srt``; ``promo`` gives ``promo.srt``).
+    """
+    return out.with_suffix(".srt")
+
+
 def render(
     script: Script,
     images: list[Path],
@@ -34,6 +47,9 @@ def render(
         out: Destination video file. ffmpeg writes ``<stem>.part<suffix>`` next to it,
             renamed to ``out`` only when the encode succeeds and deleted when it fails, so
             ``out`` is never a partial video. The file is always MP4, whatever its suffix.
+            The spoken words are also written as SubRip subtitles to ``<stem>.srt``
+            (:func:`srt_path`), through ``<stem>.part.srt`` under the same rule: it
+            replaces an earlier ``.srt`` only when the encode succeeds.
         music: Optional background music, mixed under the voice and faded out.
         keep_work: Keep the intermediate files in ``<out>_work/`` (its path is logged);
             otherwise the folder is removed when the render ends, failed or not.
@@ -87,6 +103,9 @@ def render(
             words, scene_audio, headlines, work / "subs.ass", settings.subtitle_font, layout
         )
 
+        srt = srt_path(out)
+        partial_srt = srt.with_name(f"{srt.stem}.part.srt")
+
         logger.info("4/4 Final render…")
         total = sum(a.duration for a in scene_audio)
         partial = out.with_name(f"{out.stem}.part{out.suffix}")
@@ -129,10 +148,13 @@ def render(
             str(partial.resolve()),
         ]
         try:
+            subtitles.write_srt(words, scene_audio, partial_srt)
             ffmpeg.run(args, cwd=work)
             partial.replace(out)
+            partial_srt.replace(srt)
         finally:
             partial.unlink(missing_ok=True)
+            partial_srt.unlink(missing_ok=True)
     finally:
         if keep_work:
             logger.info("Intermediate files kept in %s", work)

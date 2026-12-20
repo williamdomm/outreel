@@ -295,7 +295,9 @@ def test_render(brief: Path, renders: list[dict[str, Any]]) -> None:
     assert call["music"] == music
     assert call["keep"] is True
     assert call["script"] == Script.load(script)
-    assert result.stdout == f"Video: {video}\nCaption: {post}\n"
+    assert result.stdout == (
+        f"Video: {video}\nSubtitles: {brief.with_name('video.srt')}\nCaption: {post}\n"
+    )
     caption = Script.load(DEMO / "script.json").caption
     assert post.read_text(encoding="utf-8") == f"{caption}\n\n#a #bc\n"
 
@@ -452,7 +454,8 @@ def test_make(brief: Path, renders: list[dict[str, Any]], fake_llm: None) -> Non
     script = brief.with_name("script.json")
     video = brief.with_name("video.mp4")
     assert result.stdout == (
-        f"Script: {script}\nVideo: {video}\nCaption: {brief.with_name('video.txt')}\n"
+        f"Script: {script}\nVideo: {video}\nSubtitles: {brief.with_name('video.srt')}\n"
+        f"Caption: {brief.with_name('video.txt')}\n"
     )
     assert renders[0]["script"] == Script.load(script)
     assert brief.with_name("video.txt").read_text(encoding="utf-8") == (

@@ -1,4 +1,4 @@
-"""ASS subtitle timing and text, from hand-made word timings."""
+"""ASS and SRT subtitle timing and text, from hand-made word timings."""
 
 from __future__ import annotations
 
@@ -12,10 +12,15 @@ from outreel_studio.subtitles import (
     HIGHLIGHT,
     POP,
     RESET,
+    SRT_MAX_SECONDS,
+    SRT_MAX_WORDS,
     _clean,
     _ts,
     header,
+    srt_cues,
+    srt_timestamp,
     write_ass,
+    write_srt,
 )
 from outreel_studio.tts import SceneAudio, Word
 
@@ -165,3 +170,67 @@ def test_line_breaks_keep_one_event_per_line(tmp_path: Path) -> None:
     assert heads == [f"Dialogue: 1,0:00:00.00,0:00:01.00,Head,,0,0,0,,{POP}GLOW UP\\NFAST"]
     subs = [e for e in events if ",Sub," in e]
     assert subs[0].endswith(f"{POP}{HIGHLIGHT}GLOW UP{RESET} FAST")
+
+
+@pytest.mark.parametrize(
+    ("seconds", "expected"),
+    [
+        (0, "00:00:00,000"),
+        (-1, "00:00:00,000"),
+        (1.2344, "00:00:01,234"),
+        (1.2346, "00:00:01,235"),
+        (59.9996, "00:01:00,000"),
+        (61.5, "00:01:01,500"),
+        (3599.9999, "01:00:00,000"),
+        (3723.004, "01:02:03,004"),
+        (100 * 3600 + 1, "100:00:01,000"),
+    ],
+)
+def test_srt_timestamp(seconds: float, expected: str) -> None:
+    assert srt_timestamp(seconds) == expected
+
+
+def _words(count: int, start: float = 0.0, step: float = 0.2) -> list[Word]:
+    return [Word(f"w{i}", start + i * step, start + (i + 1) * step) for i in range(count)]
+
+
+def test_srt_cues_hold_at_most_seven_words() -> None:
+    cues = srt_cues(_words(16), [SceneAudio(0.0, 10.0)])
+    assert SRT_MAX_WORDS == 7
+    assert [len(c.text.split()) for c in cues] == [7, 7, 2]
+    assert (cues[0].start, cues[0].text) == (0.0, "w0 w1 w2 w3 w4 w5 w6")
+    assert cues[0].end == pytest.approx(1.4)
+    assert cues[1].start == pytest.approx(1.4)
+
+
+def test_srt_cues_last_at_most_two_and_a_half_seconds() -> None:
+    cues = srt_cues(_words(6, step=0.8), [SceneAudio(0.0, 10.0)])
+    assert SRT_MAX_SECONDS == 2.5
+    assert [c.text for c in cues] == ["w0 w1 w2", "w3 w4 w5"]
+    assert all(c.end - c.start <= SRT_MAX_SECONDS for c in cues)
+
+
+def test_srt_cue_with_one_long_word() -> None:
+    cues = srt_cues([Word("loooong", 0.0, 3.0), Word("next", 3.0, 3.2)], [SceneAudio(0, 5)])
+    assert [(c.text, c.start, c.end) for c in cues] == [("loooong", 0.0, 3.0), ("next", 3.0, 3.2)]
+
+
+def test_srt_cues_never_cross_a_scene_boundary() -> None:
+    words = [*_words(2), Word("b0", 0.6, 0.8), Word("b1", 0.8, 1.0)]
+    scenes = [SceneAudio(0.0, 0.6), SceneAudio(0.6, 0.6)]
+    assert [c.text for c in srt_cues(words, scenes)] == ["w0 w1", "b0 b1"]
+
+
+def test_srt_cues_clean_words() -> None:
+    words = [Word("Hi\nthere", 0.0, 0.3), Word("  ", 0.3, 0.4), Word("ok", 0.4, 0.5)]
+    assert [c.text for c in srt_cues(words, [SceneAudio(0, 1)])] == ["Hi there ok"]
+    assert srt_cues([], [SceneAudio(0, 1)]) == []
+
+
+def test_write_srt(tmp_path: Path) -> None:
+    out = tmp_path / "video.srt"
+    words = [Word("Café", 0.0, 0.5), Word("froid", 0.5, 1.0), Word("Hot", 1.2, 1.5)]
+    write_srt(words, [SceneAudio(0.0, 1.2), SceneAudio(1.2, 1.0)], out)
+    assert out.read_text(encoding="utf-8") == (
+        "1\n00:00:00,000 --> 00:00:01,000\nCafé froid\n\n2\n00:00:01,200 --> 00:00:01,500\nHot\n"
+    )

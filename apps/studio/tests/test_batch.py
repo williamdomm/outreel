@@ -83,6 +83,7 @@ def renders(
     ) -> Path:
         script.check_images(len(images))
         out.write_bytes(b"")
+        out.with_suffix(".srt").write_text("", encoding="utf-8")
         with lock:
             sizes[out] = layout_for(aspect).size
             calls.append({"out": out, "aspect": aspect, "cache": use_cache, "music": music})
@@ -158,6 +159,7 @@ def test_up_to_date_compares_with_every_input(tmp_path: Path) -> None:
     assert not batch.is_up_to_date(job)
 
     job.out.write_bytes(b"")
+    job.out.with_suffix(".srt").write_text("", encoding="utf-8")
     for path in [brief, job.script, *(brief.parent / n for n in IMAGES)]:
         _age(path, 60)
     assert batch.is_up_to_date(job)
@@ -170,6 +172,7 @@ def test_up_to_date_with_missing_image_or_bad_brief(tmp_path: Path) -> None:
     brief = _product(tmp_path / "p")
     job = batch.find_jobs(tmp_path)[0]
     job.out.write_bytes(b"")
+    job.out.with_suffix(".srt").write_text("", encoding="utf-8")
     for path in [brief, job.script, *(brief.parent / n for n in IMAGES)]:
         _age(path, 60)
     (brief.parent / "a.jpg").unlink()
@@ -222,12 +225,24 @@ def test_up_to_date_needs_a_readable_video_of_the_aspect(
     brief = _product(tmp_path / "p")
     job = batch.find_jobs(tmp_path)[0]
     job.out.write_bytes(b"")
+    job.out.with_suffix(".srt").write_text("", encoding="utf-8")
     for path in [brief, job.script, *(brief.parent / n for n in IMAGES)]:
         _age(path, 60)
     assert batch.is_up_to_date(job, Aspect.PORTRAIT)
     assert not batch.is_up_to_date(job, Aspect.LANDSCAPE)
     sizes[job.out] = None  # a partial or corrupt file
     assert not batch.is_up_to_date(job, Aspect.PORTRAIT)
+
+
+def test_up_to_date_needs_the_srt_next_to_the_video(tmp_path: Path) -> None:
+    brief = _product(tmp_path / "p")
+    job = batch.find_jobs(tmp_path)[0]
+    job.out.write_bytes(b"")
+    for path in [brief, job.script, *(brief.parent / n for n in IMAGES)]:
+        _age(path, 60)
+    assert not batch.is_up_to_date(job)  # a video made before subtitles were written
+    job.out.with_suffix(".srt").write_text("", encoding="utf-8")
+    assert batch.is_up_to_date(job)
 
 
 def test_batch_renders_again_for_another_aspect(
@@ -251,6 +266,7 @@ def test_batch_force_renders_up_to_date_videos(
 ) -> None:
     brief = _product(tmp_path / "p")
     (brief.parent / "video.mp4").write_bytes(b"")
+    (brief.parent / "video.srt").write_text("", encoding="utf-8")
     for path in [brief, brief.parent / "script.json", *(brief.parent / n for n in IMAGES)]:
         _age(path, 60)
 

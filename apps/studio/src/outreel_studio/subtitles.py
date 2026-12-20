@@ -1,12 +1,16 @@
 """Word-by-word TikTok-style subtitles and scene headlines, written as an ASS file.
 
-The word being spoken is highlighted.
+The word being spoken is highlighted. The same word timings also give a plain SubRip
+(``.srt``) file, written next to the video for platforms and players that take a
+separate caption track.
 """
 
 from __future__ import annotations
 
+import bisect
 import logging
 import re
+from dataclasses import dataclass
 from pathlib import Path
 
 from .layout import DEFAULT_LAYOUT, Layout
@@ -143,3 +147,114 @@ def write_ass(
 
     out.write_text("".join(lines), encoding="utf-8")
     logger.debug("Subtitles: %d lines -> %s", len(lines) - 1, out)
+
+
+SRT_MAX_WORDS = 7
+"""Most words in one ``.srt`` cue."""
+SRT_MAX_SECONDS = 2.5
+"""Longest ``.srt`` cue, from its first word's start to its last word's end."""
+
+
+@dataclass(frozen=True)
+class Cue:
+    """One SubRip cue.
+
+    Attributes:
+        start: Seconds from the start of the video.
+        end: Seconds from the start of the video; never before ``start``.
+        text: The words, separated by single spaces.
+    """
+
+    start: float
+    end: float
+    text: str
+
+
+def srt_timestamp(seconds: float) -> str:
+    """Formats seconds as a SubRip timestamp ``HH:MM:SS,mmm``.
+
+    Args:
+        seconds: Seconds from the start of the video; negative values count as 0.
+
+    Returns:
+        The timestamp, rounded to the nearest millisecond; hours are not limited to 99.
+    """
+    ms = max(0, round(seconds * 1000))
+    h, ms = divmod(ms, 3_600_000)
+    m, ms = divmod(ms, 60_000)
+    s, ms = divmod(ms, 1000)
+    return f"{h:02d}:{m:02d}:{s:02d},{ms:03d}"
+
+
+def _scene_of(word: Word, starts: list[float]) -> int:
+    """Index of the scene a word is spoken in (the last scene starting at or before it)."""
+    return max(0, bisect.bisect_right(starts, word.start) - 1)
+
+
+def srt_cues(
+    words: list[Word],
+    scenes: list[SceneAudio],
+    max_words: int = SRT_MAX_WORDS,
+    max_seconds: float = SRT_MAX_SECONDS,
+) -> list[Cue]:
+    """Groups spoken words into SubRip cues.
+
+    A cue holds at most ``max_words`` words and lasts at most ``max_seconds`` (a single
+    word longer than that is a cue of its own). A cue never spans two scenes. Line
+    breaks inside a word become spaces and blank words are skipped.
+
+    Args:
+        words: Spoken words with timings, in order.
+        scenes: Scene timings, in order; a word belongs to the last scene starting at or
+            before it.
+        max_words: Most words per cue.
+        max_seconds: Longest cue in seconds.
+
+    Returns:
+        The cues, in order.
+    """
+    starts = [scene.start for scene in scenes]
+    cues: list[Cue] = []
+    group: list[Word] = []
+    group_scene = -1
+
+    def flush() -> None:
+        if group:
+            text = " ".join(w.text for w in group)
+            cues.append(Cue(group[0].start, max(group[-1].end, group[0].start), text))
+            group.clear()
+
+    for word in words:
+        text = " ".join(_LINE_BREAK.sub(" ", word.text).split())
+        if not text:
+            continue
+        scene = _scene_of(word, starts)
+        if group and (
+            scene != group_scene
+            or len(group) >= max_words
+            or word.end - group[0].start > max_seconds
+        ):
+            flush()
+        group.append(Word(text, word.start, word.end))
+        group_scene = scene
+    flush()
+    return cues
+
+
+def write_srt(words: list[Word], scenes: list[SceneAudio], out: Path) -> None:
+    """Writes a SubRip (``.srt``) file of the spoken words, numbered from 1, in UTF-8.
+
+    Cues follow :func:`srt_cues`: at most :data:`SRT_MAX_WORDS` words or
+    :data:`SRT_MAX_SECONDS` seconds each, never across a scene boundary.
+
+    Args:
+        words: Spoken words with timings, in order (the same as for :func:`write_ass`).
+        scenes: Scene timings, in order.
+        out: Destination ``.srt`` file.
+    """
+    blocks = [
+        f"{n}\n{srt_timestamp(cue.start)} --> {srt_timestamp(cue.end)}\n{cue.text}\n"
+        for n, cue in enumerate(srt_cues(words, scenes), start=1)
+    ]
+    out.write_text("\n".join(blocks), encoding="utf-8")
+    logger.debug("SRT: %d cues -> %s", len(blocks), out)
