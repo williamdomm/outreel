@@ -442,8 +442,8 @@ def unsubscribe_cmd(
 ) -> None:
     """Put an email address or domain on the suppression list.
 
-    Matching leads in sent or replied move to unsubscribed; leads in other states keep their
-    state but can no longer be drafted or approved. Nothing is sent.
+    Matching leads in approved, sent or replied move to unsubscribed; leads in other states
+    keep their state but can no longer be drafted or approved. Nothing is sent.
     """
     reason = reason.strip() if reason and reason.strip() else None
     with _store(ctx) as store:

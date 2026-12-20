@@ -172,7 +172,7 @@ sequenceDiagram
     T->>Op: buying signals escalated
 ```
 
-Lead states: `new → enriched → qualified → demoed → drafted → approved → sent → replied → won | lost | unsubscribed`, with `rejected` and `skipped` as exits. While enrich, filter, score and demo are not built, `outreel-agent draft` may also move a lead straight from `new` to `drafted`.
+Lead states: `new → enriched → qualified → demoed → drafted → approved → sent → replied → won | lost | unsubscribed`, with `rejected` and `skipped` as exits. While enrich, filter, score and demo are not built, `outreel-agent draft` may also move a lead straight from `new` to `drafted`. An `approved` lead whose address or domain is suppressed before sending moves to `unsubscribed`.
 
 ### 5.3 Provider failure
 

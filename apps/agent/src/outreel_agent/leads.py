@@ -41,7 +41,7 @@ TRANSITIONS: dict[LeadState, frozenset[LeadState]] = {
     LeadState.QUALIFIED: frozenset({LeadState.DEMOED}),
     LeadState.DEMOED: frozenset({LeadState.DRAFTED}),
     LeadState.DRAFTED: frozenset({LeadState.APPROVED, LeadState.REJECTED}),
-    LeadState.APPROVED: frozenset({LeadState.SENT}),
+    LeadState.APPROVED: frozenset({LeadState.SENT, LeadState.UNSUBSCRIBED}),
     LeadState.REJECTED: frozenset(),
     LeadState.SENT: frozenset({LeadState.REPLIED, LeadState.LOST, LeadState.UNSUBSCRIBED}),
     LeadState.REPLIED: frozenset({LeadState.WON, LeadState.LOST, LeadState.UNSUBSCRIBED}),
@@ -53,7 +53,8 @@ TRANSITIONS: dict[LeadState, frozenset[LeadState]] = {
 
 ``new -> drafted`` lets the operator draft an intro for a lead picked by hand while the
 enrich, filter, score and demo stages are not built yet; a demo made by hand can be
-attached to the draft.
+attached to the draft. ``approved -> unsubscribed`` takes an approved, not yet sent lead
+out of the send queue when its address or domain is put on the suppression list.
 """
 
 _SPACES = re.compile(r"[^\S\n\r\v\f\x1c-\x1e\x85\u2028\u2029]+")

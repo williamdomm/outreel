@@ -99,6 +99,26 @@ def test_suppress_domain_matches_website_and_email_domain(store: LeadStore) -> N
     assert not store.is_suppressed(other)
 
 
+def test_suppressed_domain_covers_subdomains(store: LeadStore) -> None:
+    [shop, mail, parent, lookalike] = store.add_many(
+        [
+            LeadInput(name="Shop", website="https://shop.acme.example/"),
+            LeadInput(name="Mail", website="other.example", email="a@mail.acme.example"),
+            LeadInput(name="Parent", website="corp.example"),
+            LeadInput(name="Lookalike", website="notacme.example"),
+        ]
+    )
+    store.suppress("acme.example")
+    store.suppress("eu.corp.example")
+    assert store.is_suppressed(shop)
+    assert store.is_suppressed(mail)
+    assert not store.is_suppressed(parent)
+    assert not store.is_suppressed(lookalike)
+    assert store.suppressions().reason(None, "a.b.acme.example") == "acme.example"
+    with pytest.raises(SuppressedLeadError, match=r"acme\.example is on the suppression list"):
+        store.add_draft(shop.id, subject="Hi", body="Body")
+
+
 def test_suppress_is_idempotent(store: LeadStore) -> None:
     first = store.suppress("acme.example", "first")
     again = store.suppress("www.ACME.example", "second")
@@ -157,6 +177,19 @@ def test_unsubscribe_email_only_moves_that_lead(db: Path) -> None:
     with LeadStore(db) as store:
         assert store.get(1).state is LeadState.SENT
         assert store.get(2).state is LeadState.UNSUBSCRIBED
+
+
+def test_unsubscribe_moves_approved_lead_out_of_the_send_queue(db: Path) -> None:
+    with LeadStore(db) as store:
+        [lead] = store.add_many([LeadInput(name="Ready", website="shop.ready.example")])
+        store.approve_draft(store.add_draft(lead.id, subject="Hi", body="Body").id)
+    result = _run(db, "unsubscribe", "ready.example")
+    assert result.exit_code == 0, result.output
+    assert "1 lead moved to unsubscribed, 0 other matching" in result.stdout
+    with LeadStore(db) as store:
+        assert store.get(lead.id).state is LeadState.UNSUBSCRIBED
+        last = store.history(lead.id)[-1]
+        assert (last.from_state, last.to_state) == (LeadState.APPROVED, LeadState.UNSUBSCRIBED)
 
 
 def test_unsubscribe_rejects_bad_value(db: Path) -> None:

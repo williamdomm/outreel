@@ -308,8 +308,9 @@ class SuppressionList:
     def reason(self, email: str | None, domain: str) -> str | None:
         """Says which entry a lead matches, or ``None`` if it matches none.
 
-        A lead matches when its email address, its website domain or its email's domain is
-        suppressed.
+        A lead matches when its email address is suppressed, or when its website domain or
+        its email's domain is a suppressed domain or a subdomain of one (suppressing
+        ``acme.example`` also covers ``shop.acme.example``).
 
         Args:
             email: The lead's email address, if any.
@@ -322,12 +323,31 @@ class SuppressionList:
             address = email.strip().lower()
             if address in self.emails:
                 return address
-        if domain in self.domains:
-            return domain
+        match = self._domain_match(domain)
+        if match is not None:
+            return match
         if email is not None:
             email_domain = _email_domain(email)
-            if email_domain is not None and email_domain in self.domains:
-                return email_domain
+            if email_domain is not None:
+                return self._domain_match(email_domain)
+        return None
+
+    def _domain_match(self, domain: str) -> str | None:
+        """Returns the suppressed domain that is ``domain`` or one of its parents, if any.
+
+        Args:
+            domain: A normalised domain, e.g. ``"shop.acme.example"``.
+
+        Returns:
+            The first suppressed domain found from ``domain`` up (``"shop.acme.example"``,
+            then ``"acme.example"``), or ``None``. Single labels such as ``"example"`` are not
+            checked; a domain is never stored as one.
+        """
+        labels = domain.split(".")
+        for start in range(len(labels) - 1):
+            candidate = ".".join(labels[start:])
+            if candidate in self.domains:
+                return candidate
         return None
 
     def matches(self, email: str | None, domain: str) -> bool:
@@ -342,7 +362,8 @@ class UnsubscribeResult:
     Attributes:
         suppression: The suppression entry (new, or the one already stored).
         created: Whether the entry was new.
-        moved: Matching leads moved from ``sent`` or ``replied`` to ``unsubscribed``.
+        moved: Matching leads moved from ``approved``, ``sent`` or ``replied`` to
+            ``unsubscribed``.
         untouched: Matching leads in any other state, left as they were.
     """
 
@@ -455,7 +476,7 @@ def _refuse_suppressed(session: Session, lead: Lead) -> None:
         )
 
 
-UNSUBSCRIBE_FROM = frozenset({LeadState.SENT, LeadState.REPLIED})
+UNSUBSCRIBE_FROM = frozenset({LeadState.APPROVED, LeadState.SENT, LeadState.REPLIED})
 """The states `LeadStore.unsubscribe` moves a matching lead out of, to ``unsubscribed``."""
 
 
@@ -841,9 +862,10 @@ class LeadStore:
     def unsubscribe(self, value: str, reason: str | None = None) -> UnsubscribeResult:
         """Suppresses an email address or domain and unsubscribes the leads it matches.
 
-        Matching leads in ``sent`` or ``replied`` move to ``unsubscribed`` with a history
-        note; matching leads in other states keep their state (the suppression list keeps
-        them from being drafted or approved). All in one transaction.
+        Matching leads in ``approved`` (an approved draft not sent yet), ``sent`` or
+        ``replied`` move to ``unsubscribed`` with a history note, so an approved lead leaves
+        the send queue; matching leads in other states keep their state (the suppression list
+        keeps them from being drafted or approved). All in one transaction.
 
         Args:
             value: An email address or a domain or website (see `suppression_key`).

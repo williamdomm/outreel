@@ -10,6 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - A cost-ledger line cut short by a crash no longer blocks the ledger after the next call: `append()` now removes an unterminated last line that is not a valid record (logging a warning) before it writes, instead of moving it onto a line of its own where every later read failed with `LedgerError` (stopping capped `generate` calls and `outreel-llm usage` until the file was edited by hand). A ledger line that is not UTF-8 text gives the one-line `LedgerError` (`... is not a valid record: not UTF-8 text`) instead of a `UnicodeDecodeError` traceback, and a last line cut inside a multi-byte character is skipped like any other cut-short line.
+- `outreel-agent unsubscribe` also takes an `approved` lead (an approved draft not sent yet) out of the send queue: it moves to `unsubscribed` with the history note, like leads in `sent` or `replied` (`approved -> unsubscribed` is new in the state diagram). Before, it stayed `approved` with no allowed move out.
+- A suppressed domain also covers its subdomains: after `outreel-agent unsubscribe acme.example`, a lead at `shop.acme.example` or with an address `@mail.acme.example` is refused by `draft` and `approve`, skipped by `leads import` and unsubscribed like the domain itself. Suppressing a subdomain does not cover its parent.
 
 ## [0.4.0] - 2026-12-20
 

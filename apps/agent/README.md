@@ -46,8 +46,8 @@ uv run outreel-agent unsubscribe shop.example                                  #
 uv run outreel-agent suppressions list                                         # every entry, oldest first
 ```
 
-- **What it blocks:** a lead is suppressed when its email address, its website domain or its email's domain is on the list. `draft` and `approve` refuse such a lead (exit 1, one line; `draft` checks before any LLM call), and `leads import` skips it. A pending draft for a lead suppressed later can still be rejected.
-- **State changes:** matching leads in `sent` or `replied` move to `unsubscribed` with a history note `unsubscribed: <value> (<reason>)`. Matching leads in other states keep their state; each is logged. Adding a value twice keeps the first entry.
+- **What it blocks:** a lead is suppressed when its email address is on the list, or when its website domain or its email's domain is a listed domain or a subdomain of one (`acme.example` also covers `shop.acme.example` and `a@mail.acme.example`). `draft` and `approve` refuse such a lead (exit 1, one line; `draft` checks before any LLM call), and `leads import` skips it. A pending draft for a lead suppressed later can still be rejected.
+- **State changes:** matching leads in `approved` (approved but not sent), `sent` or `replied` move to `unsubscribed` with a history note `unsubscribed: <value> (<reason>)`. Matching leads in other states keep their state; each is logged. Adding a value twice keeps the first entry.
 - **Values:** anything with `@` is an email address (stored lower-cased); anything else is a domain or website, normalised like lead websites (`https://www.Shop.example/` = `shop.example`). Other values exit 1 with `Not suppressed: …`. Nothing is sent by these commands.
 
 Modules: `leads` (states, allowed transitions, domain normalisation, `LeadInput`), `store` (`LeadStore`, drafts, the suppression list), `importer` (`import_csv`), `drafts` (`IntroDraft`, `draft_intro`, the template and edit checks), `settings` (`AgentSettings`), `cli`.
