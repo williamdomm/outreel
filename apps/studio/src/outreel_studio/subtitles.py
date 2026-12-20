@@ -6,6 +6,7 @@ The word being spoken is highlighted.
 from __future__ import annotations
 
 import logging
+import re
 from pathlib import Path
 
 from .layout import DEFAULT_LAYOUT, Layout
@@ -71,8 +72,30 @@ def _ts(seconds: float) -> str:
     return f"{h}:{m:02d}:{s:02d}.{cs:02d}"
 
 
-def _clean(text: str) -> str:
-    return text.replace("{", "").replace("}", "").replace("\\", "").upper()
+_LINE_BREAK = re.compile(r"\r\n|\r|\n")
+
+
+def _clean(text: str, *, breaks: bool = False) -> str:
+    r"""Makes text safe for an ASS event and upper-cases it.
+
+    Braces and backslashes are removed so the text cannot start an override
+    tag. Line breaks (``\r\n``, ``\r``, ``\n``) would end the event line and
+    drop the rest of the text, so they are replaced.
+
+    Args:
+        text: Raw headline or word text.
+        breaks: If true (headlines), each line break becomes an ASS hard break
+            ``\N``, with spaces around it and empty lines removed; if false
+            (spoken words), each line break becomes a single space.
+
+    Returns:
+        The cleaned, upper-case text.
+    """
+    text = text.replace("{", "").replace("}", "").replace("\\", "").upper()
+    if breaks:
+        lines = [line.strip() for line in _LINE_BREAK.split(text)]
+        return r"\N".join(line for line in lines if line)
+    return _LINE_BREAK.sub(" ", text)
 
 
 def write_ass(
@@ -99,7 +122,7 @@ def write_ass(
         if headline.strip():
             lines.append(
                 f"Dialogue: 1,{_ts(scene.start)},{_ts(scene.start + scene.duration)},Head,,0,0,0,,"
-                f"{POP}{_clean(headline)}\n"
+                f"{POP}{_clean(headline, breaks=True)}\n"
             )
 
     groups = [words[i : i + WORDS_PER_LINE] for i in range(0, len(words), WORDS_PER_LINE)]

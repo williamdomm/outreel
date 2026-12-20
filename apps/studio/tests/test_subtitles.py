@@ -40,6 +40,15 @@ def test_clean() -> None:
     assert _clean(r"{\b1}it's\ ok") == "B1IT'S OK"
 
 
+def test_clean_line_breaks() -> None:
+    # Spoken words: any line break becomes one space.
+    assert _clean("glow\nup") == "GLOW UP"
+    assert _clean("a\r\nb\rc") == "A B C"
+    # Headlines: line breaks become ASS hard breaks; spaces around them and empty lines go.
+    assert _clean("Glow up\nfast", breaks=True) == r"GLOW UP\NFAST"
+    assert _clean("one \r\n\r\n two\rthree\n", breaks=True) == r"ONE\NTWO\NTHREE"
+
+
 def _events(path: Path) -> list[str]:
     text = path.read_text(encoding="utf-8")
     assert text.startswith(HEADER)
@@ -140,3 +149,19 @@ def test_write_ass_uses_layout(tmp_path: Path) -> None:
     text = out.read_text(encoding="utf-8")
     assert text.startswith(header(layout=layout))
     assert "PlayResX: 1920\nPlayResY: 1080\n" in text
+
+
+def test_line_breaks_keep_one_event_per_line(tmp_path: Path) -> None:
+    words = [Word("glow\nup", 0.0, 0.4), Word("fast", 0.4, 0.8)]
+    scenes = [SceneAudio(start=0.0, duration=1.0)]
+    plain, broken = tmp_path / "plain.ass", tmp_path / "broken.ass"
+    write_ass([Word("glow up", 0.0, 0.4), Word("fast", 0.4, 0.8)], scenes, ["Glow up fast"], plain)
+    write_ass(words, scenes, ["Glow up\nfast"], broken)
+
+    events = _events(broken)
+    assert all(e.startswith("Dialogue: ") for e in events)
+    assert len(events) == len(_events(plain))
+    heads = [e for e in events if ",Head," in e]
+    assert heads == [f"Dialogue: 1,0:00:00.00,0:00:01.00,Head,,0,0,0,,{POP}GLOW UP\\NFAST"]
+    subs = [e for e in events if ",Sub," in e]
+    assert subs[0].endswith(f"{POP}{HIGHLIGHT}GLOW UP{RESET} FAST")

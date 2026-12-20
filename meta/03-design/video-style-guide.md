@@ -62,6 +62,7 @@ Sizes are in ASS script pixels: `PlayResX` / `PlayResY` are set to the canvas si
 - The font family is configurable with `OUTREEL_SUBTITLE_FONT` (default Arial Black); pick a heavy sans-serif so the outlined uppercase text stays readable.
 - Subtitles: 3 words per line; a line pops in from 80% to 100% over 90 ms.
 - Headlines: ≤ 5 words, only on scenes where they add something (usually hook and CTA).
+- A line break in a `script.json` headline (`"Glow up\nfast"`) becomes a line break on screen (an ASS `\N` hard break); spaces around it and empty lines are dropped. A line break inside spoken scene text is shown as a space in the subtitles.
 
 ## Voice
 
