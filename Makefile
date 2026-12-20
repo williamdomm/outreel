@@ -49,4 +49,4 @@ demo: ## Make the demo images and render the demo video (Edge TTS needs network)
 clean: ## Remove caches, coverage files, *_work folders and demo outputs
 	rm -rf htmlcov .coverage .coverage.* coverage.xml
 	find . -path ./.venv -prune -o -path ./.git -prune -o -type d \( -name __pycache__ -o -name .pytest_cache -o -name .mypy_cache -o -name .ruff_cache -o -name '*_work' \) -prune -exec rm -rf {} +
-	rm -f $(DEMO)/*.jpg $(DEMO)/video.mp4 $(DEMO)/video.txt
+	rm -f $(DEMO)/*.jpg $(DEMO)/video.mp4 $(DEMO)/video.txt $(DEMO)/video.srt
