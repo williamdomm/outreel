@@ -42,6 +42,8 @@ Band edges count one line of text as 1.15 × the font size. A tall photo fills t
 
 Background: the same photo, cover-fitted to the canvas, Gaussian blur 40, brightness 55%.
 
+Transparent photos (a PNG or WebP with an alpha channel, or a palette image with a transparent colour) are placed on white first: their transparent parts are white in the product and light grey in the dimmed backdrop, never black (tested in `test_visuals.py`).
+
 ## Motion
 
 - Each scene: slow zoom 1.00 → 1.08 or 1.08 → 1.00, alternating, linear over the scene.

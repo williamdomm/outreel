@@ -87,3 +87,68 @@ def test_ffmpeg_run(tmp_path: Path) -> None:
     ffmpeg.run(args, cwd=tmp_path)
     with Image.open(tmp_path / "black.png") as img:
         assert img.size == (16, 16)
+
+
+def _rgb(frame: Image.Image, xy: tuple[int, int]) -> tuple[int, int, int]:
+    """The RGB value of one pixel of an RGB frame."""
+    pixel = frame.getpixel(xy)
+    assert isinstance(pixel, tuple)
+    r, g, b = pixel[:3]
+    return r, g, b
+
+
+def _transparent_photo(mode: str) -> Image.Image:
+    """A 400 x 400 photo, fully transparent black except an opaque red 100 x 100 square."""
+    im = Image.new("RGBA", (400, 400), (0, 0, 0, 0))
+    im.paste((255, 0, 0, 255), (150, 150, 250, 250))
+    if mode == "P":
+        # Palette index 0 is the transparent black, index 1 the red.
+        pal = Image.new("P", (400, 400), 0)
+        pal.putpalette([0, 0, 0, 255, 0, 0])
+        pal.paste(1, (150, 150, 250, 250))
+        pal.info["transparency"] = 0
+        return pal
+    return im
+
+
+@pytest.mark.parametrize("mode", ["RGBA", "P"])
+def test_compose_frame_puts_transparent_photo_on_white(tmp_path: Path, mode: str) -> None:
+    src = tmp_path / "photo.png"
+    _transparent_photo(mode).save(src)
+    with Image.open(src) as check:
+        assert check.mode == mode
+        if mode == "P":
+            assert "transparency" in check.info
+    out = tmp_path / "frame.jpg"
+    visuals.compose_frame(src, out)
+    layout = layout_for(Aspect.PORTRAIT)
+    with Image.open(out) as frame:
+        cx, cy = layout.width // 2, layout.product_center_y
+        # The 400 px photo is scaled to fill the product box; the red square is its middle quarter.
+        r, g, b = _rgb(frame, (cx, cy))
+        assert r > 200
+        assert g < 60
+        assert b < 60
+        # Inside the product band but outside the square: white, not black.
+        for point in [(cx - 400, cy), (cx + 400, cy), (cx, cy - 400), (cx, cy + 400)]:
+            assert min(_rgb(frame, point)) > 235, point
+        # The dimmed backdrop is light grey, not black.
+        assert min(_rgb(frame, (5, 5))) > 100
+
+
+def test_compose_frame_keeps_opaque_photo_colours(tmp_path: Path) -> None:
+    src = tmp_path / "photo.png"
+    Image.new("RGB", (400, 400), (20, 40, 200)).save(src)
+    out = tmp_path / "frame.jpg"
+    visuals.compose_frame(src, out)
+    layout = layout_for(Aspect.PORTRAIT)
+    with Image.open(out) as frame:
+        r, g, b = _rgb(frame, (layout.width // 2, layout.product_center_y))
+        assert abs(r - 20) < 8
+        assert abs(g - 40) < 8
+        assert abs(b - 200) < 8
+        # Backdrop: the same colour at 55 % brightness.
+        r, g, b = _rgb(frame, (5, 5))
+        assert abs(r - 11) < 8
+        assert abs(g - 22) < 8
+        assert abs(b - 110) < 8

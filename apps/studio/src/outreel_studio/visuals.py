@@ -14,6 +14,9 @@ logger = logging.getLogger(__name__)
 
 FPS = 30
 
+BACKDROP_RGB = (255, 255, 255)
+"""Colour behind the transparent parts of a product photo."""
+
 
 def compose_frame(src: Path, out: Path, layout: Layout = DEFAULT_LAYOUT) -> None:
     """Fits any product photo into a frame of the layout's size without cropping the product.
@@ -22,8 +25,13 @@ def compose_frame(src: Path, out: Path, layout: Layout = DEFAULT_LAYOUT) -> None
         src: The product photo.
         out: Destination JPEG.
         layout: Canvas size and product box; 9:16 by default.
+
+    A photo with transparency (RGBA, LA, PA, or a palette or other image with a
+    `transparency` entry) is first placed on white, so its transparent parts show
+    as white in both the blurred backdrop and the product instead of black.
     """
-    img = ImageOps.exif_transpose(Image.open(src)).convert("RGB")
+    with Image.open(src) as im:
+        img = _flatten(ImageOps.exif_transpose(im))
 
     backdrop = ImageOps.fit(img, layout.size, Image.Resampling.LANCZOS).filter(
         ImageFilter.GaussianBlur(40)
@@ -39,6 +47,15 @@ def compose_frame(src: Path, out: Path, layout: Layout = DEFAULT_LAYOUT) -> None
     backdrop.paste(product, (x, y))
     backdrop.save(out, quality=95)
     logger.debug("Frame %s -> %s", src.name, out)
+
+
+def _flatten(im: Image.Image) -> Image.Image:
+    """Returns an RGB copy of the image with any transparency composited onto white."""
+    if im.mode in ("RGBA", "LA", "PA") or "transparency" in im.info:
+        rgba = im.convert("RGBA")
+        canvas = Image.new("RGBA", rgba.size, (*BACKDROP_RGB, 255))
+        return Image.alpha_composite(canvas, rgba).convert("RGB")
+    return im.convert("RGB")
 
 
 def make_clip(
