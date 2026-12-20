@@ -188,8 +188,9 @@ def test_failed_speech_is_not_cached(
 
     monkeypatch.setattr(tts, "_speak", broken)
     cache = VoiceCache(tmp_path / "cache")
-    with pytest.raises(edge_tts.exceptions.NoAudioReceived):
+    with pytest.raises(tts.VoiceoverError, match="scene 1 failed: no audio") as raised:
         tts.synthesize(["Cold all day"], VOICE, "+0%", _workdir(tmp_path, "w1"), cache=cache)
+    assert isinstance(raised.value.__cause__, edge_tts.exceptions.NoAudioReceived)
     assert not (tmp_path / "cache").exists()
 
 

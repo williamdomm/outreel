@@ -4,11 +4,15 @@ from __future__ import annotations
 
 import json
 import shutil
-from collections.abc import Callable
+import sys
+from collections.abc import AsyncGenerator, Callable
 from pathlib import Path
 from typing import Any
 
+import aiohttp
+import edge_tts
 import pytest
+from edge_tts.exceptions import NoAudioReceived
 from PIL import Image
 from typer.testing import CliRunner
 
@@ -763,3 +767,85 @@ def test_log_level_option_ignores_case(
     result = runner.invoke(cli.app, ["-v", "debug", "script", str(brief)])
     assert result.exit_code == 0, result.output
     assert no_log_setup == ["DEBUG"]
+
+
+def test_render_reports_a_voiceover_failure(monkeypatch: pytest.MonkeyPatch, brief: Path) -> None:
+    async def no_audio(self: edge_tts.Communicate) -> AsyncGenerator[dict[str, Any], None]:
+        raise NoAudioReceived("No audio was received.")
+        yield {}  # pragma: no cover - makes this an async generator
+
+    monkeypatch.setattr(edge_tts.Communicate, "stream", no_audio)
+    script = _script_file(brief.parent)
+    result = runner.invoke(cli.app, ["render", str(brief), str(script)])
+    assert result.exit_code == 1
+    # Earlier tests may leave a log handler on stderr, so only the last line is the CLI's.
+    assert (
+        result.stderr.splitlines()[-1]
+        == "Render failed: Voiceover for scene 1 failed: No audio was received."
+    )
+    assert "Traceback" not in result.output
+    assert isinstance(result.exception, SystemExit)
+    assert not brief.with_name("video.mp4").exists()
+
+
+def test_speak_scene_wraps_connection_errors(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    async def offline(text: str, voice: str, rate: str, mp3: Path) -> list[Any]:
+        raise aiohttp.ClientConnectionError("Cannot connect to host")
+
+    monkeypatch.setattr(tts, "_speak", offline)
+    with pytest.raises(tts.VoiceoverError, match=r"^Voiceover for scene 3 failed: Cannot connect"):
+        tts._speak_scene(2, "Hi", "en-US-AriaNeural", "+0%", tmp_path / "v.mp3")
+
+
+def test_render_reports_an_ffmpeg_failure(monkeypatch: pytest.MonkeyPatch, brief: Path) -> None:
+    async def silent(text: str, voice: str, rate: str, mp3: Path) -> list[Any]:
+        mp3.write_bytes(b"")
+        return []
+
+    def fail(args: list[str], cwd: Path | None = None) -> None:
+        raise RuntimeError("ffmpeg failed (1):\nInvalid data found when processing input")
+
+    monkeypatch.setattr(tts, "_speak", silent)
+    monkeypatch.setattr(ffmpeg, "run", fail)
+    script = _script_file(brief.parent)
+    result = runner.invoke(cli.app, ["render", str(brief), str(script)])
+    assert result.exit_code == 1
+    assert (
+        result.stderr.splitlines()[-1]
+        == "Render failed: ffmpeg failed (1): Invalid data found when processing input"
+    )
+    assert "Traceback" not in result.output
+
+
+def test_make_reports_a_render_failure(
+    monkeypatch: pytest.MonkeyPatch, brief: Path, fake_llm: None
+) -> None:
+    def fail(*args: Any, **kwargs: Any) -> Path:
+        raise RuntimeError("ffmpeg failed (1):\nboom")
+
+    monkeypatch.setattr(cli, "render", fail)
+    result = runner.invoke(cli.app, ["make", str(brief)])
+    assert result.exit_code == 1
+    assert result.stderr.splitlines()[-1] == "Render failed: ffmpeg failed (1): boom"
+    assert "Traceback" not in result.output
+    assert not brief.with_name("video.txt").exists()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="runs a script through its shebang line")
+def test_ffmpeg_error_output_that_is_not_utf8(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    stub = tmp_path / "ffmpeg"
+    stub.write_text(
+        f"#!{sys.executable}\n"
+        "import sys\n"
+        "sys.stderr.buffer.write(b'bad name \\xff\\xfe here\\n')\n"
+        "sys.exit(1)\n",
+        encoding="utf-8",
+    )
+    stub.chmod(0o755)
+    monkeypatch.setattr(ffmpeg, "FFMPEG", str(stub))
+    with pytest.raises(RuntimeError, match=r"^ffmpeg failed \(1\):\nbad name \ufffd\ufffd here$"):
+        ffmpeg.run(["-i", "x.mp4", "y.mp4"])

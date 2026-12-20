@@ -8,7 +8,9 @@ import wave
 from dataclasses import dataclass
 from pathlib import Path
 
+import aiohttp
 import edge_tts
+from edge_tts.exceptions import EdgeTTSException
 
 from . import ffmpeg
 from .voicecache import VoiceCache
@@ -17,6 +19,10 @@ logger = logging.getLogger(__name__)
 
 SAMPLE_RATE = 44100
 GAP_SECONDS = 0.25  # silence after each scene
+
+
+class VoiceoverError(RuntimeError):
+    """Edge TTS could not speak a scene (service error, network failure or a file error)."""
 
 
 @dataclass
@@ -58,6 +64,32 @@ async def _speak(text: str, voice: str, rate: str, mp3: Path) -> list[tuple[str,
                 start = chunk["offset"] / 1e7  # 100-ns ticks
                 words.append((chunk["text"], start, start + chunk["duration"] / 1e7))
     return words
+
+
+def _speak_scene(
+    index: int, text: str, voice: str, rate: str, mp3: Path
+) -> list[tuple[str, float, float]]:
+    """Speaks one scene with Edge TTS.
+
+    Args:
+        index: The scene's position, from 0.
+        text: What the voice says.
+        voice: Edge TTS voice name.
+        rate: Edge TTS speaking rate.
+        mp3: Where the speech is written.
+
+    Returns:
+        Each spoken word with its start and end in seconds from the start of the scene.
+
+    Raises:
+        VoiceoverError: Edge TTS failed, the connection failed or the file could not be
+            written.
+    """
+    try:
+        return asyncio.run(_speak(text, voice, rate, mp3))
+    except (EdgeTTSException, aiohttp.ClientError, OSError) as e:
+        reason = str(e).strip() or type(e).__name__
+        raise VoiceoverError(f"Voiceover for scene {index + 1} failed: {reason}") from e
 
 
 def _decode(mp3: Path, wav: Path) -> None:
@@ -102,6 +134,7 @@ def synthesize(
         The full voice track (``voice.wav``), each scene's timing, and every word's timing.
 
     Raises:
+        VoiceoverError: Edge TTS could not speak a scene.
         RuntimeError: ffmpeg failed to convert a newly spoken scene's audio.
     """
     scenes: list[SceneAudio] = []
@@ -132,7 +165,7 @@ def synthesize(
             scene_words = cached
         else:
             logger.debug("Scene %d: speaking %d characters", i + 1, len(text))
-            scene_words = asyncio.run(_speak(text, voice, rate, mp3))
+            scene_words = _speak_scene(i, text, voice, rate, mp3)
             _decode(mp3, wav)
             if cache is not None:
                 cache.put(text, voice, rate, mp3, scene_words)

@@ -41,11 +41,22 @@ def run(args: list[str], cwd: Path | None = None) -> None:
         cwd: Working directory for relative paths in ``args``.
 
     Raises:
-        RuntimeError: ffmpeg exited with a non-zero status; the message holds its stderr.
+        RuntimeError: ffmpeg exited with a non-zero status; the message holds its stderr,
+            decoded as UTF-8 with undecodable bytes replaced.
     """
     cmd = [FFMPEG, "-hide_banner", "-loglevel", "error", "-y", *args]
     logger.debug("ffmpeg %s", " ".join(args))
-    result = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, check=False)
+    # ffmpeg writes UTF-8 (file names, metadata) whatever the locale; a byte that is not
+    # UTF-8 is replaced so it cannot hide the real error behind a UnicodeDecodeError.
+    result = subprocess.run(
+        cmd,
+        cwd=cwd,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        check=False,
+    )
     if result.returncode != 0:
         raise RuntimeError(f"ffmpeg failed ({result.returncode}):\n{result.stderr.strip()}")
 

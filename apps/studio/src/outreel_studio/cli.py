@@ -227,7 +227,8 @@ def _render(
         use_cache: Reuse and store per-scene voiceovers.
 
     Raises:
-        typer.Exit: The script does not fit the images (status 1).
+        typer.Exit: The script does not fit the images, or the voiceover or ffmpeg
+            failed (status 1, one line on stderr).
     """
     try:
         render(
@@ -241,6 +242,8 @@ def _render(
         )
     except ValueError as e:
         raise _fail(str(e)) from e
+    except RuntimeError as e:
+        raise _fail(f"Render failed: {_reason(e)}") from e
     typer.echo(f"Video: {out}")
     typer.echo(f"Caption: {_write_post(script, out)}")
 
