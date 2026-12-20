@@ -48,7 +48,7 @@ FR-L6 note: providers with `kind = "openrouter"` are built as Pydantic AI's `Ope
 
 | ID | Requirement | Priority | Status |
 |---|---|---|---|
-| FR-A1 | Import leads from CSV and exports of analytics tools. Done: `outreel-agent leads import <csv>` reads `name`, `website` and optional `email`, `niche` columns, validates each row (a `name` or `niche` with a line break or another control or format character, such as a zero-width space, is invalid; tabs and other runs of whitespace become one space), skips a row whose normalised website domain is already stored or repeats an earlier row, and reports imported, duplicate and invalid rows (with line numbers); other columns are not stored. Exports of analytics tools: not yet | M | 🚧 |
+| FR-A1 | Import leads from CSV and exports of analytics tools. Done: `outreel-agent leads import <csv>` reads `name`, `website` and optional `email`, `niche` columns from a comma-, semicolon- or tab-separated file (delimiter detected), validates each row (a `name` or `niche` with a line break or another control or format character, such as a zero-width space, is invalid; tabs and other runs of whitespace become one space), skips a row whose normalised website domain is already stored or repeats an earlier row, and reports imported, duplicate and invalid rows (with line numbers); other columns are not stored. Exports of analytics tools: not yet | M | 🚧 |
 | FR-A2 | Enrich a lead from its public website: products, images, public contact | M | ⏳ |
 | FR-A3 | Rule-based filter: niche, has contact, not contacted before, not unsubscribed | M | ⏳ |
 | FR-A4 | Score leads and pick the product to demo (LLM, `lead_score`) | S | ⏳ |

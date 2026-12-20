@@ -5,6 +5,10 @@ optional. Header names ignore case and surrounding spaces, and a UTF-8 byte orde
 Excel writes) is accepted. Other columns are not stored: the store keeps public business
 contact data only.
 
+Cells may be separated by commas, semicolons (Excel in locales with a decimal comma) or tabs.
+The delimiter is detected with `csv.Sniffer` from the start of the file; when it cannot be
+detected, commas are assumed.
+
 Each row is checked with `outreel_agent.leads.LeadInput`. A row whose website domain is
 already in the store, or appears on an earlier row of the same file, is a duplicate. Valid
 new rows are added in one transaction, so an import adds all of them or nothing.
@@ -30,6 +34,38 @@ REQUIRED_COLUMNS = ("name", "website")
 
 OPTIONAL_COLUMNS = ("email", "niche")
 """Columns read when present."""
+
+
+SNIFF_BYTES = 8192
+"""How much of the file (in characters) is used to detect the delimiter."""
+
+DELIMITERS = ",;\t"
+"""The delimiters `import_csv` recognises."""
+
+
+def _delimiter(text: str) -> str:
+    """Detects the cell delimiter from the start of the text with `csv.Sniffer`.
+
+    Only whole lines of the first `SNIFF_BYTES` characters are looked at, so a line cut short
+    does not skew the guess. Only the delimiter is taken from the sniffed dialect; quoting
+    stays Excel's (``"`` quotes, ``""`` for a quote inside a cell), because a sample without
+    quotes would otherwise turn doubled quotes off for the rest of the file.
+
+    Args:
+        text: The decoded file contents.
+
+    Returns:
+        ``,``, ``;`` or a tab; ``,`` when no delimiter can be detected.
+    """
+    sample = text[:SNIFF_BYTES]
+    if len(text) > SNIFF_BYTES and "\n" in sample:
+        sample = sample[: sample.rindex("\n")]
+    try:
+        delimiter = csv.Sniffer().sniff(sample, delimiters=DELIMITERS).delimiter
+    except csv.Error:
+        delimiter = ","
+    logger.debug("CSV delimiter: %r", delimiter)
+    return delimiter
 
 
 class CsvFormatError(ValueError):
@@ -79,6 +115,8 @@ def _reason(error: ValidationError) -> str:
 def import_csv(path: Path, store: LeadStore) -> ImportReport:
     """Imports leads from a CSV file into the store.
 
+    The delimiter (comma, semicolon or tab) is detected from the start of the file.
+
     Args:
         path: The CSV file.
         store: Where the leads go.
@@ -97,7 +135,7 @@ def import_csv(path: Path, store: LeadStore) -> ImportReport:
     except UnicodeDecodeError as exc:
         raise CsvFormatError(f"{path} is not UTF-8 text.") from exc
 
-    reader = csv.reader(io.StringIO(text, newline=""), strict=True)
+    reader = csv.reader(io.StringIO(text, newline=""), delimiter=_delimiter(text), strict=True)
     try:
         rows = [(reader.line_num, row) for row in reader]
     except csv.Error as exc:

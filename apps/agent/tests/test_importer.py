@@ -87,6 +87,47 @@ def test_excel_byte_order_mark(tmp_path: Path, store: LeadStore) -> None:
     assert len(import_csv(path, store).imported) == 1
 
 
+ROWS = [
+    ["name", "website", "email", "niche"],
+    ["Acme Shop", "https://acme.example", "hello@acme.example", "skincare"],
+    ["Bottle Co", "bottle.example", "", "drinks"],
+    ["Cafe 1,5", "cafe.example", "", ""],
+]
+
+
+@pytest.mark.parametrize("delimiter", [",", ";", "\t"])
+def test_comma_semicolon_and_tab_files_import_the_same_leads(
+    tmp_path: Path, store: LeadStore, delimiter: str
+) -> None:
+    lines = [delimiter.join(f'"{cell}"' if "," in cell else cell for cell in row) for row in ROWS]
+    path = write_csv(tmp_path / "l.csv", "\n".join(lines) + "\n")
+    report = import_csv(path, store)
+    assert [(lead.name, lead.domain, lead.email, lead.niche) for lead in report.imported] == [
+        ("Acme Shop", "acme.example", "hello@acme.example", "skincare"),
+        ("Bottle Co", "bottle.example", None, "drinks"),
+        ("Cafe 1,5", "cafe.example", None, None),
+    ]
+    assert report.invalid == []
+    assert report.ignored_columns == []
+
+
+def test_semicolon_inside_quotes_stays_in_the_cell(tmp_path: Path, store: LeadStore) -> None:
+    path = write_csv(
+        tmp_path / "l.csv",
+        'name;website\n"Shop; Cafe";shop.example\nBar;bar.example\n',
+    )
+    names = [lead.name for lead in import_csv(path, store).imported]
+    assert names == ["Shop; Cafe", "Bar"]
+
+
+def test_doubled_quotes_after_the_sniffed_sample(tmp_path: Path, store: LeadStore) -> None:
+    filler = "".join(f"Shop {i};s{i}.example\n" for i in range(600))
+    path = write_csv(
+        tmp_path / "l.csv", f'name;website\n{filler}"The ""Best"" Shop";best.example\n'
+    )
+    assert import_csv(path, store).imported[-1].name == 'The "Best" Shop'
+
+
 @pytest.mark.parametrize(
     ("content", "message"),
     [

@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `outreel-agent leads import` reads semicolon- and tab-separated CSV files (as Excel saves them in locales with a decimal comma, or as tab-separated text) as well as comma-separated ones: the delimiter is detected with `csv.Sniffer` from the first 8 KB of the file and logged at DEBUG; when it cannot be detected, commas are assumed. Quoting stays Excel's, so a quoted `;` stays inside its cell.
+
 ### Fixed
 
 - `outreel-studio` reads a `product.json` or `script.json` saved with a UTF-8 byte order mark (as some Windows editors do). A brief or script in another encoding (such as Windows-1252) no longer ends in a traceback: `script`, `render` (also `--dry-run`) and `make` exit 1 with one line, `<path> is not UTF-8 text`, and `batch` reports that job as failed with the same reason and renders the others.
