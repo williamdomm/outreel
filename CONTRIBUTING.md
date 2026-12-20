@@ -100,6 +100,10 @@ When code and docs disagree, the pull request that changes the code also fixes t
 
 User-visible changes are listed in [`CHANGELOG.md`](CHANGELOG.md) under `## [Unreleased]`, in the [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) sections (`Added`, `Changed`, `Deprecated`, `Removed`, `Fixed`, `Security`). Releases follow [Semantic Versioning](https://semver.org/).
 
+### Releasing
+
+A release bumps `version` in all four `pyproject.toml` files (the root and the three workspace packages) to the same value, renames `## [Unreleased]` to `## [X.Y.Z] - YYYY-MM-DD` with a fresh empty `## [Unreleased]` above it, and updates the link references at the bottom (`[Unreleased]: .../compare/vX.Y.Z...HEAD` and a new `[X.Y.Z]: ...` line). `tests/test_release_metadata.py` (part of `uv run pytest`) fails when the versions differ or the CHANGELOG heading or links for the current version are missing.
+
 ## Conduct and security
 
 Everyone taking part follows the [Code of Conduct](CODE_OF_CONDUCT.md). Report vulnerabilities privately as described in [SECURITY.md](SECURITY.md), not in public issues.
