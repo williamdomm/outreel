@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import logging
+import os
 from collections.abc import Iterable
 from datetime import UTC, date, datetime
 from pathlib import Path
+from typing import BinaryIO
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_serializer
 
@@ -75,39 +77,85 @@ class UsageRecord(BaseModel):
 def append(path: Path, record: UsageRecord) -> None:
     """Appends one record to the ledger, creating the file and its folder if needed.
 
+    A last line with no trailing newline is an earlier append cut short (a crash mid-write).
+    When it is not a valid record it is cut off the file with a warning, so the new record
+    starts a clean line and later reads do not find a damaged line in the middle; when it is
+    a valid record, only the missing newline is added.
+
     Args:
         path: The ledger file.
         record: The record to write.
     """
     path.parent.mkdir(parents=True, exist_ok=True)
-    # After an append cut short, start on a fresh line so the new record stays readable.
-    lead = "\n" if _ends_mid_line(path) else ""
-    with path.open("a", encoding="utf-8") as f:
-        f.write(lead + record.model_dump_json() + "\n")
+    # "a+b": writes always go to the end, and the file can still be read and truncated.
+    with path.open("a+b") as f:
+        lead = _settle_tail(f, path)
+        f.write(lead + record.model_dump_json().encode("utf-8") + b"\n")
 
 
-def _ends_mid_line(path: Path) -> bool:
-    """Tells whether a non-empty file lacks a trailing newline.
+_NEWLINES = (b"\n", b"\r")
+"""The line ends the ledger may use."""
+
+_TAIL_CHUNK = 4096
+"""Bytes read at a time while looking back for the start of the last line."""
+
+
+def _settle_tail(f: BinaryIO, path: Path) -> bytes:
+    """Deals with an unterminated last line before an append.
 
     Args:
-        path: The file to check; a missing file counts as not mid-line.
+        f: The ledger, open for reading and appending in binary mode.
+        path: The ledger file, for the warning.
 
     Returns:
-        ``True`` when the last byte is not a line break.
+        The bytes to write before the new record: a newline when the unterminated last line
+        is a valid record, otherwise nothing (an invalid one is truncated away).
     """
-    if not path.exists() or path.stat().st_size == 0:
-        return False
-    with path.open("rb") as f:
-        f.seek(-1, 2)
-        return f.read(1) not in (b"\n", b"\r")
+    size = f.seek(0, os.SEEK_END)
+    if size == 0:
+        return b""
+    f.seek(size - 1)
+    if f.read(1) in _NEWLINES:
+        return b""
+    start = size
+    tail = b""
+    while start > 0:
+        step = min(_TAIL_CHUNK, start)
+        start -= step
+        f.seek(start)
+        chunk = f.read(step)
+        cut = max(chunk.rfind(b"\n"), chunk.rfind(b"\r"))
+        if cut >= 0:
+            start += cut + 1
+            tail = chunk[cut + 1 :] + tail
+            break
+        tail = chunk + tail
+    if _parse(tail) is not None:
+        return b"\n"
+    f.truncate(start)
+    logger.warning(
+        "Ledger %s ended in an incomplete record (%d bytes); removed it before appending",
+        path,
+        len(tail),
+    )
+    return b""
+
+
+def _parse(line: bytes) -> UsageRecord | None:
+    """Parses one ledger line, or returns ``None`` when it is not a valid UTF-8 record."""
+    try:
+        return UsageRecord.model_validate_json(line.decode("utf-8"))
+    except (UnicodeDecodeError, ValidationError):
+        return None
 
 
 def read(path: Path) -> list[UsageRecord]:
     """Reads every record from the ledger.
 
     Blank lines are skipped. A last line that has no trailing newline and does not parse is
-    taken as an append cut short (a crash mid-write): it is skipped with a warning. Any other
-    line that does not parse is an error, so spending caps never silently undercount.
+    taken as an append cut short (a crash mid-write): it is skipped with a warning, and the
+    next `append` removes it. Any other line that does not parse, or is not UTF-8 text, is
+    an error, so spending caps never silently undercount.
 
     Args:
         path: The ledger file.
@@ -120,24 +168,24 @@ def read(path: Path) -> list[UsageRecord]:
     """
     if not path.exists():
         return []
-    text = path.read_text(encoding="utf-8")
-    lines = text.splitlines()
-    truncated_tail = bool(text) and not text.endswith(("\n", "\r"))
+    data = path.read_bytes()
+    lines = data.splitlines()
+    truncated_tail = bool(data) and not data.endswith(_NEWLINES)
     records: list[UsageRecord] = []
-    for number, line in enumerate(lines, start=1):
-        if not line.strip():
-            continue
+    for number, raw in enumerate(lines, start=1):
         try:
+            line = raw.decode("utf-8")
+            if not line.strip():
+                continue
             records.append(UsageRecord.model_validate_json(line))
-        except ValidationError as e:
+        except (UnicodeDecodeError, ValidationError) as e:
             if truncated_tail and number == len(lines):
                 logger.warning(
                     "Ledger %s line %d is an incomplete last record; skipped it", path, number
                 )
                 continue
-            raise LedgerError(
-                f"Ledger {path} line {number} is not a valid record: {_reason(e)}"
-            ) from e
+            reason = _reason(e) if isinstance(e, ValidationError) else "not UTF-8 text"
+            raise LedgerError(f"Ledger {path} line {number} is not a valid record: {reason}") from e
     return records
 
 

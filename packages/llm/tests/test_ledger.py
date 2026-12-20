@@ -135,14 +135,68 @@ def test_truncated_last_line_is_skipped_with_warning(
     assert "line 2" in caplog.text
 
 
-def test_append_after_truncated_line_starts_a_new_line(tmp_path: Path) -> None:
+def test_append_after_truncated_line_drops_the_fragment(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    path = tmp_path / "usage.jsonl"
+    first = UsageRecord(task="t", model="m", cost_usd=0.25)
+    append(path, first)
+    path.write_bytes(path.read_bytes() + first.model_dump_json().encode()[:20])  # a crash
+    assert read(path) == [first]
+    second = UsageRecord(task="u", model="m")
+    with caplog.at_level(logging.WARNING, logger="outreel_llm.ledger"):
+        append(path, second)
+    assert "incomplete record" in caplog.text
+    assert str(path) in caplog.text
+    assert path.read_text() == f"{first.model_dump_json()}\n{second.model_dump_json()}\n"
+    third = UsageRecord(task="v", model="m")
+    append(path, third)
+    assert read(path) == [first, second, third]
+
+
+def test_append_after_lone_truncated_line(tmp_path: Path) -> None:
     path = tmp_path / "usage.jsonl"
     path.write_text('{"task": "t", "mod')
     row = UsageRecord(task="u", model="m")
     append(path, row)
-    assert path.read_text().splitlines()[1] == row.model_dump_json()
-    with pytest.raises(LedgerError, match="line 1 is not a valid record"):
+    assert read(path) == [row]
+
+
+def test_append_keeps_a_valid_unterminated_last_record(tmp_path: Path) -> None:
+    path = tmp_path / "usage.jsonl"
+    first = UsageRecord(task="t", model="m")
+    path.write_text(first.model_dump_json())  # written by hand without a newline
+    second = UsageRecord(task="u", model="m")
+    append(path, second)
+    assert read(path) == [first, second]
+
+
+def test_append_finds_the_tail_across_read_chunks(tmp_path: Path) -> None:
+    path = tmp_path / "usage.jsonl"
+    first = UsageRecord(task="t", model="m")
+    append(path, first)
+    path.write_bytes(path.read_bytes() + b"x" * 10_000)  # a long cut-short line
+    second = UsageRecord(task="u", model="m")
+    append(path, second)
+    assert read(path) == [first, second]
+
+
+def test_non_utf8_middle_line_raises(tmp_path: Path) -> None:
+    path = tmp_path / "usage.jsonl"
+    row = UsageRecord(task="t", model="m").model_dump_json().encode()
+    path.write_bytes(row + b"\n\xff\xfe\n" + row + b"\n")
+    with pytest.raises(LedgerError, match="line 2 is not a valid record: not UTF-8 text"):
         read(path)
+
+
+def test_last_line_cut_inside_a_character_is_skipped(tmp_path: Path) -> None:
+    path = tmp_path / "usage.jsonl"
+    row = UsageRecord(task="t", model="m")
+    append(path, row)
+    path.write_bytes(path.read_bytes() + '{"task": "caf\u00e9'.encode()[:-1])
+    assert read(path) == [row]
+    append(path, row)
+    assert read(path) == [row, row]
 
 
 @pytest.mark.parametrize(
