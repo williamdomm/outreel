@@ -172,3 +172,29 @@ def test_help_lists_commands() -> None:
     assert result.exit_code == 0
     for command in ("import", "list", "show"):
         assert command in result.stdout
+
+
+def test_unknown_log_level_in_environment(
+    monkeypatch: pytest.MonkeyPatch, db: Path, no_log_setup: list[str]
+) -> None:
+    monkeypatch.setenv("OUTREEL_LOG_LEVEL", "loud")
+    result = runner.invoke(cli.app, ["--db", str(db), "leads", "list"])
+    assert result.exit_code == 1
+    assert result.stderr == (
+        "OUTREEL_LOG_LEVEL must be one of DEBUG, INFO, WARNING, ERROR, CRITICAL (got 'loud').\n"
+    )
+    assert "Traceback" not in result.output
+    assert no_log_setup == []
+
+
+def test_unknown_log_level_option(db: Path, no_log_setup: list[str]) -> None:
+    result = runner.invoke(cli.app, ["-v", "loud", "--db", str(db), "leads", "list"])
+    assert result.exit_code == 2
+    assert "loud" in result.output
+    assert no_log_setup == []
+
+
+def test_log_level_option_ignores_case(db: Path, no_log_setup: list[str]) -> None:
+    result = runner.invoke(cli.app, ["-v", "debug", "--db", str(db), "leads", "list"])
+    assert result.exit_code == 0, result.output
+    assert no_log_setup == ["DEBUG"]

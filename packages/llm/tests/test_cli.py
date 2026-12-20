@@ -271,3 +271,13 @@ def test_usage_json_empty() -> None:
     data = json.loads(result.stdout)
     assert data["groups"] == []
     assert data["total"] == {"calls": 0, "input_tokens": 0, "output_tokens": 0, "cost_usd": 0.0}
+
+
+def test_unknown_log_level_in_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("OUTREEL_LOG_LEVEL", "loud")
+    result = runner.invoke(app, ["check"])
+    assert result.exit_code == 1
+    assert result.stderr == (
+        "OUTREEL_LOG_LEVEL must be one of DEBUG, INFO, WARNING, ERROR, CRITICAL (got 'loud').\n"
+    )
+    assert "Traceback" not in result.output

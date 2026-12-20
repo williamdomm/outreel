@@ -44,7 +44,7 @@ except LLMError as e:  # every model failed, or no valid output came back
 | `BudgetExceeded` | Subclass of `LLMError`: a `[limits]` daily cap is reached, so no model was called. Carries `task`, `scope` (`"daily"` or `"task"`), `spent_usd` and `cap_usd`. |
 | `ConfigError` | A `ValueError` from `LLM.load`: `config/llm.toml` is missing, not valid TOML (the message gives the line) or fails validation (errors summarised as `location: message`). The message is one line naming the file. |
 | `UsageRecord` | One ledger row (task, model alias, model id, provider, tokens, cost, seconds, time). |
-| `configure_logging(level)` | Rich log handler on stderr, for command lines; the library itself only logs through `logging.getLogger(__name__)`. |
+| `configure_logging(level)` | Rich log handler on stderr at a `LogLevel` (or its name in any letter case), for command lines; the library itself only logs through `logging.getLogger(__name__)`. |
 
 ### Testing code that calls the gateway
 
@@ -70,7 +70,7 @@ Use `pydantic_ai.models.function.FunctionModel` when a test needs to control the
 
 Unknown keys are errors. `base_url` is always passed to the client, so `ANTHROPIC_BASE_URL` or `OPENAI_BASE_URL` set in the shell never change where requests go.
 
-Settings (environment or `.env`): `OUTREEL_LLM_CONFIG` (config path), `OUTREEL_LOG_LEVEL` (default `INFO`).
+Settings (environment or `.env`): `OUTREEL_LLM_CONFIG` (config path), `OUTREEL_LOG_LEVEL` (`DEBUG`, `INFO`, `WARNING`, `ERROR` or `CRITICAL` in any letter case; default `INFO`; any other value exits 1 with one line).
 
 ## Command line
 

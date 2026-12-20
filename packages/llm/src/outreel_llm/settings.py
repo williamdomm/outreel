@@ -12,8 +12,10 @@ from collections.abc import Iterable
 from pathlib import Path
 
 from dotenv import dotenv_values
-from pydantic import SecretStr
+from pydantic import SecretStr, ValidationError
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+from .log import LogLevel
 
 ENV_FILE = Path(".env")
 """Name of the dotenv file read from the repository root and the working directory."""
@@ -24,7 +26,8 @@ class Settings(BaseSettings):
 
     Attributes:
         llm_config: Path of the LLM config file (``OUTREEL_LLM_CONFIG``); searched for when unset.
-        log_level: Logging level for the command lines (``OUTREEL_LOG_LEVEL``).
+        log_level: Logging level for the command lines (``OUTREEL_LOG_LEVEL``), one of the
+            `LogLevel` names in any letter case.
     """
 
     model_config = SettingsConfigDict(
@@ -32,7 +35,51 @@ class Settings(BaseSettings):
     )
 
     llm_config: Path | None = None
-    log_level: str = "INFO"
+    log_level: LogLevel = LogLevel.INFO
+
+
+class SettingsError(ValueError):
+    """An ``OUTREEL_*`` setting has a value that is not allowed.
+
+    The message is one line that names the variable, ready to show to a user.
+    """
+
+
+def load_settings() -> Settings:
+    """Reads `Settings`, turning a bad value into a one-line `SettingsError`.
+
+    Returns:
+        The settings.
+
+    Raises:
+        SettingsError: A variable has a value that is not allowed, e.g.
+            ``OUTREEL_LOG_LEVEL=loud``.
+    """
+    try:
+        return Settings()
+    except ValidationError as e:
+        raise SettingsError(_describe(e)) from e
+
+
+def _describe(error: ValidationError) -> str:
+    """Formats settings validation errors as one line naming each variable.
+
+    Args:
+        error: The Pydantic validation error from `Settings`.
+
+    Returns:
+        E.g. ``"OUTREEL_LOG_LEVEL must be one of DEBUG, INFO, WARNING, ERROR, CRITICAL
+        (got 'loud')."``.
+    """
+    items = []
+    for err in error.errors():
+        field = str(err["loc"][0]) if err["loc"] else ""
+        var = f"OUTREEL_{field.upper()}"
+        if field == "log_level":
+            items.append(f"{var} must be one of {LogLevel.choices()} (got {err['input']!r}).")
+        else:
+            items.append(f"{var}: {err['msg']}.")
+    return " ".join(items)
 
 
 def env_files(repo_root: Path | None) -> list[Path]:

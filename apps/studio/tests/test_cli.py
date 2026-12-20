@@ -699,3 +699,30 @@ def test_aspect_reaches_frames_clips_and_subtitles(
     assert all(":s=1080x1080:" in vf for vf in clip_filters)
     subs = (work / "subs.ass").read_text(encoding="utf-8")
     assert "PlayResX: 1080\nPlayResY: 1080\n" in subs
+
+
+def test_unknown_log_level_in_environment(
+    monkeypatch: pytest.MonkeyPatch, brief: Path, no_log_setup: list[str]
+) -> None:
+    monkeypatch.setenv("OUTREEL_LOG_LEVEL", "loud")
+    result = runner.invoke(cli.app, ["script", str(brief)])
+    assert result.exit_code == 1
+    assert result.stderr.startswith("OUTREEL_LOG_LEVEL must be one of DEBUG, INFO, WARNING")
+    assert "Traceback" not in result.output
+    assert no_log_setup == []
+    assert not brief.with_name("script.json").exists()
+
+
+def test_unknown_log_level_option(brief: Path, no_log_setup: list[str]) -> None:
+    result = runner.invoke(cli.app, ["-v", "loud", "script", str(brief)])
+    assert result.exit_code == 2
+    assert "loud" in result.output
+    assert no_log_setup == []
+
+
+def test_log_level_option_ignores_case(
+    brief: Path, no_log_setup: list[str], fake_llm: None
+) -> None:
+    result = runner.invoke(cli.app, ["-v", "debug", "script", str(brief)])
+    assert result.exit_code == 0, result.output
+    assert no_log_setup == ["DEBUG"]

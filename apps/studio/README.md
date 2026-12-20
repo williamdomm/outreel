@@ -63,7 +63,7 @@ uv run outreel-studio render apps/studio/examples/demo/product.json apps/studio/
 | `make` | `BRIEF` | `-o/--out` video, `--music` file, `--voice NAME`, `--rate ±N%`, `--aspect`, `--no-cache` (as for `render`; the saved `script.json` keeps the generated values). The script is always written to `script.json` next to the brief. |
 | `voices` | none | `--locale` a locale (`en-US`) or a language (`en`), case ignored; `--gender Female\|Male`. Prints a table of Edge TTS voice names (for `--voice` and `script.json`'s `voice`), gender, locale and personalities, sorted by name. Needs network. |
 
-Global option, placed before the command: `-v/--log-level LEVEL` (for example `uv run outreel-studio -v DEBUG render …`). Without it the level comes from `OUTREEL_LOG_LEVEL`, default `INFO`.
+Global option, placed before the command: `-v/--log-level LEVEL` (for example `uv run outreel-studio -v DEBUG render …`). Without it the level comes from `OUTREEL_LOG_LEVEL`, default `INFO`. Levels are `DEBUG`, `INFO`, `WARNING`, `ERROR` and `CRITICAL`, in any letter case; any other value is an error.
 
 - **stdout:** result paths only (`Image: …`, `Brief: …`, `Script: …`, `Video: …`, `Caption: …`), or for `batch` the summary table and totals line, or for `render --dry-run` the scene table, an `Output: ASPECT, WxH` line and an `Estimated total: N s (S scenes, VOICE at RATE)` line. The estimate is about 2.6 words per second at `+0%`, scaled by the rate (`+8%` is 8 % faster), plus the 0.25 s pause after each scene; real Edge TTS timing differs by voice and text.
 - **stderr:** progress and diagnostics as log lines through Rich (`1/4 Voiceover…` to `4/4 Final render…`, one line per LLM call with model, tokens and cost).

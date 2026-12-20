@@ -8,7 +8,7 @@ from typing import Annotated, Any, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
-from .settings import Settings
+from .settings import SettingsError, load_settings
 
 CONFIG_NAME = Path("config") / "llm.toml"
 """Where the config file lives, relative to the repository root."""
@@ -270,9 +270,12 @@ def find_config(start: Path | None = None) -> Path:
         The path of the config file.
 
     Raises:
-        ConfigError: No config file was found.
+        ConfigError: No config file was found, or an ``OUTREEL_*`` setting is invalid.
     """
-    override = Settings().llm_config
+    try:
+        override = load_settings().llm_config
+    except SettingsError as e:
+        raise ConfigError(str(e)) from e
     if override is not None:
         return override
     here = (start or Path.cwd()).resolve()

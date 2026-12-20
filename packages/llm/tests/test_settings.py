@@ -4,7 +4,14 @@ from pathlib import Path
 
 import pytest
 
-from outreel_llm.settings import Settings, env_files, resolve_api_key
+from outreel_llm import LogLevel
+from outreel_llm.settings import (
+    Settings,
+    SettingsError,
+    env_files,
+    load_settings,
+    resolve_api_key,
+)
 
 
 def test_key_from_environment(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -63,3 +70,17 @@ def test_settings_from_env_and_dotenv(monkeypatch: pytest.MonkeyPatch) -> None:
     settings = Settings()
     assert settings.llm_config == Path("/x/llm.toml")
     assert settings.log_level == "DEBUG"
+
+
+def test_log_level_is_parsed_in_any_case(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("OUTREEL_LOG_LEVEL", "warning")
+    assert load_settings().log_level is LogLevel.WARNING
+
+
+def test_unknown_log_level_is_one_line_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("OUTREEL_LOG_LEVEL", "loud")
+    with pytest.raises(SettingsError) as info:
+        load_settings()
+    assert str(info.value) == (
+        "OUTREEL_LOG_LEVEL must be one of DEBUG, INFO, WARNING, ERROR, CRITICAL (got 'loud')."
+    )

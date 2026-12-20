@@ -18,8 +18,8 @@ from rich.console import Console
 from rich.table import Table
 from rich.text import Text
 
-from outreel_llm import ConfigError, LLMError, configure_logging
-from outreel_llm.settings import Settings
+from outreel_llm import ConfigError, LLMError, LogLevel, configure_logging
+from outreel_llm.settings import SettingsError, load_settings
 
 from . import webpage
 from .batch import Job, find_jobs, is_up_to_date
@@ -293,17 +293,23 @@ def _show_plan(script: Script, images: list[Path], aspect: Aspect) -> None:
 @app.callback()
 def _main(
     log_level: Annotated[
-        str | None,
+        LogLevel | None,
         typer.Option(
             "--log-level",
             "-v",
-            help="Logging level, e.g. DEBUG or WARNING (default: $OUTREEL_LOG_LEVEL or INFO).",
+            help="Logging level, in any letter case (default: $OUTREEL_LOG_LEVEL or INFO).",
             show_default=False,
+            case_sensitive=False,
         ),
     ] = None,
 ) -> None:
     """Product brief + photos -> promo video (9:16, 1:1 or 16:9)."""
-    configure_logging(log_level or Settings().log_level)
+    try:
+        settings = load_settings()
+    except SettingsError as e:
+        typer.echo(str(e), err=True)
+        raise typer.Exit(code=1) from e
+    configure_logging(log_level or settings.log_level)
 
 
 def _write_variants(product: Product, count: int, folder: Path) -> list[Path]:

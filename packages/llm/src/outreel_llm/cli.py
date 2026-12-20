@@ -17,7 +17,7 @@ from . import ledger
 from .config import DEFAULT_ROUTE, ConfigError
 from .gateway import LLM, LLMError
 from .log import configure_logging
-from .settings import Settings
+from .settings import SettingsError, load_settings
 
 app = typer.Typer(
     name="outreel-llm",
@@ -54,7 +54,12 @@ def _load() -> LLM:
 @app.callback()
 def _main() -> None:
     """Inspect LLM providers, routes and spending (config/llm.toml)."""
-    configure_logging(Settings().log_level)
+    try:
+        settings = load_settings()
+    except SettingsError as e:
+        typer.echo(str(e), err=True)
+        raise typer.Exit(code=1) from e
+    configure_logging(settings.log_level)
 
 
 @app.command()

@@ -19,8 +19,8 @@ from rich.console import Console
 from rich.table import Table
 from rich.text import Text
 
-from outreel_llm import ConfigError, LLMError, configure_logging
-from outreel_llm.settings import Settings
+from outreel_llm import ConfigError, LLMError, LogLevel, configure_logging
+from outreel_llm.settings import SettingsError, load_settings
 
 from .drafts import Message, Sender, draft_intro, from_editable, to_editable
 from .importer import CsvFormatError, import_csv
@@ -56,12 +56,13 @@ _TIME = "%Y-%m-%d %H:%M"
 def _main(
     ctx: typer.Context,
     log_level: Annotated[
-        str | None,
+        LogLevel | None,
         typer.Option(
             "--log-level",
             "-v",
-            help="Logging level, e.g. DEBUG or WARNING (default: $OUTREEL_LOG_LEVEL or INFO).",
+            help="Logging level, in any letter case (default: $OUTREEL_LOG_LEVEL or INFO).",
             show_default=False,
+            case_sensitive=False,
         ),
     ] = None,
     db: Annotated[
@@ -75,7 +76,12 @@ def _main(
     ] = None,
 ) -> None:
     """Outreach pipeline: lead store, intro drafts and their review queue."""
-    configure_logging(log_level or Settings().log_level)
+    try:
+        settings = load_settings()
+    except SettingsError as e:
+        typer.echo(str(e), err=True)
+        raise typer.Exit(code=1) from e
+    configure_logging(log_level or settings.log_level)
     ctx.obj = db if db is not None else AgentSettings().agent_db
 
 
