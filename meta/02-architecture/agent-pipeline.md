@@ -57,6 +57,8 @@ Implemented in `outreel_agent.store` ([ADR-0010](../adr/0010-sqlite-sqlalchemy-l
 
 Leads are identified by their website's domain: scheme, `www.`, port, path, query and letter case are dropped and international names converted to IDNA, so `https://www.Shop.example/about` and `shop.example` are the same lead. A website that is an IP address, a single label such as `localhost`, not `http`/`https`, or contains a user name or password is invalid. Optional emails are checked with `email-validator` (syntax only, no DNS lookup).
 
+**Locking.** Every store transaction, reads included, starts with `BEGIN IMMEDIATE` (SQLAlchemy's pysqlite recipe: the `sqlite3` driver's own `BEGIN` is turned off on connect and the `begin` event emits the statement), so it holds SQLite's write lock from its first read to its commit. Two `outreel-agent` commands on one file take turns: the second waits up to 10 seconds (`BUSY_TIMEOUT`, the driver's busy timeout) and then sees what the first committed, so an `approve` and a `reject` of the same draft decide it once and the other fails with `not pending`. A wait that times out raises `StoreBusyError`; a domain another command added between the duplicate check and the insert raises `DuplicateLeadError` (also when only the unique index catches it).
+
 Still planned in the store: send results, replies and the unsubscribe list.
 
 ## Drafting and review (FR-A6, FR-A7)

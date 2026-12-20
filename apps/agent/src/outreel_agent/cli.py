@@ -31,9 +31,11 @@ from .store import (
     DraftNotPendingError,
     DraftRecord,
     DraftStatus,
+    DuplicateLeadError,
     InvalidTransitionError,
     LeadNotFoundError,
     LeadStore,
+    StoreBusyError,
 )
 
 logger = logging.getLogger(__name__)
@@ -92,9 +94,16 @@ def _fail(message: str) -> typer.Exit:
 
 
 def _store(ctx: typer.Context) -> LeadStore:
-    """Opens the lead store chosen by ``--db`` or the settings."""
+    """Opens the lead store chosen by ``--db`` or the settings.
+
+    Raises:
+        typer.Exit: Another command held the store's write lock too long (status 1).
+    """
     path: Path = ctx.find_root().obj
-    return LeadStore(path)
+    try:
+        return LeadStore(path)
+    except StoreBusyError as exc:
+        raise _fail(str(exc)) from exc
 
 
 @leads_app.command("import")
@@ -112,8 +121,12 @@ def import_cmd(
     with _store(ctx) as store:
         try:
             report = import_csv(csv_file, store)
-        except CsvFormatError as exc:
+        except (CsvFormatError, StoreBusyError) as exc:
             raise _fail(str(exc)) from exc
+        except DuplicateLeadError as exc:
+            raise _fail(
+                f"Nothing imported: {exc} Run the import again to skip leads already stored."
+            ) from exc
     for problem in report.invalid:
         logger.warning("Line %d invalid: %s", problem.line, problem.reason)
     for problem in report.duplicates:
@@ -134,7 +147,10 @@ def list_cmd(
 ) -> None:
     """Print leads as a table, oldest first."""
     with _store(ctx) as store:
-        leads = store.leads(state)
+        try:
+            leads = store.leads(state)
+        except StoreBusyError as exc:
+            raise _fail(str(exc)) from exc
     table = Table("ID", "Name", "Domain", "Email", "Niche", "State", "Added (UTC)")
     for lead in leads:
         table.add_row(
@@ -160,7 +176,7 @@ def show_cmd(
         try:
             lead = store.get(lead_id)
             history = store.history(lead_id)
-        except LeadNotFoundError as exc:
+        except (LeadNotFoundError, StoreBusyError) as exc:
             raise _fail(str(exc)) from exc
     typer.echo(f"Lead {lead.id}: {lead.name}")
     typer.echo(f"Website: {lead.website}")
@@ -224,7 +240,7 @@ def draft_cmd(
     with _store(ctx) as store:
         try:
             lead = store.get(lead_id)
-        except LeadNotFoundError as exc:
+        except (LeadNotFoundError, StoreBusyError) as exc:
             raise _fail(str(exc)) from exc
         if LeadState.DRAFTED not in TRANSITIONS[lead.state]:
             raise _fail(
@@ -242,7 +258,7 @@ def draft_cmd(
                 body=message.body,
                 demo_path=str(demo_path) if demo_path is not None else None,
             )
-        except InvalidTransitionError as exc:
+        except (InvalidTransitionError, StoreBusyError) as exc:
             raise _fail(str(exc)) from exc
     typer.echo(f"Draft {draft.id} for lead {lead.id} ({lead.name}): {draft.subject}")
     typer.echo("Review it with: outreel-agent review")
@@ -266,9 +282,12 @@ def _print_draft(draft: DraftRecord, store: LeadStore) -> None:
 def review_cmd(ctx: typer.Context) -> None:
     """Print every draft waiting for review, oldest first."""
     with _store(ctx) as store:
-        pending = store.drafts(DraftStatus.PENDING)
-        for draft in pending:
-            _print_draft(draft, store)
+        try:
+            pending = store.drafts(DraftStatus.PENDING)
+            for draft in pending:
+                _print_draft(draft, store)
+        except StoreBusyError as exc:
+            raise _fail(str(exc)) from exc
     if not pending:
         typer.echo("No drafts waiting for review.")
         return
@@ -284,7 +303,12 @@ def approve_cmd(ctx: typer.Context, draft_id: DraftId) -> None:
     with _store(ctx) as store:
         try:
             draft = store.approve_draft(draft_id)
-        except (DraftNotFoundError, DraftNotPendingError, InvalidTransitionError) as exc:
+        except (
+            DraftNotFoundError,
+            DraftNotPendingError,
+            InvalidTransitionError,
+            StoreBusyError,
+        ) as exc:
             raise _fail(str(exc)) from exc
     typer.echo(f"Draft {draft.id} approved; lead {draft.lead_id} is now approved.")
 
@@ -303,7 +327,12 @@ def reject_cmd(
     with _store(ctx) as store:
         try:
             draft = store.reject_draft(draft_id, reason)
-        except (DraftNotFoundError, DraftNotPendingError, InvalidTransitionError) as exc:
+        except (
+            DraftNotFoundError,
+            DraftNotPendingError,
+            InvalidTransitionError,
+            StoreBusyError,
+        ) as exc:
             raise _fail(str(exc)) from exc
     typer.echo(f"Draft {draft.id} rejected; lead {draft.lead_id} will not be contacted.")
 
@@ -322,7 +351,7 @@ def edit_cmd(ctx: typer.Context, draft_id: DraftId) -> None:
                 raise DraftNotPendingError(
                     f"Draft {draft_id} is {draft.status.value}, not pending."
                 )
-        except (DraftNotFoundError, DraftNotPendingError) as exc:
+        except (DraftNotFoundError, DraftNotPendingError, StoreBusyError) as exc:
             raise _fail(str(exc)) from exc
         current = Message(subject=draft.subject, body=draft.body)
         try:
@@ -341,6 +370,6 @@ def edit_cmd(ctx: typer.Context, draft_id: DraftId) -> None:
             return
         try:
             store.edit_draft(draft_id, subject=edited.subject, body=edited.body)
-        except (DraftNotFoundError, DraftNotPendingError) as exc:
+        except (DraftNotFoundError, DraftNotPendingError, StoreBusyError) as exc:
             raise _fail(str(exc)) from exc
     typer.echo(f"Draft {draft_id} saved.")

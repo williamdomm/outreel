@@ -10,12 +10,19 @@ Three tables:
 
 The current state in ``leads.state`` and the new ``state_changes`` row are always written in
 the same transaction, together with the draft change that caused them.
+
+Every transaction starts with ``BEGIN IMMEDIATE`` (SQLAlchemy's pysqlite recipe: the driver's
+own transaction handling is turned off and the ``begin`` event emits the statement), so it
+takes SQLite's write lock before it reads anything. Two commands on the same file therefore
+run one after the other: the second waits up to `BUSY_TIMEOUT` seconds for the lock and then
+sees what the first committed, instead of both reading a pending draft and deciding it twice.
 """
 
 from __future__ import annotations
 
 import logging
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from enum import StrEnum
 from pathlib import Path
@@ -35,6 +42,7 @@ from sqlalchemy import (
     event,
     select,
 )
+from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
 
 from .leads import TRANSITIONS, LeadInput, LeadState
@@ -43,6 +51,9 @@ logger = logging.getLogger(__name__)
 
 IMPORT_NOTE = "imported"
 """Default note of the first history entry of an imported lead."""
+
+BUSY_TIMEOUT = 10.0
+"""Seconds a transaction waits for another connection's write lock before giving up."""
 
 
 def _utcnow() -> datetime:
@@ -226,6 +237,10 @@ class DraftNotPendingError(ValueError):
     """The draft was already approved or rejected, so it cannot change any more."""
 
 
+class StoreBusyError(RuntimeError):
+    """Another connection held the store's write lock for longer than the busy timeout."""
+
+
 def _move(session: Session, row: Lead, to_state: LeadState, note: str | None) -> LeadState:
     """Moves ``row`` to ``to_state`` in ``session`` and appends the history entry.
 
@@ -260,11 +275,31 @@ def _log_move(lead_id: int, from_state: LeadState, to_state: LeadState, note: st
     )
 
 
-def _enable_foreign_keys(dbapi_connection: Any, _record: Any) -> None:
-    """Turns on SQLite foreign key checks for every new connection."""
+def _on_connect(dbapi_connection: Any, _record: Any) -> None:
+    """Sets up every new connection: foreign key checks on, transactions left to SQLAlchemy.
+
+    With ``isolation_level = None`` the ``sqlite3`` driver no longer emits its own deferred
+    ``BEGIN``; `_begin_immediate` emits the transaction start instead.
+    """
     cursor = dbapi_connection.cursor()
     cursor.execute("PRAGMA foreign_keys=ON")
     cursor.close()
+    dbapi_connection.isolation_level = None
+
+
+def _begin_immediate(connection: Connection) -> None:
+    """Starts each transaction with ``BEGIN IMMEDIATE``, taking the write lock up front."""
+    connection.exec_driver_sql("BEGIN IMMEDIATE")
+
+
+def _is_locked(exc: OperationalError) -> bool:
+    """Whether ``exc`` is SQLite giving up on a lock held by another connection."""
+    return "database is locked" in str(exc.orig)
+
+
+def _taken_domains(session: Session) -> set[str]:
+    """Returns the domain of every lead, read in ``session``."""
+    return set(session.scalars(select(Lead.domain)))
 
 
 class LeadStore:
@@ -273,19 +308,57 @@ class LeadStore:
     The file and its folder are created on first use. Use as a context manager, or call
     `close` when done.
 
+    Every read and write runs in a ``BEGIN IMMEDIATE`` transaction, so stores (and processes)
+    sharing one file take turns; see the module docstring.
+
     Args:
         path: The SQLite file, e.g. ``data/agent.db``.
+        busy_timeout: Seconds to wait for another connection's write lock.
+
+    Raises:
+        StoreBusyError: The file stayed locked for ``busy_timeout`` seconds while the tables
+            were being created.
     """
 
-    def __init__(self, path: Path) -> None:
+    def __init__(self, path: Path, *, busy_timeout: float = BUSY_TIMEOUT) -> None:
         """Opens (and creates if needed) the store at ``path``."""
         self.path = path
         path.parent.mkdir(parents=True, exist_ok=True)
-        self._engine = create_engine(URL.create("sqlite", database=str(path)))
-        event.listen(self._engine, "connect", _enable_foreign_keys)
-        Base.metadata.create_all(self._engine)
+        self._engine = create_engine(
+            URL.create("sqlite", database=str(path)), connect_args={"timeout": busy_timeout}
+        )
+        event.listen(self._engine, "connect", _on_connect)
+        event.listen(self._engine, "begin", _begin_immediate)
         self._sessions = sessionmaker(self._engine, expire_on_commit=False)
+        try:
+            Base.metadata.create_all(self._engine)
+        except OperationalError as exc:
+            self._engine.dispose()
+            if _is_locked(exc):
+                raise self._busy() from exc
+            raise
         logger.debug("Lead store: %s", path)
+
+    def _busy(self) -> StoreBusyError:
+        """The error for a lock wait that timed out."""
+        return StoreBusyError(
+            f"The lead store {self.path} is busy: another command is writing to it. Try again."
+        )
+
+    @contextmanager
+    def _transaction(self) -> Iterator[Session]:
+        """A session in one ``BEGIN IMMEDIATE`` transaction, committed if the block succeeds.
+
+        Raises:
+            StoreBusyError: Another connection held the write lock for the busy timeout.
+        """
+        try:
+            with self._sessions.begin() as session:
+                yield session
+        except OperationalError as exc:
+            if _is_locked(exc):
+                raise self._busy() from exc
+            raise
 
     def close(self) -> None:
         """Closes every database connection."""
@@ -306,8 +379,8 @@ class LeadStore:
 
     def domains(self) -> set[str]:
         """Returns the domain of every lead in the store."""
-        with self._sessions() as session:
-            return set(session.scalars(select(Lead.domain)))
+        with self._transaction() as session:
+            return _taken_domains(session)
 
     def add_many(self, leads: Iterable[LeadInput], *, note: str = IMPORT_NOTE) -> list[LeadRecord]:
         """Adds leads in state ``new``, each with its first history entry, in one transaction.
@@ -322,10 +395,22 @@ class LeadStore:
         Raises:
             DuplicateLeadError: A domain is already in the store or repeated in ``leads``;
                 nothing is added.
+            StoreBusyError: Another connection held the write lock for the busy timeout.
         """
+        try:
+            return self._add_many(leads, note)
+        except IntegrityError as exc:
+            if "leads.domain" not in str(exc.orig):
+                raise
+            raise DuplicateLeadError(
+                "A lead with one of these domains was added meanwhile; nothing was added."
+            ) from exc
+
+    def _add_many(self, leads: Iterable[LeadInput], note: str) -> list[LeadRecord]:
+        """`add_many` without the translation of the unique index error."""
         rows: list[Lead] = []
-        with self._sessions.begin() as session:
-            taken = set(session.scalars(select(Lead.domain)))
+        with self._transaction() as session:
+            taken = _taken_domains(session)
             for lead in leads:
                 if lead.domain in taken:
                     raise DuplicateLeadError(f"A lead for {lead.domain} already exists.")
@@ -360,7 +445,7 @@ class LeadStore:
         Raises:
             LeadNotFoundError: No lead has this id.
         """
-        with self._sessions() as session:
+        with self._transaction() as session:
             row = session.get(Lead, lead_id)
             if row is None:
                 raise LeadNotFoundError(f"No lead with id {lead_id}.")
@@ -375,7 +460,7 @@ class LeadStore:
         query = select(Lead).order_by(Lead.id)
         if state is not None:
             query = query.where(Lead.state == state)
-        with self._sessions() as session:
+        with self._transaction() as session:
             return [LeadRecord.model_validate(row) for row in session.scalars(query)]
 
     def history(self, lead_id: int) -> list[HistoryEntry]:
@@ -384,7 +469,7 @@ class LeadStore:
         Raises:
             LeadNotFoundError: No lead has this id.
         """
-        with self._sessions() as session:
+        with self._transaction() as session:
             if session.get(Lead, lead_id) is None:
                 raise LeadNotFoundError(f"No lead with id {lead_id}.")
             query = (
@@ -407,7 +492,7 @@ class LeadStore:
             LeadNotFoundError: No lead has this id.
             InvalidTransitionError: The pipeline does not allow this move.
         """
-        with self._sessions.begin() as session:
+        with self._transaction() as session:
             row = session.get(Lead, lead_id)
             if row is None:
                 raise LeadNotFoundError(f"No lead with id {lead_id}.")
@@ -434,7 +519,7 @@ class LeadStore:
             LeadNotFoundError: No lead has this id.
             InvalidTransitionError: The lead cannot move to ``drafted`` from its state.
         """
-        with self._sessions.begin() as session:
+        with self._transaction() as session:
             lead = session.get(Lead, lead_id)
             if lead is None:
                 raise LeadNotFoundError(f"No lead with id {lead_id}.")
@@ -462,7 +547,7 @@ class LeadStore:
         Raises:
             DraftNotFoundError: No draft has this id.
         """
-        with self._sessions() as session:
+        with self._transaction() as session:
             row = session.get(Draft, draft_id)
             if row is None:
                 raise DraftNotFoundError(f"No draft with id {draft_id}.")
@@ -477,7 +562,7 @@ class LeadStore:
         query = select(Draft).order_by(Draft.id)
         if status is not None:
             query = query.where(Draft.status == status)
-        with self._sessions() as session:
+        with self._transaction() as session:
             return [DraftRecord.model_validate(row) for row in session.scalars(query)]
 
     def edit_draft(self, draft_id: int, *, subject: str, body: str) -> DraftRecord:
@@ -487,7 +572,7 @@ class LeadStore:
             DraftNotFoundError: No draft has this id.
             DraftNotPendingError: The draft was already approved or rejected.
         """
-        with self._sessions.begin() as session:
+        with self._transaction() as session:
             row = self._pending(session, draft_id)
             row.subject = subject
             row.body = body
@@ -526,7 +611,7 @@ class LeadStore:
         """Sets a pending draft's final status and moves its lead to the matching state."""
         to_state = LeadState.APPROVED if status is DraftStatus.APPROVED else LeadState.REJECTED
         note = f"draft {draft_id} {status.value}" + (f": {reason}" if reason else "")
-        with self._sessions.begin() as session:
+        with self._transaction() as session:
             row = self._pending(session, draft_id)
             lead = session.get_one(Lead, row.lead_id)
             from_state = _move(session, lead, to_state, note)
@@ -568,4 +653,5 @@ __all__ = [
     "LeadRecord",
     "LeadStore",
     "StateChange",
+    "StoreBusyError",
 ]

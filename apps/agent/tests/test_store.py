@@ -1,19 +1,27 @@
 from __future__ import annotations
 
 import sqlite3
+import threading
+import time
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
+from sqlalchemy.orm import Session
 
+from outreel_agent import store as store_module
 from outreel_agent.leads import LeadInput, LeadState
 from outreel_agent.store import (
+    Draft,
     DraftNotFoundError,
     DraftNotPendingError,
+    DraftRecord,
     DraftStatus,
     DuplicateLeadError,
     InvalidTransitionError,
     LeadNotFoundError,
     LeadStore,
+    StoreBusyError,
 )
 
 
@@ -192,3 +200,98 @@ def test_unknown_draft(store: LeadStore) -> None:
             call(7)
     with pytest.raises(DraftNotFoundError):
         store.edit_draft(7, subject="S", body="B")
+
+
+def test_parallel_approve_and_reject_decide_a_draft_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "agent.db"
+    with LeadStore(path) as setup:
+        (lead,) = setup.add_many([_lead("a.example")])
+        draft = setup.add_draft(lead.id, subject="A", body="Body")
+
+    read_pending = LeadStore._pending
+
+    def slow_pending(session: Session, draft_id: int) -> Draft:
+        # Widen the window between reading the draft and writing the decision.
+        row = read_pending(session, draft_id)
+        time.sleep(0.3)
+        return row
+
+    monkeypatch.setattr(LeadStore, "_pending", staticmethod(slow_pending))
+    first, second = LeadStore(path), LeadStore(path)
+    start = threading.Barrier(2)
+    outcomes: dict[str, DraftRecord | Exception] = {}
+
+    def run(name: str, decide: Callable[[int], DraftRecord]) -> None:
+        start.wait()
+        try:
+            outcomes[name] = decide(draft.id)
+        except Exception as exc:
+            outcomes[name] = exc
+
+    threads = [
+        threading.Thread(target=run, args=("approve", first.approve_draft)),
+        threading.Thread(target=run, args=("reject", second.reject_draft)),
+    ]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    first.close()
+    second.close()
+
+    errors = [o for o in outcomes.values() if isinstance(o, Exception)]
+    assert len(errors) == 1
+    assert isinstance(errors[0], DraftNotPendingError)
+    with LeadStore(path) as check:
+        decided = check.get_draft(draft.id)
+        assert decided.status is not DraftStatus.PENDING
+        history = check.history(lead.id)
+        assert [h.to_state for h in history] == [
+            LeadState.NEW,
+            LeadState.DRAFTED,
+            LeadState(decided.status.value),
+        ]
+
+
+def test_add_many_rejects_a_domain_added_by_another_store(tmp_path: Path) -> None:
+    path = tmp_path / "agent.db"
+    with LeadStore(path) as mine, LeadStore(path) as other:
+        other.add_many([_lead("a.example")])
+        with pytest.raises(DuplicateLeadError, match=r"a\.example"):
+            mine.add_many([_lead("b.example"), _lead("a.example")])
+        assert mine.domains() == {"a.example"}
+
+
+def test_add_many_turns_the_unique_index_error_into_duplicate(
+    store: LeadStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store.add_many([_lead("a.example")])
+    # A domain check that misses a stored domain leaves it to the unique index.
+    monkeypatch.setattr(store_module, "_taken_domains", lambda _session: set())
+    with pytest.raises(DuplicateLeadError, match="added meanwhile"):
+        store.add_many([_lead("b.example"), _lead("a.example")])
+    monkeypatch.undo()
+    assert store.domains() == {"a.example"}
+
+
+def test_a_held_write_lock_raises_store_busy(tmp_path: Path) -> None:
+    path = tmp_path / "agent.db"
+    with LeadStore(path) as setup:
+        (lead,) = setup.add_many([_lead("a.example")])
+        draft = setup.add_draft(lead.id, subject="A", body="Body")
+    waiting = LeadStore(path, busy_timeout=0.1)
+    holder = sqlite3.connect(path, isolation_level=None)
+    try:
+        holder.execute("BEGIN IMMEDIATE")
+        with pytest.raises(StoreBusyError, match="is busy"):
+            waiting.approve_draft(draft.id)
+        with pytest.raises(StoreBusyError, match="is busy"):
+            LeadStore(path, busy_timeout=0.1)
+        holder.execute("ROLLBACK")
+        assert waiting.get_draft(draft.id).status is DraftStatus.PENDING
+        assert waiting.approve_draft(draft.id).status is DraftStatus.APPROVED
+    finally:
+        holder.close()
+        waiting.close()

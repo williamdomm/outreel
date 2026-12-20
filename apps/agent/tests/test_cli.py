@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+import sqlite3
 from pathlib import Path
 
 import pytest
 from typer.testing import CliRunner
 
 from outreel_agent import cli
-from outreel_agent.leads import LeadState
+from outreel_agent.leads import LeadInput, LeadState
 from outreel_agent.settings import DEFAULT_DB
 from outreel_agent.store import LeadStore
 
@@ -70,6 +71,64 @@ def test_import_bad_file_exits_1(db: Path, tmp_path: Path) -> None:
     assert result.exit_code == 1
     assert "no website column" in result.stderr
     assert result.stdout == ""
+
+
+def test_import_race_with_another_command_exits_1(
+    db: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = write_csv(tmp_path / "l.csv", CSV)
+    read_domains = LeadStore.domains
+
+    def domains_then_race(self: LeadStore) -> set[str]:
+        known = read_domains(self)
+        # Another command imports one of the file's domains right after the check.
+        with LeadStore(self.path) as other:
+            other.add_many([LeadInput(name="Bottle", website="bottle.example")])
+        return known
+
+    monkeypatch.setattr(LeadStore, "domains", domains_then_race)
+    result = runner.invoke(cli.app, ["--db", str(db), "leads", "import", str(path)])
+    assert result.exit_code == 1
+    assert result.exception is None or isinstance(result.exception, SystemExit)
+    assert result.stderr.strip() == (
+        "Nothing imported: A lead for bottle.example already exists. "
+        "Run the import again to skip leads already stored."
+    )
+    assert "Traceback" not in result.output
+    monkeypatch.undo()
+    with LeadStore(db) as store:
+        assert store.domains() == {"bottle.example"}
+
+
+def test_commands_report_a_busy_store(
+    db: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _import(db, tmp_path)
+    commands = (
+        ["leads", "import", str(tmp_path / "l.csv")],
+        ["approve", "1"],
+        ["reject", "1"],
+        ["leads", "list"],
+    )
+    # Stores opened before the lock is taken fail in the command; the last one on opening.
+    opened = [LeadStore(db, busy_timeout=0.05) for _ in commands[:-1]]
+    monkeypatch.setattr(
+        cli,
+        "LeadStore",
+        lambda path: opened.pop(0) if opened else LeadStore(path, busy_timeout=0.05),
+    )
+    holder = sqlite3.connect(db, isolation_level=None)
+    try:
+        holder.execute("BEGIN IMMEDIATE")
+        for args in commands:
+            result = runner.invoke(cli.app, ["--db", str(db), *args])
+            assert result.exit_code == 1, args
+            assert result.stderr.strip() == (
+                f"The lead store {db} is busy: another command is writing to it. Try again."
+            )
+    finally:
+        holder.execute("ROLLBACK")
+        holder.close()
 
 
 def test_import_missing_argument_is_usage_error(db: Path) -> None:

@@ -32,4 +32,8 @@ The agent needs to keep every lead and the history of its state from import to r
 - Tests use a store in a temporary folder; no network, no fixtures server (NFR-14).
 - The append-only rule holds even for tools that open the file directly; correcting a mistaken state means appending another change, never editing history.
 - SQLite allows one writer at a time. Parallel stages that write leads will need short transactions, or a move to a server database through SQLAlchemy.
+
+### Amendment (2026-12-20): locking mode
+
+The `sqlite3` driver opens a transaction only before the first write, so two commands could both read a draft as pending and then both decide it (an `approve` and a `reject` of the same draft both succeeded, each appending a history row). The store now follows SQLAlchemy's documented pysqlite recipe: on connect, `isolation_level = None` turns off the driver's own `BEGIN` (the `foreign_keys` pragma is still set), and the `begin` event emits `BEGIN IMMEDIATE`, so every transaction, reads included, takes the write lock before its first read. Connections wait up to 10 seconds for the lock (`connect_args={"timeout": 10}`); a longer wait raises `StoreBusyError`, which the CLI reports in one line (exit 1). Reads now queue behind a writer as well; with one operator and short transactions this costs nothing noticeable. WAL mode was not turned on: it would let reads run beside a writer but adds `-wal` and `-shm` files next to the store, and a draft decision must read under the lock anyway.
 - A schema change to an existing table will need an Alembic migration; until then new data goes into new tables.
