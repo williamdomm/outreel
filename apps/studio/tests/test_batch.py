@@ -118,6 +118,40 @@ def test_find_jobs_logs_briefs_without_scripts(
     assert "No script.json" in caplog.text
 
 
+def test_find_jobs_leaves_out_variants_with_the_same_video(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    brief = _product(tmp_path / "p", ("script.json", "script.v1.json", "script.v01.json"))
+
+    found = batch.scan(tmp_path)
+    jobs = batch.find_jobs(tmp_path)
+
+    assert [j.script.name for j in jobs] == ["script.json"]
+    assert len({j.out for j in jobs}) == len(jobs)
+    assert found.jobs == tuple(jobs)
+    assert {(c.job.script.name, c.reason) for c in found.clashes} == {
+        ("script.v1.json", "same output as script.v01.json"),
+        ("script.v01.json", "same output as script.v1.json"),
+    }
+    assert all(c.job.out == brief.parent / "video.v1.mp4" for c in found.clashes)
+    assert [j.script.name for j in found.order] == [
+        "script.json",
+        "script.v01.json",
+        "script.v1.json",
+    ]
+    assert "script.v1.json" in caplog.text
+    assert "script.v01.json" in caplog.text
+    assert any(r.levelname == "ERROR" for r in caplog.records)
+
+
+def test_find_jobs_without_clashes(tmp_path: Path) -> None:
+    _product(tmp_path / "p", ("script.json", "script.v1.json", "script.v2.json"))
+    found = batch.scan(tmp_path)
+    assert found.clashes == ()
+    assert found.order == found.jobs
+    assert len(found.jobs) == 3
+
+
 def test_up_to_date_compares_with_every_input(tmp_path: Path) -> None:
     brief = _product(tmp_path / "p")
     job = batch.find_jobs(tmp_path)[0]
@@ -243,6 +277,24 @@ def test_batch_continues_past_failures(tmp_path: Path, renders: list[dict[str, A
     assert "invalid Script: scenes: Field required" in result.stdout
     assert "Rendered 1, skipped 0, failed 2." in result.stdout
     assert not (missing.parent / "video.mp4").exists()
+
+
+def test_batch_reports_variants_with_the_same_video(
+    tmp_path: Path, renders: list[dict[str, Any]]
+) -> None:
+    clash = _product(tmp_path / "clash", ("script.json", "script.v1.json", "script.v01.json"))
+    good = _product(tmp_path / "good", ("script.v1.json",))
+
+    result = runner.invoke(cli.app, ["batch", str(tmp_path)])
+
+    assert result.exit_code == 1
+    assert sorted(c["out"] for c in renders) == sorted(
+        [clash.parent / "video.mp4", good.parent / "video.v1.mp4"]
+    )
+    assert "same output as script.v01.json" in result.stdout
+    assert "same output as script.v1.json" in result.stdout
+    assert "Rendered 2, skipped 0, failed 2." in result.stdout
+    assert not (clash.parent / "video.v1.mp4").exists()
 
 
 def test_batch_reports_render_errors(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:

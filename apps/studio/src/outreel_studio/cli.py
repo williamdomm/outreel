@@ -22,7 +22,7 @@ from outreel_llm import ConfigError, LLMError, LogLevel, configure_logging
 from outreel_llm.settings import SettingsError, load_settings
 
 from . import webpage
-from .batch import Job, find_jobs, is_up_to_date
+from .batch import Job, is_up_to_date, scan
 from .briefgen import generate_brief
 from .images import ImageCheckError, check_images
 from .layout import Aspect, layout_for
@@ -645,12 +645,17 @@ def batch(
     (hook variants) to video.vN.mp4, in the brief's folder, with a caption file beside
     it. A video newer than its brief, script and images is skipped unless --force. A
     failed video does not stop the others; a table of rendered, skipped and failed
-    videos is printed at the end, and the exit status is 1 if any failed.
+    videos is printed at the end, and the exit status is 1 if any failed. Scripts that
+    would write the same video (script.v1.json and script.v01.json) are not rendered
+    and are reported as failed.
     """
-    found = find_jobs(folder)
-    if not found:
+    scanned = scan(folder)
+    if not scanned.order:
         raise _fail(f"No product.json with a script.json or script.vN.json under {folder}.")
-    outcomes: dict[Job, _Outcome] = {}
+    outcomes: dict[Job, _Outcome] = {
+        clash.job: _Outcome(clash.job, "failed", clash.reason) for clash in scanned.clashes
+    }
+    found = scanned.jobs
     todo: list[Job] = []
     for job in found:
         if not force and is_up_to_date(job, aspect):
@@ -668,7 +673,7 @@ def batch(
                 outcomes[outcome.job] = outcome
                 if outcome.status == "rendered":
                     typer.echo(f"Video: {outcome.job.out}")
-    ordered = [outcomes[job] for job in found]
+    ordered = [outcomes[job] for job in scanned.order]
     _show_summary(ordered, folder)
     if any(o.status == "failed" for o in ordered):
         raise typer.Exit(code=1)

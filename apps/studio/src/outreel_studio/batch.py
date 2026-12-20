@@ -2,7 +2,9 @@
 
 Used by ``outreel-studio batch``. A *job* is one script next to a ``product.json``:
 ``script.json`` renders to ``video.mp4`` and ``script.vN.json`` (hook variants) to
-``video.vN.mp4``, in the same folder. Nothing here renders; the CLI runs the jobs.
+``video.vN.mp4``, in the same folder. Scripts whose numbers differ only in leading
+zeros (``script.v1.json`` and ``script.v01.json``) would write the same video; they are
+*clashes* and none of them is rendered. Nothing here renders; the CLI runs the jobs.
 """
 
 from __future__ import annotations
@@ -39,6 +41,40 @@ class Job:
     out: Path
 
 
+@dataclass(frozen=True)
+class Clash:
+    """A script left out because another script in its folder maps to the same video.
+
+    Attributes:
+        job: The script's would-be job.
+        others: The other scripts with the same output video.
+    """
+
+    job: Job
+    others: tuple[Path, ...]
+
+    @property
+    def reason(self) -> str:
+        """Why the script is not rendered, naming the other files."""
+        return "same output as " + ", ".join(path.name for path in self.others)
+
+
+@dataclass(frozen=True)
+class Found:
+    """Every script found under a folder.
+
+    Attributes:
+        jobs: Scripts to render; no two share an output video.
+        clashes: Scripts left out because they share an output video with another.
+        order: Every script's job (``jobs`` and the clashes' jobs), sorted by folder and
+            then as in :func:`_scripts`.
+    """
+
+    jobs: tuple[Job, ...]
+    clashes: tuple[Clash, ...]
+    order: tuple[Job, ...]
+
+
 def _scripts(folder: Path) -> list[tuple[Path, Path]]:
     """Scripts in ``folder`` with their output videos: ``script.json`` first, then variants.
 
@@ -62,28 +98,62 @@ def _scripts(folder: Path) -> list[tuple[Path, Path]]:
     return pairs
 
 
-def find_jobs(root: Path) -> list[Job]:
+def scan(root: Path) -> Found:
     """Finds every ``product.json`` under ``root`` (``root`` included) and its scripts.
 
     A brief with no ``script.json`` or ``script.vN.json`` next to it is logged as a
-    warning and left out.
+    warning and left out. When two or more scripts in a folder map to the same video
+    (``script.v1.json`` and ``script.v01.json`` both to ``video.v1.mp4``), none of them
+    becomes a job: each is a :class:`Clash`, logged as an error naming the others.
 
     Args:
         root: The folder to search, recursively.
 
     Returns:
-        One job per script, sorted by folder.
+        The jobs and clashes, sorted by folder.
     """
     jobs: list[Job] = []
+    clashes: list[Clash] = []
+    order: list[Job] = []
     for brief in sorted(root.rglob(BRIEF_NAME)):
         if not brief.is_file():
             continue
         pairs = _scripts(brief.parent)
         if not pairs:
             logger.warning("No script.json or script.vN.json next to %s; left out.", brief)
-        jobs += [Job(brief, script, out) for script, out in pairs]
-    logger.debug("Found %d scripts under %s", len(jobs), root)
-    return jobs
+        by_out: dict[Path, list[Path]] = {}
+        for script, out in pairs:
+            by_out.setdefault(out, []).append(script)
+        for script, out in pairs:
+            job = Job(brief, script, out)
+            order.append(job)
+            others = tuple(other for other in by_out[out] if other != script)
+            if not others:
+                jobs.append(job)
+                continue
+            clash = Clash(job, others)
+            logger.error(
+                "Not rendering %s: %s would also be written from %s.",
+                script,
+                out,
+                ", ".join(str(other) for other in others),
+            )
+            clashes.append(clash)
+    logger.debug("Found %d scripts under %s", len(order), root)
+    return Found(tuple(jobs), tuple(clashes), tuple(order))
+
+
+def find_jobs(root: Path) -> list[Job]:
+    """The scripts under ``root`` that can be rendered; see :func:`scan`.
+
+    Args:
+        root: The folder to search, recursively.
+
+    Returns:
+        One job per script, sorted by folder; scripts that share an output video with
+        another script are left out, so no two jobs share ``out``.
+    """
+    return list(scan(root).jobs)
 
 
 def inputs(job: Job) -> list[Path]:
