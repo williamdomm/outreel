@@ -206,6 +206,16 @@ def _write_script(product: Product, out: Path) -> Script:
     return script
 
 
+def _check_video_out(out: Path | None) -> None:
+    """Rejects an ``-o`` video name whose suffix is not ``.mp4``; no suffix is accepted.
+
+    Raises:
+        typer.Exit: The suffix is something else (status 1, one line on stderr).
+    """
+    if out is not None and out.suffix and out.suffix.lower() != ".mp4":
+        raise _fail(f"-o {out}: the video is always MP4; use a .mp4 name or none.")
+
+
 def _render(
     script: Script,
     images: list[Path],
@@ -525,6 +535,7 @@ def render_cmd(
     the rate, plus the pause after each scene. Each scene's voiceover is cached, so a
     re-render only speaks scenes whose text, voice or rate changed (--no-cache skips it).
     """
+    _check_video_out(out)
     _, images = _load_product(brief)
     try:
         loaded = Script.load(script)
@@ -729,6 +740,7 @@ def make(
     --voice and --rate replace the script's voice settings for this run; the saved
     script.json keeps the generated values.
     """
+    _check_video_out(out)
     product, images = _load_product(brief)
     generated = _write_script(product, brief.with_name("script.json"))
     generated = _override_voice(generated, voice, rate)

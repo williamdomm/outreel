@@ -311,6 +311,30 @@ def test_render_out_option(brief: Path, tmp_path: Path, renders: list[dict[str, 
     assert (tmp_path / "clip.txt").exists()
 
 
+def test_render_out_without_suffix(
+    brief: Path, tmp_path: Path, renders: list[dict[str, Any]]
+) -> None:
+    script = _script_file(brief.parent)
+    out = tmp_path / "promo"
+    result = runner.invoke(cli.app, ["render", str(brief), str(script), "-o", str(out)])
+    assert result.exit_code == 0, result.output
+    assert renders[0]["out"] == out
+
+
+@pytest.mark.parametrize("command", ["render", "make"])
+def test_out_must_be_mp4(
+    brief: Path, tmp_path: Path, renders: list[dict[str, Any]], command: str
+) -> None:
+    """A .webm name is refused before the LLM or the renderer runs."""
+    script = _script_file(brief.parent)
+    args = [command, str(brief)] + ([str(script)] if command == "render" else [])
+    result = runner.invoke(cli.app, [*args, "-o", str(tmp_path / "clip.webm")])
+    assert result.exit_code == 1
+    assert "always MP4" in result.output
+    assert len(result.output.strip().splitlines()) == 1
+    assert not renders
+
+
 def test_missing_images(brief: Path, renders: list[dict[str, Any]]) -> None:
     script = _script_file(brief.parent)
     (brief.parent / "b.jpg").unlink()

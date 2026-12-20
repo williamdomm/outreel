@@ -33,9 +33,10 @@ def render(
         images: Product photos; scenes refer to them by index.
         out: Destination video file. ffmpeg writes ``<stem>.part<suffix>`` next to it,
             renamed to ``out`` only when the encode succeeds and deleted when it fails, so
-            ``out`` is never a partial video.
+            ``out`` is never a partial video. The file is always MP4, whatever its suffix.
         music: Optional background music, mixed under the voice and faded out.
-        keep_work: Keep the intermediate files in ``<out>_work/``.
+        keep_work: Keep the intermediate files in ``<out>_work/`` (its path is logged);
+            otherwise the folder is removed when the render ends, failed or not.
         settings: Fonts folder and subtitle font; read from ``OUTREEL_*`` when ``None``.
         aspect: Output aspect ratio: 9:16 (1080x1920), 1:1 (1080x1080) or 16:9 (1920x1080).
         use_cache: Reuse and store each scene's voiceover in the voiceover cache
@@ -58,79 +59,83 @@ def render(
     logger.debug("Aspect %s: %dx%d", aspect.value, layout.width, layout.height)
     work = out.with_suffix("").with_name(out.stem + "_work")
     work.mkdir(parents=True, exist_ok=True)
-
-    logger.info("1/4 Voiceover…")
-    cache = VoiceCache(settings.resolved_cache_dir()) if use_cache else None
-    _voice_track, scene_audio, words = tts.synthesize(
-        [s.text for s in script.scenes], script.voice, script.rate, work, cache=cache
-    )
-
-    logger.info("2/4 Product clips…")
-    frames: dict[int, Path] = {}
-    for idx in sorted({s.image for s in script.scenes}):
-        frames[idx] = work / f"frame_{idx:02d}.jpg"
-        visuals.compose_frame(images[idx], frames[idx], layout)
-
-    clip_list = work / "clips.txt"
-    with clip_list.open("w") as f:
-        for i, (scene, audio) in enumerate(zip(script.scenes, scene_audio, strict=True)):
-            clip = work / f"clip_{i:02d}.mp4"
-            visuals.make_clip(
-                frames[scene.image], audio.duration, clip, zoom_in=i % 2 == 0, layout=layout
-            )
-            f.write(f"file '{clip.name}'\n")
-
-    logger.info("3/4 Subtitles…")
-    headlines = [s.headline for s in script.scenes]
-    subtitles.write_ass(
-        words, scene_audio, headlines, work / "subs.ass", settings.subtitle_font, layout
-    )
-
-    logger.info("4/4 Final render…")
-    total = sum(a.duration for a in scene_audio)
-    partial = out.with_name(f"{out.stem}.part{out.suffix}")
-    args = ["-f", "concat", "-safe", "0", "-i", "clips.txt", "-i", "voice.wav"]
-    if music:
-        fade_at = max(0.0, total - 1.5)
-        args += ["-stream_loop", "-1", "-i", str(music.resolve())]
-        args += [
-            "-filter_complex",
-            f"[2:a]volume=0.12,afade=t=out:st={fade_at:.2f}:d=1.5[m];"
-            "[1:a][m]amix=inputs=2:duration=first:normalize=0[a]",
-            "-map",
-            "0:v",
-            "-map",
-            "[a]",
-        ]
-    else:
-        args += ["-map", "0:v", "-map", "1:a"]
-    args += [
-        "-vf",
-        f"ass=subs.ass:fontsdir={ffmpeg.filter_value(fonts_dir.as_posix())},format=yuv420p",
-        "-c:v",
-        "libx264",
-        "-preset",
-        "medium",
-        "-crf",
-        "20",
-        "-color_range",
-        "tv",
-        "-c:a",
-        "aac",
-        "-b:a",
-        "192k",
-        "-t",
-        f"{total:.2f}",
-        "-movflags",
-        "+faststart",
-        str(partial.resolve()),
-    ]
     try:
-        ffmpeg.run(args, cwd=work)
-        partial.replace(out)
-    finally:
-        partial.unlink(missing_ok=True)
+        logger.info("1/4 Voiceover…")
+        cache = VoiceCache(settings.resolved_cache_dir()) if use_cache else None
+        _voice_track, scene_audio, words = tts.synthesize(
+            [s.text for s in script.scenes], script.voice, script.rate, work, cache=cache
+        )
 
-    if not keep_work:
-        shutil.rmtree(work)
+        logger.info("2/4 Product clips…")
+        frames: dict[int, Path] = {}
+        for idx in sorted({s.image for s in script.scenes}):
+            frames[idx] = work / f"frame_{idx:02d}.jpg"
+            visuals.compose_frame(images[idx], frames[idx], layout)
+
+        clip_list = work / "clips.txt"
+        with clip_list.open("w") as f:
+            for i, (scene, audio) in enumerate(zip(script.scenes, scene_audio, strict=True)):
+                clip = work / f"clip_{i:02d}.mp4"
+                visuals.make_clip(
+                    frames[scene.image], audio.duration, clip, zoom_in=i % 2 == 0, layout=layout
+                )
+                f.write(f"file '{clip.name}'\n")
+
+        logger.info("3/4 Subtitles…")
+        headlines = [s.headline for s in script.scenes]
+        subtitles.write_ass(
+            words, scene_audio, headlines, work / "subs.ass", settings.subtitle_font, layout
+        )
+
+        logger.info("4/4 Final render…")
+        total = sum(a.duration for a in scene_audio)
+        partial = out.with_name(f"{out.stem}.part{out.suffix}")
+        args = ["-f", "concat", "-safe", "0", "-i", "clips.txt", "-i", "voice.wav"]
+        if music:
+            fade_at = max(0.0, total - 1.5)
+            args += ["-stream_loop", "-1", "-i", str(music.resolve())]
+            args += [
+                "-filter_complex",
+                f"[2:a]volume=0.12,afade=t=out:st={fade_at:.2f}:d=1.5[m];"
+                "[1:a][m]amix=inputs=2:duration=first:normalize=0[a]",
+                "-map",
+                "0:v",
+                "-map",
+                "[a]",
+            ]
+        else:
+            args += ["-map", "0:v", "-map", "1:a"]
+        args += [
+            "-vf",
+            f"ass=subs.ass:fontsdir={ffmpeg.filter_value(fonts_dir.as_posix())},format=yuv420p",
+            "-c:v",
+            "libx264",
+            "-preset",
+            "medium",
+            "-crf",
+            "20",
+            "-color_range",
+            "tv",
+            "-c:a",
+            "aac",
+            "-b:a",
+            "192k",
+            "-t",
+            f"{total:.2f}",
+            "-movflags",
+            "+faststart",
+            "-f",
+            "mp4",
+            str(partial.resolve()),
+        ]
+        try:
+            ffmpeg.run(args, cwd=work)
+            partial.replace(out)
+        finally:
+            partial.unlink(missing_ok=True)
+    finally:
+        if keep_work:
+            logger.info("Intermediate files kept in %s", work)
+        else:
+            shutil.rmtree(work, ignore_errors=True)
     return out
