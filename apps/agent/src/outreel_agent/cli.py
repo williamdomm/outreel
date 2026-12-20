@@ -8,6 +8,7 @@ Results go to stdout; progress and diagnostics are log records on stderr.
 
 from __future__ import annotations
 
+import importlib.metadata
 import logging
 from pathlib import Path
 from typing import Annotated
@@ -54,6 +55,22 @@ app.add_typer(leads_app, name="leads")
 _TIME = "%Y-%m-%d %H:%M"
 
 
+def _show_version(value: bool) -> None:
+    """Prints ``outreel-agent X.Y.Z`` and exits when ``--version`` is given.
+
+    Runs eagerly, before settings are loaded, so it works without a valid setup.
+
+    Args:
+        value: Whether ``--version`` was passed.
+
+    Raises:
+        typer.Exit: Always (status 0) when ``value`` is true.
+    """
+    if value:
+        typer.echo(f"outreel-agent {importlib.metadata.version('outreel-agent')}")
+        raise typer.Exit(0)
+
+
 @app.callback()
 def _main(
     ctx: typer.Context,
@@ -76,6 +93,15 @@ def _main(
             dir_okay=False,
         ),
     ] = None,
+    version: Annotated[
+        bool,
+        typer.Option(
+            "--version",
+            help="Show the version and exit.",
+            callback=_show_version,
+            is_eager=True,
+        ),
+    ] = False,
 ) -> None:
     """Outreach pipeline: lead store, intro drafts and their review queue."""
     try:

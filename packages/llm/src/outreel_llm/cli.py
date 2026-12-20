@@ -6,6 +6,7 @@ request to check that a route's keys work.
 
 from __future__ import annotations
 
+import importlib.metadata
 from datetime import date, datetime
 from enum import StrEnum
 from typing import Annotated
@@ -53,6 +54,22 @@ def _load() -> LLM:
         raise typer.Exit(code=1) from e
 
 
+def _show_version(value: bool) -> None:
+    """Prints ``outreel-llm X.Y.Z`` and exits when ``--version`` is given.
+
+    Runs eagerly, before settings are loaded, so it works without a valid setup.
+
+    Args:
+        value: Whether ``--version`` was passed.
+
+    Raises:
+        typer.Exit: Always (status 0) when ``value`` is true.
+    """
+    if value:
+        typer.echo(f"outreel-llm {importlib.metadata.version('outreel-llm')}")
+        raise typer.Exit(0)
+
+
 @app.callback()
 def _main(
     log_level: Annotated[
@@ -65,6 +82,15 @@ def _main(
             case_sensitive=False,
         ),
     ] = None,
+    version: Annotated[
+        bool,
+        typer.Option(
+            "--version",
+            help="Show the version and exit.",
+            callback=_show_version,
+            is_eager=True,
+        ),
+    ] = False,
 ) -> None:
     """Inspect LLM providers, routes and spending (config/llm.toml)."""
     try:

@@ -5,6 +5,7 @@ The command lines are [Typer](https://typer.tiangolo.com/) apps ([ADR-0009](../a
 | Command | Purpose |
 |---|---|
 | `outreel-studio [-v/--log-level LEVEL] <command>` | Global option: logging level for this run |
+| `outreel-studio --version` | Print `outreel-studio X.Y.Z` (the installed package version) and exit 0; works without valid settings or config |
 | `outreel-studio brief <URL\|text file> [-o/--out folder] [--force]` | Draft `product.json` (and, for a URL, save up to 6 product photos as `img_1.jpg` …) from a public product page or a pasted description, for review; `-o` is required for a URL, and an existing `product.json` is only replaced with `--force` |
 | `outreel-studio script <brief> [-o/--out script.json] [--variants N]` | Write `script.json` next to the brief for review; `--variants N` (2–5) writes `script.v1.json` … `script.vN.json` with different hooks, and `-o` is then their folder |
 | `outreel-studio render <brief> <script> [-o/--out video.mp4] [--music file] [--keep-work] [--voice NAME] [--rate ±N%] [--aspect 9:16\|1:1\|16:9] [--no-cache] [--dry-run]` | Render from a reviewed script; `-o` must end in `.mp4` or have no suffix (the file is always MP4; another suffix such as `.webm` exits 1 with one line); `--dry-run` only checks the inputs and prints the scene plan with estimated lengths; `--no-cache` speaks every scene instead of reusing cached voiceovers |
@@ -12,6 +13,7 @@ The command lines are [Typer](https://typer.tiangolo.com/) apps ([ADR-0009](../a
 | `outreel-studio make <brief> [-o/--out video.mp4] [--music file] [--voice NAME] [--rate ±N%] [--aspect 9:16\|1:1\|16:9] [--no-cache]` | Script + render with no review (only when trusted); `-o` follows the same `.mp4`-or-no-suffix rule as `render`, checked before the LLM call |
 | `outreel-studio voices [--locale en-US\|en] [--gender Female\|Male]` | Table of Edge TTS voices for `--voice` (needs network) |
 | `outreel-agent [-v/--log-level LEVEL] [--db PATH] leads import <csv>` | Import leads from a CSV (`name`, `website`; `email`, `niche` optional; comma-, semicolon- or tab-separated, detected from the first 8 KB, else comma) into the lead store (default `data/agent.db`, or `OUTREEL_AGENT_DB`); rows whose website domain is already stored or repeats an earlier row are duplicates, rows that fail validation are invalid; prints `Imported N, duplicates M, invalid K.` and logs each skipped row with its line number |
+| `outreel-agent --version` | Print `outreel-agent X.Y.Z` and exit 0; works without valid settings or a lead store |
 | `outreel-agent leads list [--state STATE]` | Table of leads (id, name, domain, email, niche, state, date added), oldest first, then `N leads.` |
 | `outreel-agent leads show <id>` | One lead and its state history, oldest first |
 | `outreel-agent draft <lead-id> [--demo video.mp4]` | Draft an intro for a `new` or `demoed` lead with the LLM set for `outreach_message`, rendered into the email template with the sender line (`OUTREEL_SENDER_NAME`, `OUTREEL_SENDER_ADDRESS`) and `%UNSUBSCRIBE_URL%`; saves it as pending and moves the lead to `drafted`; prints `Draft N for lead M (Name): subject`. Sends nothing |
@@ -19,6 +21,7 @@ The command lines are [Typer](https://typer.tiangolo.com/) apps ([ADR-0009](../a
 | `outreel-agent approve <id>` / `reject <id> [--reason TEXT]` | Close a pending draft; its lead moves to `approved` or `rejected` (never contacted), logged and kept in its history. Sends nothing |
 | `outreel-agent edit <id>` | Open a pending draft (`Subject:` line, blank line, body) in `$VISUAL`/`$EDITOR`; saved only if the subject is set and the `Sent by` line and `%UNSUBSCRIBE_URL%` remain |
 | `outreel-llm [-v/--log-level LEVEL] <command>` | Global option: logging level for this run |
+| `outreel-llm --version` | Print `outreel-llm X.Y.Z` and exit 0; works without valid settings or config |
 | `outreel-llm check` | Providers, keys and routes at a glance |
 | `outreel-llm ping [TASK]` | Send one tiny **real, billed** request through TASK's route (default `default`) and print which model answered, latency, tokens and cost; it is written to the ledger |
 | `outreel-llm usage [--by task\|model\|provider] [--today \| --since YYYY-MM-DD] [--json]` | Cost and token totals from the ledger (default `--by task`); `--today` keeps only today's (UTC) calls and adds today's spending against each `[limits]` cap; `--since` keeps calls on or after that UTC day (inclusive); `--json` prints the same totals as one JSON object (`by`, `since`, `day`, `groups`, `total`, `caps`) |

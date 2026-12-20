@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib.metadata
 import json
 import shutil
 import sys
@@ -873,3 +874,12 @@ def test_ffmpeg_error_output_that_is_not_utf8(
     monkeypatch.setattr(ffmpeg, "FFMPEG", str(stub))
     with pytest.raises(RuntimeError, match=r"^ffmpeg failed \(1\):\nbad name \ufffd\ufffd here$"):
         ffmpeg.run(["-i", "x.mp4", "y.mp4"])
+
+
+def test_version_prints_the_installed_version(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Eager: works even when settings are invalid, before logging is configured.
+    monkeypatch.setenv("OUTREEL_LOG_LEVEL", "not-a-level")
+    result = runner.invoke(cli.app, ["--version"])
+    assert result.exit_code == 0
+    version = importlib.metadata.version("outreel-studio")
+    assert result.output.strip() == f"outreel-studio {version}"

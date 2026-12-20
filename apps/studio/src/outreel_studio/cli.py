@@ -5,6 +5,7 @@ Result paths go to stdout; progress and diagnostics are log records on stderr.
 
 from __future__ import annotations
 
+import importlib.metadata
 import logging
 import re
 from collections.abc import Callable
@@ -311,6 +312,22 @@ def _show_plan(script: Script, images: list[Path], aspect: Aspect) -> None:
     logger.info("Dry run: nothing was rendered.")
 
 
+def _show_version(value: bool) -> None:
+    """Prints ``outreel-studio X.Y.Z`` and exits when ``--version`` is given.
+
+    Runs eagerly, before settings are loaded, so it works without a valid setup.
+
+    Args:
+        value: Whether ``--version`` was passed.
+
+    Raises:
+        typer.Exit: Always (status 0) when ``value`` is true.
+    """
+    if value:
+        typer.echo(f"outreel-studio {importlib.metadata.version('outreel-studio')}")
+        raise typer.Exit(0)
+
+
 @app.callback()
 def _main(
     log_level: Annotated[
@@ -323,6 +340,15 @@ def _main(
             case_sensitive=False,
         ),
     ] = None,
+    version: Annotated[
+        bool,
+        typer.Option(
+            "--version",
+            help="Show the version and exit.",
+            callback=_show_version,
+            is_eager=True,
+        ),
+    ] = False,
 ) -> None:
     """Product brief + photos -> promo video (9:16, 1:1 or 16:9)."""
     try:

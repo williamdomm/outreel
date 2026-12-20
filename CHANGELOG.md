@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `--version` on `outreel-llm`, `outreel-studio` and `outreel-agent` prints `outreel-<name> X.Y.Z` (the installed package version, from `importlib.metadata`) and exits 0. It is handled before settings are loaded, so it works even when `OUTREEL_LOG_LEVEL` or the config is invalid.
 - `outreel-llm` takes the same global `-v/--log-level LEVEL` option as `outreel-studio` and `outreel-agent` (placed before the command, any letter case); it wins over `OUTREEL_LOG_LEVEL`, default `INFO`, and an unknown level is a usage error (exit 2).
 - `outreel-agent leads import` reads semicolon- and tab-separated CSV files (as Excel saves them in locales with a decimal comma, or as tab-separated text) as well as comma-separated ones: the delimiter is detected with `csv.Sniffer` from the first 8 KB of the file and logged at DEBUG; when it cannot be detected, commas are assumed. Quoting stays Excel's, so a quoted `;` stays inside its cell.
 

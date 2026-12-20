@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib.metadata
 import sqlite3
 from pathlib import Path
 
@@ -257,3 +258,12 @@ def test_log_level_option_ignores_case(db: Path, no_log_setup: list[str]) -> Non
     result = runner.invoke(cli.app, ["-v", "debug", "--db", str(db), "leads", "list"])
     assert result.exit_code == 0, result.output
     assert no_log_setup == ["DEBUG"]
+
+
+def test_version_prints_the_installed_version(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Eager: works even when settings are invalid, before logging is configured.
+    monkeypatch.setenv("OUTREEL_LOG_LEVEL", "not-a-level")
+    result = runner.invoke(cli.app, ["--version"])
+    assert result.exit_code == 0
+    version = importlib.metadata.version("outreel-agent")
+    assert result.output.strip() == f"outreel-agent {version}"

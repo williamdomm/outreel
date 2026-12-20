@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import importlib.metadata
 import json
 import logging
 import re
@@ -345,3 +346,12 @@ def test_unknown_log_level_option_is_usage_error() -> None:
     result = runner.invoke(app, ["-v", "loud", "check"])
     assert result.exit_code == 2
     assert "loud" in result.output
+
+
+def test_version_prints_the_installed_version(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Eager: works even when settings are invalid, before logging is configured.
+    monkeypatch.setenv("OUTREEL_LOG_LEVEL", "not-a-level")
+    result = runner.invoke(app, ["--version"])
+    assert result.exit_code == 0
+    version = importlib.metadata.version("outreel-llm")
+    assert result.output.strip() == f"outreel-llm {version}"
