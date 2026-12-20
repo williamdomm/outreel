@@ -52,10 +52,13 @@ class Product(BaseModel):
         Returns:
             The product brief.
 
+        A UTF-8 byte order mark at the start of the file is ignored.
+
         Raises:
+            UnicodeDecodeError: The file is not UTF-8 text.
             pydantic.ValidationError: The file is not a valid brief.
         """
-        return cls.model_validate_json(path.read_text(encoding="utf-8"))
+        return cls.model_validate_json(path.read_text(encoding="utf-8-sig"))
 
     def save(self, path: Path) -> None:
         """Writes the brief as indented JSON, keys in field order, non-ASCII kept as is.
@@ -115,10 +118,13 @@ class Script(BaseModel):
         Returns:
             The script.
 
+        A UTF-8 byte order mark at the start of the file is ignored.
+
         Raises:
+            UnicodeDecodeError: The file is not UTF-8 text.
             pydantic.ValidationError: The file is not a valid script.
         """
-        return cls.model_validate_json(path.read_text(encoding="utf-8"))
+        return cls.model_validate_json(path.read_text(encoding="utf-8-sig"))
 
     def save(self, path: Path) -> None:
         """Writes the script as indented JSON, keys in field order, non-ASCII kept as is.

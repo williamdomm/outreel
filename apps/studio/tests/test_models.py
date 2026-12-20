@@ -82,3 +82,22 @@ def test_check_images_errors(scenes: list[Scene], image_count: int, message: str
 
 def test_check_images_ok() -> None:
     Script(title="t", scenes=[Scene(text="hello", image=1)]).check_images(image_count=2)
+
+
+def test_load_ignores_a_byte_order_mark(tmp_path: Path) -> None:
+    brief = tmp_path / "product.json"
+    brief.write_text(json.dumps({"name": "Café", "description": "Cold."}), encoding="utf-8-sig")
+    assert brief.read_bytes().startswith(b"\xef\xbb\xbf")
+    assert Product.load(brief).name == "Café"
+
+    script = tmp_path / "script.json"
+    Script.load(DEMO / "script.json").save(script)
+    script.write_bytes(b"\xef\xbb\xbf" + script.read_bytes())
+    assert Script.load(script) == Script.load(DEMO / "script.json")
+
+
+def test_load_rejects_text_that_is_not_utf8(tmp_path: Path) -> None:
+    brief = tmp_path / "product.json"
+    brief.write_bytes(json.dumps({"name": "Café"}, ensure_ascii=False).encode("cp1252"))
+    with pytest.raises(UnicodeDecodeError):
+        Product.load(brief)

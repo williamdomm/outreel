@@ -159,8 +159,8 @@ def find_jobs(root: Path) -> list[Job]:
 def inputs(job: Job) -> list[Path]:
     """The files a job's video is made from: the brief, the script and the brief's images.
 
-    Images are only listed when the brief can be read; a brief that cannot be read is
-    reported when the job runs.
+    Images are only listed when the brief can be read; a brief that cannot be read
+    (missing, not UTF-8 text or not a valid brief) is reported when the job runs.
 
     Args:
         job: The job.
@@ -171,7 +171,7 @@ def inputs(job: Job) -> list[Path]:
     files = [job.brief, job.script]
     try:
         product = Product.load(job.brief)
-    except (OSError, ValidationError):
+    except (OSError, UnicodeDecodeError, ValidationError):
         return files
     return files + [(job.brief.parent / p).resolve() for p in product.images]
 

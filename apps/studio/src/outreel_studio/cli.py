@@ -7,10 +7,11 @@ from __future__ import annotations
 
 import logging
 import re
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, TypeVar
 
 import typer
 from pydantic import ValidationError
@@ -146,6 +147,11 @@ def _fail(message: str) -> typer.Exit:
     return typer.Exit(code=1)
 
 
+def _not_utf8(path: Path) -> str:
+    """The one-line message for a brief or script that is not UTF-8 text."""
+    return f"{path} is not UTF-8 text"
+
+
 def _load_product(brief: Path) -> tuple[Product, list[Path]]:
     """Loads the brief, resolves its images relative to the brief file and checks them.
 
@@ -162,6 +168,8 @@ def _load_product(brief: Path) -> tuple[Product, list[Path]]:
     """
     try:
         product = Product.load(brief)
+    except UnicodeDecodeError as e:
+        raise _fail(_not_utf8(brief)) from e
     except (OSError, ValidationError) as e:
         raise _fail(f"Invalid product brief {brief}:\n{e}") from e
     paths = [(brief.parent / p).resolve() for p in product.images]
@@ -517,6 +525,8 @@ def render_cmd(
     _, images = _load_product(brief)
     try:
         loaded = Script.load(script)
+    except UnicodeDecodeError as e:
+        raise _fail(_not_utf8(script)) from e
     except (OSError, ValidationError) as e:
         raise _fail(f"Invalid script {script}:\n{e}") from e
     loaded = _override_voice(loaded, voice, rate)
@@ -564,6 +574,25 @@ def _reason(error: Exception) -> str:
     return " ".join(lines) or type(error).__name__
 
 
+_T = TypeVar("_T")
+
+
+class _NotUtf8Error(ValueError):
+    """A batch job's brief or script is not UTF-8 text."""
+
+
+def _load_for_job(load: Callable[[Path], _T], path: Path) -> _T:
+    """Loads a batch job's brief or script, naming the file if it is not UTF-8 text.
+
+    Raises:
+        _NotUtf8Error: The file is not UTF-8 text; the message is one line.
+    """
+    try:
+        return load(path)
+    except UnicodeDecodeError as e:
+        raise _NotUtf8Error(_not_utf8(path)) from e
+
+
 def _render_job(job: Job, aspect: Aspect, use_cache: bool) -> _Outcome:
     """Loads, checks and renders one batch job; any error becomes a ``failed`` outcome.
 
@@ -576,11 +605,11 @@ def _render_job(job: Job, aspect: Aspect, use_cache: bool) -> _Outcome:
         ``rendered``, or ``failed`` with the reason.
     """
     try:
-        product = Product.load(job.brief)
+        product = _load_for_job(Product.load, job.brief)
         images = [(job.brief.parent / p).resolve() for p in product.images]
         for warning in check_images(images):
             logger.warning("%s: %s", job.brief, warning)
-        script = Script.load(job.script)
+        script = _load_for_job(Script.load, job.script)
         logger.info("Rendering %s -> %s", job.script, job.out)
         render(
             script,

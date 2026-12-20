@@ -279,6 +279,34 @@ def test_batch_continues_past_failures(tmp_path: Path, renders: list[dict[str, A
     assert not (missing.parent / "video.mp4").exists()
 
 
+def test_batch_reports_a_brief_that_is_not_utf8(
+    tmp_path: Path, renders: list[dict[str, Any]]
+) -> None:
+    good = _product(tmp_path / "good")
+    bad = _product(tmp_path / "bad")
+    bad.write_bytes(
+        json.dumps(
+            {"name": "Café", "description": "x", "images": IMAGES}, ensure_ascii=False
+        ).encode("cp1252")
+    )
+
+    result = runner.invoke(cli.app, ["batch", str(tmp_path)])
+
+    assert result.exit_code == 1
+    assert not isinstance(result.exception, UnicodeDecodeError)
+    assert [c["out"] for c in renders] == [good.parent / "video.mp4"]
+    assert f"{bad} is not UTF-8 text" in result.stdout
+    assert "Rendered 1, skipped 0, failed 1." in result.stdout
+
+
+def test_up_to_date_with_a_brief_that_is_not_utf8(tmp_path: Path) -> None:
+    brief = _product(tmp_path / "p")
+    brief.write_bytes('{"name": "Café"}'.encode("cp1252"))
+    job = batch.find_jobs(tmp_path)[0]
+    assert batch.inputs(job) == [job.brief, job.script]
+    assert not batch.is_up_to_date(job)
+
+
 def test_batch_reports_variants_with_the_same_video(
     tmp_path: Path, renders: list[dict[str, Any]]
 ) -> None:

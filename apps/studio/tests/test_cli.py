@@ -361,6 +361,43 @@ def test_invalid_brief(brief: Path) -> None:
     assert f"Invalid product brief {brief}" in result.stderr
 
 
+def _cp1252(path: Path) -> None:
+    """Rewrites a JSON file in Windows-1252 with a non-ASCII name, so it is not UTF-8."""
+    data = json.loads(path.read_text(encoding="utf-8"))
+    key = "name" if "name" in data else "title"
+    data[key] = "Café"
+    path.write_bytes(json.dumps(data, ensure_ascii=False).encode("cp1252"))
+
+
+@pytest.mark.parametrize("command", ["script", "render"])
+def test_brief_that_is_not_utf8(brief: Path, no_rendering: None, command: str) -> None:
+    script = _script_file(brief.parent)
+    _cp1252(brief)
+    args = [command, str(brief)] + ([str(script), "--dry-run"] if command == "render" else [])
+    result = runner.invoke(cli.app, args)
+    assert result.exit_code == 1
+    assert result.stderr.strip() == f"{brief} is not UTF-8 text"
+    assert "Traceback" not in result.output
+    assert not isinstance(result.exception, UnicodeDecodeError)
+
+
+def test_script_that_is_not_utf8(brief: Path, no_rendering: None) -> None:
+    script = _script_file(brief.parent)
+    _cp1252(script)
+    result = runner.invoke(cli.app, ["render", str(brief), str(script), "--dry-run"])
+    assert result.exit_code == 1
+    assert result.stderr.strip() == f"{script} is not UTF-8 text"
+
+
+def test_render_accepts_files_with_a_byte_order_mark(brief: Path, no_rendering: None) -> None:
+    script = _script_file(brief.parent)
+    for path in (brief, script):
+        path.write_bytes(b"\xef\xbb\xbf" + path.read_bytes())
+    result = runner.invoke(cli.app, ["render", str(brief), str(script), "--dry-run"])
+    assert result.exit_code == 0, result.output
+    assert "Estimated total: " in result.stdout
+
+
 def test_invalid_script(brief: Path, renders: list[dict[str, Any]]) -> None:
     script = brief.with_name("script.json")
     script.write_text('{"title": "x", "scenes": [], "extra": 1}', encoding="utf-8")
