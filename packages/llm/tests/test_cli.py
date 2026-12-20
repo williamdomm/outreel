@@ -1,14 +1,16 @@
 from __future__ import annotations
 
 import json
+import logging
 import re
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
 from pydantic_ai.models.test import TestModel
 from typer.testing import CliRunner
 
-from outreel_llm import LLM, UsageRecord
+from outreel_llm import LLM, UsageRecord, cli
 from outreel_llm.cli import app
 from outreel_llm.ledger import append, read
 
@@ -281,3 +283,65 @@ def test_unknown_log_level_in_environment(monkeypatch: pytest.MonkeyPatch) -> No
         "OUTREEL_LOG_LEVEL must be one of DEBUG, INFO, WARNING, ERROR, CRITICAL (got 'loud').\n"
     )
     assert "Traceback" not in result.output
+
+
+@pytest.fixture
+def restore_root_level() -> Iterator[None]:
+    root = logging.getLogger()
+    level = root.level
+    yield
+    root.setLevel(level)
+
+
+def _debug_records(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, args: list[str]
+) -> list[logging.LogRecord]:
+    load = cli._load
+
+    def logging_load() -> LLM:
+        logging.getLogger("outreel_llm.cli").debug("loading the config")
+        return load()
+
+    monkeypatch.setattr(cli, "_load", logging_load)
+    result = runner.invoke(app, [*args, "check"])
+    assert result.exit_code == 0, result.output
+    return [r for r in caplog.records if r.levelno == logging.DEBUG]
+
+
+@pytest.mark.usefixtures("restore_root_level")
+def test_log_level_option_shows_debug(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    monkeypatch.delenv("OUTREEL_LOG_LEVEL", raising=False)
+    [record] = _debug_records(monkeypatch, caplog, ["-v", "debug"])
+    assert record.getMessage() == "loading the config"
+
+
+@pytest.mark.usefixtures("restore_root_level")
+def test_no_debug_by_default(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    monkeypatch.delenv("OUTREEL_LOG_LEVEL", raising=False)
+    assert _debug_records(monkeypatch, caplog, []) == []
+
+
+@pytest.mark.usefixtures("restore_root_level")
+def test_log_level_option_beats_environment(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    monkeypatch.setenv("OUTREEL_LOG_LEVEL", "WARNING")
+    assert len(_debug_records(monkeypatch, caplog, ["--log-level", "DEBUG"])) == 1
+
+
+@pytest.mark.usefixtures("restore_root_level")
+def test_environment_level_without_option(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    monkeypatch.setenv("OUTREEL_LOG_LEVEL", "debug")
+    assert len(_debug_records(monkeypatch, caplog, [])) == 1
+
+
+def test_unknown_log_level_option_is_usage_error() -> None:
+    result = runner.invoke(app, ["-v", "loud", "check"])
+    assert result.exit_code == 2
+    assert "loud" in result.output

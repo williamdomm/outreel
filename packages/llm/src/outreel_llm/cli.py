@@ -18,7 +18,7 @@ from .config import DEFAULT_ROUTE, ConfigError
 from .errors import LLMError
 from .gateway import LLM
 from .ledger import LedgerError
-from .log import configure_logging
+from .log import LogLevel, configure_logging
 from .settings import SettingsError, load_settings
 
 app = typer.Typer(
@@ -54,14 +54,25 @@ def _load() -> LLM:
 
 
 @app.callback()
-def _main() -> None:
+def _main(
+    log_level: Annotated[
+        LogLevel | None,
+        typer.Option(
+            "--log-level",
+            "-v",
+            help="Logging level, in any letter case (default: $OUTREEL_LOG_LEVEL or INFO).",
+            show_default=False,
+            case_sensitive=False,
+        ),
+    ] = None,
+) -> None:
     """Inspect LLM providers, routes and spending (config/llm.toml)."""
     try:
         settings = load_settings()
     except SettingsError as e:
         typer.echo(str(e), err=True)
         raise typer.Exit(code=1) from e
-    configure_logging(settings.log_level)
+    configure_logging(log_level or settings.log_level)
 
 
 @app.command()

@@ -42,7 +42,7 @@ For tests, `LLM.load(model_override=TestModel())` (or a `FunctionModel`) serves 
 | `gateway.py` | `LLM`: `generate()` and `ping()` (a one-word connectivity call returning the reply and its `UsageRecord`), spending-cap check (`check_budget`, `BudgetExceeded`), route resolution, `FallbackModel`, `Agent.run_sync`, which alias answered, cost, ledger, one INFO log line per call |
 | `ledger.py` | `UsageRecord` (with its UTC `day`), the JSONL `append()` / `read()` (old rows stay readable; a damaged line raises `LedgerError`, a cut-short last line is skipped with a warning), `today()`, `on_day()` and `spent()` for the caps, `since()` and `group()` (`Totals` / `GroupTotals`) for `usage` |
 | `log.py` | `LogLevel` (`DEBUG` … `CRITICAL`, any letter case) and `configure_logging()`: stdlib `logging` with `rich.logging.RichHandler` on stderr, used by the CLIs |
-| `cli.py` | Typer app: `outreel-llm check`, `outreel-llm usage --by task\|model\|provider [--today \| --since YYYY-MM-DD] [--json]`, `outreel-llm ping [TASK]` (one real, billed call through `LLM.ping`) |
+| `cli.py` | Typer app with a global `-v/--log-level` option (a `LogLevel`, any letter case; else `OUTREEL_LOG_LEVEL`): `outreel-llm check`, `outreel-llm usage --by task\|model\|provider [--today \| --since YYYY-MM-DD] [--json]`, `outreel-llm ping [TASK]` (one real, billed call through `LLM.ping`) |
 
 ## Config model
 
