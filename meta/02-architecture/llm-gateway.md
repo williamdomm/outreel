@@ -38,8 +38,9 @@ For tests, `LLM.load(model_override=TestModel())` (or a `FunctionModel`) serves 
 | `config.py` | Pydantic v2 models of `config/llm.toml`: `LLMConfig`, `ProviderConfig`, `ModelConfig`, `Price`, `LedgerConfig`, `LimitsConfig`; unknown keys rejected; models checked against providers and routes against models; `find_config()`; `ConfigError` for a missing or invalid file |
 | `settings.py` | `Settings` (pydantic-settings, `OUTREEL_` prefix, `.env`): `llm_config`, `log_level` (a `LogLevel`); `load_settings()` turns a bad value into a one-line `SettingsError`; `resolve_api_key()` reads the variable named by `api_key_env` from the environment, then the repository-root and working-directory `.env`, as a `SecretStr` |
 | `models.py` | Model factory: `AnthropicModel` + `AnthropicProvider`, `OpenRouterModel` + `OpenRouterProvider`, or `OpenAIChatModel` + `OpenAIProvider`, each given `base_url` and `api_key` explicitly; per-model settings; output-mode mapping |
+| `errors.py` | `LLMError`, the base error, in its own module so `ledger.py` can raise `LedgerError` without importing the gateway |
 | `gateway.py` | `LLM`: `generate()` and `ping()` (a one-word connectivity call returning the reply and its `UsageRecord`), spending-cap check (`check_budget`, `BudgetExceeded`), route resolution, `FallbackModel`, `Agent.run_sync`, which alias answered, cost, ledger, one INFO log line per call |
-| `ledger.py` | `UsageRecord` (with its UTC `day`), the JSONL `append()` / `read()` (old rows stay readable), `today()`, `on_day()` and `spent()` for the caps, `since()` and `group()` (`Totals` / `GroupTotals`) for `usage` |
+| `ledger.py` | `UsageRecord` (with its UTC `day`), the JSONL `append()` / `read()` (old rows stay readable; a damaged line raises `LedgerError`, a cut-short last line is skipped with a warning), `today()`, `on_day()` and `spent()` for the caps, `since()` and `group()` (`Totals` / `GroupTotals`) for `usage` |
 | `log.py` | `LogLevel` (`DEBUG` … `CRITICAL`, any letter case) and `configure_logging()`: stdlib `logging` with `rich.logging.RichHandler` on stderr, used by the CLIs |
 | `cli.py` | Typer app: `outreel-llm check`, `outreel-llm usage --by task\|model\|provider [--today \| --since YYYY-MM-DD] [--json]`, `outreel-llm ping [TASK]` (one real, billed call through `LLM.ping`) |
 
@@ -90,6 +91,7 @@ Per-model settings map onto Pydantic AI model settings: `max_tokens` → `max_to
 
 ```
 check_budget(task)   # today's (UTC) ledger cost >= [limits] cap -> raise BudgetExceeded, no call
+                     # (a damaged ledger line -> raise LedgerError, no call)
 models = route(task) or route("default")                  # ordered aliases from [routes]
 models = [m for m in models if key(provider(m)) is set]   # no call is made to a model without a key
 none  -> raise NoProviderAvailable (lists each skipped model and its env var)
@@ -130,6 +132,8 @@ ledger.append(UsageRecord(...)); log one INFO line; return result.output
 OpenRouter (FR-L6): `kind = "openrouter"` builds Pydantic AI's `OpenRouterModel`, which copies OpenRouter's `usage.cost` into `provider_details["cost"]` (and `usage.is_byok` / `cost_details.upstream_inference_cost` into `is_byok` / `upstream_inference_cost`). Requests ask for usage accounting (`usage = {"include": true}`). With a BYOK key OpenRouter's `cost` is only its fee, so the gateway adds the upstream charge, as Pydantic AI does for its own `usage.cost`. Pydantic AI only copies a non-zero `cost`, so a free call reported as `0` is priced from config. A test replays a mocked OpenRouter HTTP response with `usage.cost` and checks the ledger records it.
 
 Every successful call appends one JSON line to the ledger with `task`, `model` (alias), `model_id`, `provider`, `input_tokens`, `output_tokens`, `cache_read_tokens`, `cost_usd`, `seconds` and `at`. Prompt text and keys are never stored or logged. Failed calls are not recorded.
+
+`ledger.read()` parses the file line by line and skips blank lines. A last line with no trailing newline that does not parse is an append cut short (a crash mid-write): it is skipped with a WARNING naming the file and line number, and the next `append()` starts on a fresh line. Any other line that does not parse raises `LedgerError` (a subclass of `LLMError`, exported by the package) with one line, `Ledger <path> line N is not a valid record: <reason>`, so a damaged ledger never makes the spending caps silently undercount. `check_budget` lets it propagate, so a capped call fails before any model is called; `outreel-llm usage` prints it and exits with 1; the studio and agent commands report it like any other `LLMError`. Fix or delete the line named in the message to continue.
 
 ## Spending caps
 

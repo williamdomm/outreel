@@ -15,7 +15,9 @@ from pydantic import BaseModel
 
 from . import ledger
 from .config import DEFAULT_ROUTE, ConfigError
-from .gateway import LLM, LLMError
+from .errors import LLMError
+from .gateway import LLM
+from .ledger import LedgerError
 from .log import configure_logging
 from .settings import SettingsError, load_settings
 
@@ -162,7 +164,11 @@ def usage(
     if today and since is not None:
         raise typer.BadParameter("cannot be combined with --today", param_hint="'--since'")
     llm = _load()
-    records = ledger.read(llm.ledger_path) if llm.ledger_path is not None else []
+    try:
+        records = ledger.read(llm.ledger_path) if llm.ledger_path is not None else []
+    except LedgerError as e:
+        typer.echo(str(e), err=True)
+        raise typer.Exit(code=1) from e
     first = since.date() if since is not None else None
     day = ledger.today() if today else None
     if first is not None:

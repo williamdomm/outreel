@@ -1,10 +1,13 @@
 from __future__ import annotations
 
 import json
+import logging
 from datetime import date
 from pathlib import Path
 
-from outreel_llm import UsageRecord
+import pytest
+
+from outreel_llm import LedgerError, LLMError, UsageRecord
 from outreel_llm.ledger import Totals, append, group, on_day, read, since, spent, today
 
 
@@ -109,3 +112,62 @@ def test_totals_serialize_rounded_cost() -> None:
     for _ in range(3):
         totals.add(UsageRecord(task="t", model="m", cost_usd=0.1))
     assert totals.model_dump()["cost_usd"] == 0.3
+
+
+def test_blank_lines_are_ignored(tmp_path: Path) -> None:
+    path = tmp_path / "usage.jsonl"
+    row = UsageRecord(task="t", model="m", cost_usd=0.25)
+    path.write_text(f"\n{row.model_dump_json()}\n   \n\n{row.model_dump_json()}\n\n")
+    assert read(path) == [row, row]
+
+
+def test_truncated_last_line_is_skipped_with_warning(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    path = tmp_path / "usage.jsonl"
+    row = UsageRecord(task="t", model="m", cost_usd=0.25)
+    append(path, row)
+    path.write_text(path.read_text() + row.model_dump_json()[:20])  # a crash mid-append
+    with caplog.at_level(logging.WARNING, logger="outreel_llm.ledger"):
+        assert read(path) == [row]
+    assert len(caplog.records) == 1
+    assert str(path) in caplog.text
+    assert "line 2" in caplog.text
+
+
+def test_append_after_truncated_line_starts_a_new_line(tmp_path: Path) -> None:
+    path = tmp_path / "usage.jsonl"
+    path.write_text('{"task": "t", "mod')
+    row = UsageRecord(task="u", model="m")
+    append(path, row)
+    assert path.read_text().splitlines()[1] == row.model_dump_json()
+    with pytest.raises(LedgerError, match="line 1 is not a valid record"):
+        read(path)
+
+
+@pytest.mark.parametrize(
+    ("bad", "reason"),
+    [
+        ("not json", "Invalid JSON"),
+        ('{"model": "m"}', "task: Field required"),
+        ("[1, 2]", "Input should be an object"),
+    ],
+)
+def test_damaged_middle_line_raises(tmp_path: Path, bad: str, reason: str) -> None:
+    path = tmp_path / "usage.jsonl"
+    row = UsageRecord(task="t", model="m").model_dump_json()
+    path.write_text(f"{row}\n\n{bad}\n{row}\n")
+    with pytest.raises(LedgerError) as exc:
+        read(path)
+    assert isinstance(exc.value, LLMError)
+    message = str(exc.value)
+    assert message.startswith(f"Ledger {path} line 3 is not a valid record: ")
+    assert reason in message
+    assert "\n" not in message
+
+
+def test_damaged_terminated_last_line_raises(tmp_path: Path) -> None:
+    path = tmp_path / "usage.jsonl"
+    path.write_text('{"task": "t", "model": "m"}\n{"task": \n')
+    with pytest.raises(LedgerError, match="line 2"):
+        read(path)

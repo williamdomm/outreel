@@ -12,7 +12,7 @@ from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 from typer.testing import CliRunner
 
-from outreel_llm import LLM, BudgetExceeded, LLMError, UsageRecord
+from outreel_llm import LLM, BudgetExceeded, LedgerError, LLMError, UsageRecord
 from outreel_llm import ledger as ledger_module
 from outreel_llm.cli import app
 from outreel_llm.ledger import append, read
@@ -209,3 +209,29 @@ def test_usage_today_json_without_caps(ledger_file: Path, config_path: Path) -> 
     )
     assert result.exit_code == 0, result.output
     assert json.loads(result.stdout)["caps"] == []
+
+
+def test_damaged_ledger_blocks_capped_call(capped: Path, ledger_file: Path) -> None:
+    spend(ledger_file, "solo", 0.1)
+    with ledger_file.open("a", encoding="utf-8") as f:
+        f.write("garbage\n")
+    spend(ledger_file, "solo", 0.1)
+    counter = Counter()
+    llm = LLM.load(capped, model_override=FunctionModel(counter, model_name="fake"))
+    with pytest.raises(LedgerError, match=r"line 2 is not a valid record"):
+        llm.generate("solo", instructions="i", prompt="p", output_type=Out)
+    assert counter.calls == 0
+
+
+def test_usage_damaged_ledger_exits_with_one_line(ledger_file: Path, config_path: Path) -> None:
+    spend(ledger_file, "t", 0.1)
+    with ledger_file.open("a", encoding="utf-8") as f:
+        f.write("{broken\n")
+    spend(ledger_file, "t", 0.1)
+    result = runner.invoke(app, ["usage", "--json"], env={"OUTREEL_LLM_CONFIG": str(config_path)})
+    assert result.exit_code == 1
+    assert result.stdout == ""
+    lines = result.stderr.splitlines()
+    assert len(lines) == 1
+    assert lines[0].startswith(f"Ledger {ledger_file} line 2 is not a valid record: ")
+    assert "Traceback" not in result.output

@@ -2,11 +2,20 @@
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Iterable
 from datetime import UTC, date, datetime
 from pathlib import Path
 
-from pydantic import BaseModel, ConfigDict, Field, field_serializer
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_serializer
+
+from .errors import LLMError
+
+logger = logging.getLogger(__name__)
+
+
+class LedgerError(LLMError):
+    """A ledger line is not a valid record, so spending cannot be counted safely."""
 
 
 def _now() -> str:
@@ -71,23 +80,80 @@ def append(path: Path, record: UsageRecord) -> None:
         record: The record to write.
     """
     path.parent.mkdir(parents=True, exist_ok=True)
+    # After an append cut short, start on a fresh line so the new record stays readable.
+    lead = "\n" if _ends_mid_line(path) else ""
     with path.open("a", encoding="utf-8") as f:
-        f.write(record.model_dump_json() + "\n")
+        f.write(lead + record.model_dump_json() + "\n")
+
+
+def _ends_mid_line(path: Path) -> bool:
+    """Tells whether a non-empty file lacks a trailing newline.
+
+    Args:
+        path: The file to check; a missing file counts as not mid-line.
+
+    Returns:
+        ``True`` when the last byte is not a line break.
+    """
+    if not path.exists() or path.stat().st_size == 0:
+        return False
+    with path.open("rb") as f:
+        f.seek(-1, 2)
+        return f.read(1) not in (b"\n", b"\r")
 
 
 def read(path: Path) -> list[UsageRecord]:
     """Reads every record from the ledger.
 
+    Blank lines are skipped. A last line that has no trailing newline and does not parse is
+    taken as an append cut short (a crash mid-write): it is skipped with a warning. Any other
+    line that does not parse is an error, so spending caps never silently undercount.
+
     Args:
         path: The ledger file.
 
     Returns:
-        The records in file order; empty when the file does not exist. Blank lines are skipped.
+        The records in file order; empty when the file does not exist.
+
+    Raises:
+        LedgerError: A line other than an unterminated last line is not a valid record.
     """
     if not path.exists():
         return []
-    lines = path.read_text(encoding="utf-8").splitlines()
-    return [UsageRecord.model_validate_json(line) for line in lines if line.strip()]
+    text = path.read_text(encoding="utf-8")
+    lines = text.splitlines()
+    truncated_tail = bool(text) and not text.endswith(("\n", "\r"))
+    records: list[UsageRecord] = []
+    for number, line in enumerate(lines, start=1):
+        if not line.strip():
+            continue
+        try:
+            records.append(UsageRecord.model_validate_json(line))
+        except ValidationError as e:
+            if truncated_tail and number == len(lines):
+                logger.warning(
+                    "Ledger %s line %d is an incomplete last record; skipped it", path, number
+                )
+                continue
+            raise LedgerError(
+                f"Ledger {path} line {number} is not a valid record: {_reason(e)}"
+            ) from e
+    return records
+
+
+def _reason(error: ValidationError) -> str:
+    """Returns a short, one-line reason from a validation error.
+
+    Args:
+        error: The error raised while parsing one ledger line.
+
+    Returns:
+        The first problem, such as ``"Invalid JSON: expected value at line 1 column 1"``.
+    """
+    first = error.errors(include_url=False)[0]
+    where = ".".join(str(part) for part in first["loc"])
+    message = " ".join(str(first["msg"]).split())
+    return f"{where}: {message}" if where else message
 
 
 def on_day(records: Iterable[UsageRecord], day: date) -> list[UsageRecord]:

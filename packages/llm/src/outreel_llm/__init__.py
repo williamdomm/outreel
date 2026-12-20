@@ -11,8 +11,9 @@ Which provider and model serve a task is set in config/llm.toml, not in code.
 """
 
 from .config import ConfigError
-from .gateway import LLM, BudgetExceeded, LLMError, NoProviderAvailable
-from .ledger import UsageRecord
+from .errors import LLMError
+from .gateway import LLM, BudgetExceeded, NoProviderAvailable
+from .ledger import LedgerError, UsageRecord
 from .log import LogLevel, configure_logging
 
 __all__ = [
@@ -20,6 +21,7 @@ __all__ = [
     "BudgetExceeded",
     "ConfigError",
     "LLMError",
+    "LedgerError",
     "LogLevel",
     "NoProviderAvailable",
     "UsageRecord",

@@ -26,6 +26,7 @@ from pydantic_ai.output import OutputSpec
 
 from . import ledger
 from .config import DEFAULT_ROUTE, LLMConfig, ModelConfig, ProviderConfig, find_config
+from .errors import LLMError
 from .models import build_model, output_spec
 from .settings import env_files, resolve_api_key
 
@@ -45,10 +46,6 @@ PING_INSTRUCTIONS = "You are a connectivity check. Reply with the single word: p
 
 PING_PROMPT = "ping"
 """User prompt of `LLM.ping`."""
-
-
-class LLMError(RuntimeError):
-    """An LLM call failed: every model errored, or no valid output came back."""
 
 
 class NoProviderAvailable(LLMError):  # noqa: N818 -- public name kept for API stability.
@@ -299,6 +296,7 @@ class LLM:
 
         Raises:
             BudgetExceeded: Today's spending has reached ``daily_usd`` or the task's cap.
+            LedgerError: A ledger line that is not the last one cannot be parsed.
         """
         limits = self.config.limits
         if not limits.enabled or self.ledger_path is None:

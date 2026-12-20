@@ -42,6 +42,7 @@ except LLMError as e:  # every model failed, or no valid output came back
 | `LLMError` | A `RuntimeError`: every model failed, or no valid output came back. |
 | `NoProviderAvailable` | Subclass of `LLMError`: no model on the route has a key. |
 | `BudgetExceeded` | Subclass of `LLMError`: a `[limits]` daily cap is reached, so no model was called. Carries `task`, `scope` (`"daily"` or `"task"`), `spent_usd` and `cap_usd`. |
+| `LedgerError` | Subclass of `LLMError`: a ledger line is not a valid record (`Ledger <path> line N is not a valid record: <reason>`), so caps cannot be checked; no model was called. A last line cut short by a crash mid-append is skipped with a warning instead. |
 | `ConfigError` | A `ValueError` from `LLM.load`: `config/llm.toml` is missing, not valid TOML (the message gives the line) or fails validation (errors summarised as `location: message`). The message is one line naming the file. |
 | `UsageRecord` | One ledger row (task, model alias, model id, provider, tokens, cost, seconds, time). |
 | `configure_logging(level)` | Rich log handler on stderr at a `LogLevel` (or its name in any letter case), for command lines; the library itself only logs through `logging.getLogger(__name__)`. |
