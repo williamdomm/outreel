@@ -100,7 +100,7 @@ many  -> Agent(FallbackModel(*models, fallback_on=FALLBACK_ON), output_type=outp
          # each model's profile carries its own output mode (default_structured_output_mode)
 result = agent.run_sync(prompt)
 alias  = the route model whose name matches result.response.model_name (exact, then substring)
-ledger.append(UsageRecord(...)); log one INFO line; return result.output
+log one INFO line; ledger.append(UsageRecord(...)) (an OSError -> log ERROR, keep going); return result.output
 ```
 
 `FALLBACK_ON` is `ModelAPIError` (network, HTTP error, rate limit), `ContentFilterError` (refusal) and `OutputTokenLimitExceeded` (cut-off output): each moves `FallbackModel` to the next model. When every model fails, the `FallbackExceptionGroup` becomes one `LLMError` listing each model's error. Any other Pydantic AI run error (for example output that is still invalid after the retries) also becomes an `LLMError` naming the route's models.
@@ -131,7 +131,7 @@ ledger.append(UsageRecord(...)); log one INFO line; return result.output
 
 OpenRouter (FR-L6): `kind = "openrouter"` builds Pydantic AI's `OpenRouterModel`, which copies OpenRouter's `usage.cost` into `provider_details["cost"]` (and `usage.is_byok` / `cost_details.upstream_inference_cost` into `is_byok` / `upstream_inference_cost`). Requests ask for usage accounting (`usage = {"include": true}`). With a BYOK key OpenRouter's `cost` is only its fee, so the gateway adds the upstream charge, as Pydantic AI does for its own `usage.cost`. Pydantic AI only copies a non-zero `cost`, so a free call reported as `0` is priced from config. A test replays a mocked OpenRouter HTTP response with `usage.cost` and checks the ledger records it.
 
-Every successful call appends one JSON line to the ledger with `task`, `model` (alias), `model_id`, `provider`, `input_tokens`, `output_tokens`, `cache_read_tokens`, `cost_usd`, `seconds` and `at`. Prompt text and keys are never stored or logged. Failed calls are not recorded.
+Every successful call appends one JSON line to the ledger with `task`, `model` (alias), `model_id`, `provider`, `input_tokens`, `output_tokens`, `cache_read_tokens`, `cost_usd`, `seconds` and `at`. Prompt text and keys are never stored or logged. Failed calls are not recorded. If the line cannot be written (an `OSError` such as a full disk, a read-only folder or a directory at the ledger path), the call's validated output is still returned, since the provider has already billed it, and an ERROR names the ledger path, the error, the task and the call's cost and warns that the spending caps and `usage` totals will undercount that call.
 
 `ledger.read()` parses the file line by line and skips blank lines. A last line with no trailing newline that does not parse is an append cut short (a crash mid-write): it is skipped with a WARNING naming the file and line number, and the next `append()` starts on a fresh line. Any other line that does not parse raises `LedgerError` (a subclass of `LLMError`, exported by the package) with one line, `Ledger <path> line N is not a valid record: <reason>`, so a damaged ledger never makes the spending caps silently undercount. `check_budget` lets it propagate, so a capped call fails before any model is called; `outreel-llm usage` prints it and exits with 1; the studio and agent commands report it like any other `LLMError`. Fix or delete the line named in the message to continue.
 

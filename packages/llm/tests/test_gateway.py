@@ -23,6 +23,7 @@ from pydantic_ai.usage import RequestUsage
 
 from outreel_llm import LLM, LLMError, NoProviderAvailable
 from outreel_llm import gateway as gateway_module
+from outreel_llm import ledger as ledger_module
 from outreel_llm.config import ModelConfig, Price, ProviderConfig
 from outreel_llm.gateway import _Candidate, _reported_cost, _run_cost, _served_by
 from outreel_llm.ledger import read
@@ -223,6 +224,37 @@ def test_no_ledger_when_unset(config_path: Path, repo: Path) -> None:
     assert llm.ledger_path is None
     generate(llm)
     assert not (repo / "data").exists()
+
+
+def test_ledger_write_failure_keeps_the_answer(
+    config_path: Path, repo: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    llm = LLM.load(config_path, model_override=TestModel())
+    assert llm.ledger_path is not None
+    llm.ledger_path.mkdir(parents=True)  # a directory where the ledger file should be
+    with caplog.at_level(logging.ERROR):
+        result = generate(llm)
+    assert isinstance(result, Out)
+    [error] = [r for r in caplog.records if r.levelno == logging.ERROR]
+    message = error.getMessage()
+    assert str(llm.ledger_path) in message
+    assert "undercount" in message
+    assert "$0.00000" in message
+
+
+def test_ledger_oserror_is_logged_not_raised(
+    config_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    def refuse(path: Path, record: object) -> None:
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(ledger_module, "append", refuse)
+    llm = LLM.load(config_path, model_override=TestModel())
+    with caplog.at_level(logging.ERROR):
+        result = generate(llm, "anything")
+    assert isinstance(result, Out)
+    assert "No space left on device" in caplog.text
+    assert "anything call" in caplog.text
 
 
 def test_keys_never_logged_or_recorded(

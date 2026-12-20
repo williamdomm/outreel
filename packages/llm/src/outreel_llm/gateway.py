@@ -282,7 +282,19 @@ class LLM:
             record.seconds,
         )
         if self.ledger_path is not None:
-            ledger.append(self.ledger_path, record)
+            try:
+                ledger.append(self.ledger_path, record)
+            except OSError as e:
+                # The provider has already billed this call; losing the answer as well would
+                # charge the operator twice for a retry, so the output is still returned.
+                logger.error(
+                    "Could not write the cost ledger %s (%s): this %s call ($%.5f) is not "
+                    "recorded, so spending caps and usage totals will undercount it",
+                    self.ledger_path,
+                    e,
+                    task,
+                    record.cost_usd,
+                )
         return result.output, record
 
     def check_budget(self, task: str) -> None:
