@@ -9,9 +9,11 @@ Cells may be separated by commas, semicolons (Excel in locales with a decimal co
 The delimiter is detected with `csv.Sniffer` from the start of the file; when it cannot be
 detected, commas are assumed.
 
-Each row is checked with `outreel_agent.leads.LeadInput`. A row whose website domain is
-already in the store, or appears on an earlier row of the same file, is a duplicate. Valid
-new rows are added in one transaction, so an import adds all of them or nothing.
+Each row is checked with `outreel_agent.leads.LeadInput`. A row whose email address, website
+domain or email domain is on the suppression list (FR-A3) is skipped as suppressed. A row
+whose website domain is already in the store, or appears on an earlier row of the same file,
+is a duplicate. Valid new rows are added in one transaction, so an import adds all of them or
+nothing.
 """
 
 from __future__ import annotations
@@ -92,12 +94,14 @@ class ImportReport:
     Attributes:
         imported: The leads added to the store.
         duplicates: Rows whose domain was already known.
+        suppressed: Rows whose email address or domain is on the suppression list.
         invalid: Rows that failed validation.
         ignored_columns: Header columns that were not stored.
     """
 
     imported: list[LeadRecord] = field(default_factory=list)
     duplicates: list[RowProblem] = field(default_factory=list)
+    suppressed: list[RowProblem] = field(default_factory=list)
     invalid: list[RowProblem] = field(default_factory=list)
     ignored_columns: list[str] = field(default_factory=list)
 
@@ -167,6 +171,7 @@ def import_csv(path: Path, store: LeadStore) -> ImportReport:
         )
 
     known = store.domains()
+    suppressions = store.suppressions()
     seen: dict[str, int] = {}
     new: list[LeadInput] = []
     for line, row in lines:
@@ -179,7 +184,10 @@ def import_csv(path: Path, store: LeadStore) -> ImportReport:
             report.invalid.append(RowProblem(line, _reason(exc)))
             continue
         domain = lead.domain
-        if domain in known:
+        match = suppressions.reason(lead.email, domain)
+        if match is not None:
+            report.suppressed.append(RowProblem(line, f"{match} is on the suppression list"))
+        elif domain in known:
             report.duplicates.append(RowProblem(line, f"{domain} is already in the store"))
         elif domain in seen:
             report.duplicates.append(RowProblem(line, f"{domain} repeats line {seen[domain]}"))

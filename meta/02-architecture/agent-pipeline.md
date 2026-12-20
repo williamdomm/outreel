@@ -33,7 +33,7 @@ stateDiagram-v2
 |---|---|---|---|
 | Import | CSV parser → lead store (implemented: `outreel_agent.importer`); export parsers planned | — | — |
 | Enrich | HTTP fetch, HTML parsing, product and image extraction, public contact | — | — |
-| Filter | Rules: niche, contact present, not seen before, not unsubscribed | — | — |
+| Filter | Rules: niche, contact present, not seen before, not unsubscribed (the suppression list is implemented: `LeadStore.suppress`, `is_suppressed`, `outreel-agent unsubscribe`) | — | — |
 | Score | Rank and choose the product to demo | `lead_score` | ~1–2k tokens |
 | Demo | `outreel_studio` with a brief built from the chosen product | `video_script` | ~1.5k tokens |
 | Draft | Fixed template + 2–3 personalised sentences (implemented: `outreel_agent.drafts`, `outreel-agent draft`) | `outreach_message` | ~0.5k tokens today (CSV data only) |
@@ -52,6 +52,7 @@ Implemented in `outreel_agent.store` ([ADR-0010](../adr/0010-sqlite-sqlalchemy-l
 | `leads` | `id`, `name`, `website` (as imported), `domain` (unique), `email`, `niche`, `state`, `created_at` (UTC) | Public business contact data only; CSV columns other than name, website, email and niche are not stored |
 | `state_changes` | `id`, `lead_id`, `from_state` (empty for the first entry), `to_state`, `at` (UTC), `note` | Append-only: SQLite triggers abort every `UPDATE` and `DELETE`, so the history of each lead stays auditable |
 | `drafts` | `id`, `lead_id`, `subject`, `body`, `demo_path`, `status` (`pending`, `approved`, `rejected`), `reason`, `created_at`, `updated_at` (UTC) | Only `pending` drafts can be edited, approved or rejected; approving or rejecting changes the draft and moves its lead in one transaction |
+| `suppressions` | `id`, `kind` (`email`, `domain`), `value` (unique), `reason`, `created_at` (UTC) | Never contacted: an email address is stored lower-cased, a domain normalised like a lead website; adding a value that is already there keeps the first entry |
 
 `state`, `from_state` and `to_state` hold the state names of the diagram above (`new`, `enriched`, `skipped`, `qualified`, `demoed`, `drafted`, `approved`, `rejected`, `sent`, `replied`, `won`, `lost`, `unsubscribed`), checked by a CHECK constraint. `LeadStore.transition` only allows the moves the diagram shows (`outreel_agent.leads.TRANSITIONS`) and writes the new current state and its history row in one transaction. Imported leads start in `new` with a history entry `imported from <file>`.
 
@@ -59,7 +60,9 @@ Leads are identified by their website's domain: scheme, `www.`, port, path, quer
 
 **Locking.** Every store transaction, reads included, starts with `BEGIN IMMEDIATE` (SQLAlchemy's pysqlite recipe: the `sqlite3` driver's own `BEGIN` is turned off on connect and the `begin` event emits the statement), so it holds SQLite's write lock from its first read to its commit. Two `outreel-agent` commands on one file take turns: the second waits up to 10 seconds (`BUSY_TIMEOUT`, the driver's busy timeout) and then sees what the first committed, so an `approve` and a `reject` of the same draft decide it once and the other fails with `not pending`. A wait that times out raises `StoreBusyError`; a domain another command added between the duplicate check and the insert raises `DuplicateLeadError` (also when only the unique index catches it).
 
-Still planned in the store: send results, replies and the unsubscribe list.
+**Suppression list (FR-A3, unsubscribed part).** `LeadStore.suppress(value, reason)` stores a value with `@` as an email address (lower-cased) and anything else as a domain (`normalise_domain`, so `https://www.Shop.example/` is `shop.example`). A lead is suppressed when its email address, its website domain or its email's domain is on the list (`is_suppressed`). `add_draft` and `approve_draft` raise `SuppressedLeadError` for a suppressed lead inside their transaction, so a draft cannot be written or approved for it; rejecting is still allowed. `import_csv` skips suppressed rows and reports them. `LeadStore.unsubscribe` adds the entry and, in the same transaction, moves every matching lead in `sent` or `replied` to `unsubscribed` with the history note `unsubscribed: <value> (<reason>)`; matching leads in other states keep their state (the CLI logs each one). On the CLI: `outreel-agent unsubscribe <email|domain> [--reason TEXT]` and `outreel-agent suppressions list`. Nothing is sent.
+
+Still planned in the store: send results and replies.
 
 ## Drafting and review (FR-A6, FR-A7)
 

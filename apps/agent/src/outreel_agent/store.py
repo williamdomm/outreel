@@ -1,12 +1,14 @@
 """The lead store: a SQLite file read and written through the SQLAlchemy 2 ORM.
 
-Three tables:
+Four tables:
 
 - ``leads``: one row per lead (public business contact data only) with its current state.
 - ``state_changes``: every state a lead has entered, with a UTC timestamp and a note. Rows
   are only ever added; SQLite triggers abort any ``UPDATE`` or ``DELETE`` on this table, so
   the history of each lead stays auditable (FR-A9).
 - ``drafts``: intro messages waiting for, or done with, review (FR-A6, FR-A7).
+- ``suppressions``: email addresses and domains that must never be contacted (FR-A3), for
+  example after an unsubscribe request. A suppressed lead cannot be drafted or approved.
 
 The current state in ``leads.state`` and the new ``state_changes`` row are always written in
 the same transaction, together with the draft change that caused them.
@@ -23,6 +25,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import StrEnum
 from pathlib import Path
@@ -45,7 +48,7 @@ from sqlalchemy import (
 from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
 
-from .leads import TRANSITIONS, LeadInput, LeadState
+from .leads import TRANSITIONS, LeadInput, LeadState, normalise_domain
 
 logger = logging.getLogger(__name__)
 
@@ -63,6 +66,13 @@ def _utcnow() -> datetime:
 
 class Base(DeclarativeBase):
     """Declarative base of the lead store tables."""
+
+
+class SuppressionKind(StrEnum):
+    """What a suppression entry blocks: one email address or a whole domain."""
+
+    EMAIL = "email"
+    DOMAIN = "domain"
 
 
 class DraftStatus(StrEnum):
@@ -127,6 +137,18 @@ class Draft(Base):
     reason: Mapped[str | None] = mapped_column(String(500))
     created_at: Mapped[datetime] = mapped_column(DateTime(), default=_utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(), default=_utcnow)
+
+
+class Suppression(Base):
+    """A suppressed email address or domain: leads matching it are never contacted."""
+
+    __tablename__ = "suppressions"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    kind: Mapped[SuppressionKind] = mapped_column(_state_type("kind", SuppressionKind))
+    value: Mapped[str] = mapped_column(String(320), unique=True)
+    reason: Mapped[str | None] = mapped_column(String(500))
+    created_at: Mapped[datetime] = mapped_column(DateTime(), default=_utcnow)
 
 
 _APPEND_ONLY_TRIGGERS = tuple(
@@ -217,6 +239,119 @@ class DraftRecord(BaseModel):
     updated_at: datetime
 
 
+class SuppressionRecord(BaseModel):
+    """A suppression entry as read from the store.
+
+    Attributes:
+        id: Store id.
+        kind: Whether ``value`` is an email address or a domain.
+        value: The lower-cased email address, or the normalised domain.
+        reason: Why it was added, if given.
+        created_at: When it was added (UTC).
+    """
+
+    model_config = ConfigDict(from_attributes=True, frozen=True)
+
+    id: int
+    kind: SuppressionKind
+    value: str
+    reason: str | None
+    created_at: datetime
+
+
+def suppression_key(value: str) -> tuple[SuppressionKind, str]:
+    """Returns the kind and stored form of an email address or domain to suppress.
+
+    A value containing ``@`` is an email address and is lower-cased; anything else is a
+    website or domain and is normalised with `outreel_agent.leads.normalise_domain` (the
+    importer's normaliser), so ``https://www.Shop.example/`` gives ``shop.example``.
+
+    Args:
+        value: An email address, a domain or a website URL.
+
+    Returns:
+        ``(kind, value)`` as stored.
+
+    Raises:
+        ValueError: The value is not an email address (one ``@`` with text on both sides
+            and no whitespace) or has no valid domain name.
+    """
+    text = value.strip()
+    if "@" in text:
+        local, _, domain = text.rpartition("@")
+        if not local or not domain or "@" in local or any(char.isspace() for char in text):
+            raise ValueError(f"{text!r} is not an email address")
+        return SuppressionKind.EMAIL, text.lower()
+    return SuppressionKind.DOMAIN, normalise_domain(text)
+
+
+def _email_domain(email: str) -> str | None:
+    """The normalised domain of an email address, or ``None`` if it has none."""
+    try:
+        return normalise_domain(email.rpartition("@")[2])
+    except ValueError:
+        return None
+
+
+@dataclass(frozen=True)
+class SuppressionList:
+    """A snapshot of the suppressed email addresses and domains.
+
+    Attributes:
+        emails: Suppressed email addresses, lower-cased.
+        domains: Suppressed domains, normalised.
+    """
+
+    emails: frozenset[str]
+    domains: frozenset[str]
+
+    def reason(self, email: str | None, domain: str) -> str | None:
+        """Says which entry a lead matches, or ``None`` if it matches none.
+
+        A lead matches when its email address, its website domain or its email's domain is
+        suppressed.
+
+        Args:
+            email: The lead's email address, if any.
+            domain: The lead's normalised website domain.
+
+        Returns:
+            The matching email address or domain, or ``None``.
+        """
+        if email is not None:
+            address = email.strip().lower()
+            if address in self.emails:
+                return address
+        if domain in self.domains:
+            return domain
+        if email is not None:
+            email_domain = _email_domain(email)
+            if email_domain is not None and email_domain in self.domains:
+                return email_domain
+        return None
+
+    def matches(self, email: str | None, domain: str) -> bool:
+        """Whether a lead with this email address and website domain is suppressed."""
+        return self.reason(email, domain) is not None
+
+
+@dataclass(frozen=True)
+class UnsubscribeResult:
+    """What `LeadStore.unsubscribe` did.
+
+    Attributes:
+        suppression: The suppression entry (new, or the one already stored).
+        created: Whether the entry was new.
+        moved: Matching leads moved from ``sent`` or ``replied`` to ``unsubscribed``.
+        untouched: Matching leads in any other state, left as they were.
+    """
+
+    suppression: SuppressionRecord
+    created: bool
+    moved: list[LeadRecord]
+    untouched: list[LeadRecord]
+
+
 class LeadNotFoundError(LookupError):
     """No lead has the requested id."""
 
@@ -235,6 +370,10 @@ class DraftNotFoundError(LookupError):
 
 class DraftNotPendingError(ValueError):
     """The draft was already approved or rejected, so it cannot change any more."""
+
+
+class SuppressedLeadError(ValueError):
+    """The lead's email address or domain is on the suppression list, so it is not contacted."""
 
 
 class StoreBusyError(RuntimeError):
@@ -295,6 +434,29 @@ def _begin_immediate(connection: Connection) -> None:
 def _is_locked(exc: OperationalError) -> bool:
     """Whether ``exc`` is SQLite giving up on a lock held by another connection."""
     return "database is locked" in str(exc.orig)
+
+
+def _suppression_list(session: Session) -> SuppressionList:
+    """Reads every suppression entry in ``session``."""
+    emails: set[str] = set()
+    domains: set[str] = set()
+    for kind, value in session.execute(select(Suppression.kind, Suppression.value)):
+        (emails if kind is SuppressionKind.EMAIL else domains).add(value)
+    return SuppressionList(emails=frozenset(emails), domains=frozenset(domains))
+
+
+def _refuse_suppressed(session: Session, lead: Lead) -> None:
+    """Raises `SuppressedLeadError` when ``lead`` matches the suppression list."""
+    match = _suppression_list(session).reason(lead.email, lead.domain)
+    if match is not None:
+        raise SuppressedLeadError(
+            f"Lead {lead.id} is suppressed ({match} is on the suppression list); "
+            "it must not be contacted."
+        )
+
+
+UNSUBSCRIBE_FROM = frozenset({LeadState.SENT, LeadState.REPLIED})
+"""The states `LeadStore.unsubscribe` moves a matching lead out of, to ``unsubscribed``."""
 
 
 def _taken_domains(session: Session) -> set[str]:
@@ -518,11 +680,13 @@ class LeadStore:
         Raises:
             LeadNotFoundError: No lead has this id.
             InvalidTransitionError: The lead cannot move to ``drafted`` from its state.
+            SuppressedLeadError: The lead is on the suppression list.
         """
         with self._transaction() as session:
             lead = session.get(Lead, lead_id)
             if lead is None:
                 raise LeadNotFoundError(f"No lead with id {lead_id}.")
+            _refuse_suppressed(session, lead)
             now = _utcnow()
             row = Draft(
                 lead_id=lead_id,
@@ -588,6 +752,8 @@ class LeadStore:
             DraftNotFoundError: No draft has this id.
             DraftNotPendingError: The draft was already approved or rejected.
             InvalidTransitionError: The lead is no longer ``drafted``.
+            SuppressedLeadError: The lead was put on the suppression list after it was
+                drafted; reject the draft instead.
         """
         return self._decide(draft_id, DraftStatus.APPROVED, None)
 
@@ -614,6 +780,8 @@ class LeadStore:
         with self._transaction() as session:
             row = self._pending(session, draft_id)
             lead = session.get_one(Lead, row.lead_id)
+            if status is DraftStatus.APPROVED:
+                _refuse_suppressed(session, lead)
             from_state = _move(session, lead, to_state, note)
             row.status = status
             row.reason = reason
@@ -621,6 +789,94 @@ class LeadStore:
             record = DraftRecord.model_validate(row)
         _log_move(record.lead_id, from_state, to_state, note)
         return record
+
+    def suppressions(self) -> SuppressionList:
+        """Returns the suppressed email addresses and domains as one snapshot."""
+        with self._transaction() as session:
+            return _suppression_list(session)
+
+    def list_suppressions(self) -> list[SuppressionRecord]:
+        """Returns every suppression entry, oldest first."""
+        with self._transaction() as session:
+            query = select(Suppression).order_by(Suppression.id)
+            return [SuppressionRecord.model_validate(row) for row in session.scalars(query)]
+
+    def is_suppressed(self, lead: LeadRecord) -> bool:
+        """Whether the lead's email, website domain or email domain is suppressed."""
+        return self.suppressions().matches(lead.email, lead.domain)
+
+    def suppress(self, value: str, reason: str | None = None) -> SuppressionRecord:
+        """Adds an email address or domain to the suppression list; idempotent.
+
+        Args:
+            value: An email address (contains ``@``) or a domain or website (see
+                `suppression_key`).
+            reason: Why, e.g. ``"unsubscribe request"``.
+
+        Returns:
+            The entry; the one already stored when ``value`` was suppressed before (its
+            reason is kept).
+
+        Raises:
+            ValueError: ``value`` is neither an email address nor a valid domain.
+        """
+        with self._transaction() as session:
+            record, _created = self._suppress(session, value, reason)
+        return record
+
+    @staticmethod
+    def _suppress(
+        session: Session, value: str, reason: str | None
+    ) -> tuple[SuppressionRecord, bool]:
+        """`suppress` inside ``session``; also says whether the entry is new."""
+        kind, key = suppression_key(value)
+        row = session.scalars(select(Suppression).where(Suppression.value == key)).first()
+        created = row is None
+        if row is None:
+            row = Suppression(kind=kind, value=key, reason=reason, created_at=_utcnow())
+            session.add(row)
+            session.flush()
+        return SuppressionRecord.model_validate(row), created
+
+    def unsubscribe(self, value: str, reason: str | None = None) -> UnsubscribeResult:
+        """Suppresses an email address or domain and unsubscribes the leads it matches.
+
+        Matching leads in ``sent`` or ``replied`` move to ``unsubscribed`` with a history
+        note; matching leads in other states keep their state (the suppression list keeps
+        them from being drafted or approved). All in one transaction.
+
+        Args:
+            value: An email address or a domain or website (see `suppression_key`).
+            reason: Why, kept with the entry and in the history note.
+
+        Returns:
+            The entry and the leads moved or left as they were.
+
+        Raises:
+            ValueError: ``value`` is neither an email address nor a valid domain.
+        """
+        moves: list[tuple[int, LeadState, str]] = []
+        with self._transaction() as session:
+            record, created = self._suppress(session, value, reason)
+            single = SuppressionList(
+                emails=frozenset({record.value} if record.kind is SuppressionKind.EMAIL else ()),
+                domains=frozenset({record.value} if record.kind is SuppressionKind.DOMAIN else ()),
+            )
+            note = f"unsubscribed: {record.value}" + (f" ({reason})" if reason else "")
+            moved: list[LeadRecord] = []
+            untouched: list[LeadRecord] = []
+            for row in session.scalars(select(Lead).order_by(Lead.id)):
+                if not single.matches(row.email, row.domain):
+                    continue
+                if row.state in UNSUBSCRIBE_FROM:
+                    from_state = _move(session, row, LeadState.UNSUBSCRIBED, note)
+                    moves.append((row.id, from_state, note))
+                    moved.append(LeadRecord.model_validate(row))
+                else:
+                    untouched.append(LeadRecord.model_validate(row))
+        for lead_id, from_state, move_note in moves:
+            _log_move(lead_id, from_state, LeadState.UNSUBSCRIBED, move_note)
+        return UnsubscribeResult(record, created, moved, untouched)
 
     @staticmethod
     def _pending(session: Session, draft_id: int) -> Draft:
@@ -639,6 +895,7 @@ class LeadStore:
 
 
 __all__ = [
+    "UNSUBSCRIBE_FROM",
     "Base",
     "Draft",
     "DraftNotFoundError",
@@ -654,4 +911,11 @@ __all__ = [
     "LeadStore",
     "StateChange",
     "StoreBusyError",
+    "SuppressedLeadError",
+    "Suppression",
+    "SuppressionKind",
+    "SuppressionList",
+    "SuppressionRecord",
+    "UnsubscribeResult",
+    "suppression_key",
 ]

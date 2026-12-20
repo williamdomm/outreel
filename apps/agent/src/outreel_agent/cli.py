@@ -1,7 +1,8 @@
-"""Command line: ``outreel-agent leads import | list | show`` and the draft review queue.
+"""Command line: ``outreel-agent leads``, the draft review queue and the suppression list.
 
 ``draft``, ``review``, ``approve``, ``reject`` and ``edit`` write intro messages and let the
-operator decide on each one; nothing is sent from here.
+operator decide on each one; ``unsubscribe`` and ``suppressions list`` keep the addresses and
+domains that are never contacted. Nothing is sent from here.
 
 Results go to stdout; progress and diagnostics are log records on stderr.
 """
@@ -37,6 +38,7 @@ from .store import (
     LeadNotFoundError,
     LeadStore,
     StoreBusyError,
+    SuppressedLeadError,
 )
 
 logger = logging.getLogger(__name__)
@@ -51,6 +53,10 @@ leads_app = typer.Typer(
     help="Import, list and inspect leads.", no_args_is_help=True, add_completion=False
 )
 app.add_typer(leads_app, name="leads")
+suppressions_app = typer.Typer(
+    help="Inspect the suppression list.", no_args_is_help=True, add_completion=False
+)
+app.add_typer(suppressions_app, name="suppressions")
 
 _TIME = "%Y-%m-%d %H:%M"
 
@@ -143,7 +149,7 @@ def import_cmd(
         ),
     ],
 ) -> None:
-    """Import leads from a CSV file, skipping invalid rows and known domains."""
+    """Import leads from a CSV file, skipping invalid, suppressed and known-domain rows."""
     with _store(ctx) as store:
         try:
             report = import_csv(csv_file, store)
@@ -157,9 +163,11 @@ def import_cmd(
         logger.warning("Line %d invalid: %s", problem.line, problem.reason)
     for problem in report.duplicates:
         logger.info("Line %d duplicate: %s", problem.line, problem.reason)
+    for problem in report.suppressed:
+        logger.info("Line %d suppressed: %s", problem.line, problem.reason)
     typer.echo(
         f"Imported {len(report.imported)}, duplicates {len(report.duplicates)}, "
-        f"invalid {len(report.invalid)}."
+        f"suppressed {len(report.suppressed)}, invalid {len(report.invalid)}."
     )
 
 
@@ -272,6 +280,16 @@ def draft_cmd(
             raise _fail(
                 f"Lead {lead_id} is {lead.state.value}; only new or demoed leads can be drafted."
             )
+        try:
+            suppressions = store.suppressions()
+        except StoreBusyError as exc:
+            raise _fail(str(exc)) from exc
+        match = suppressions.reason(lead.email, lead.domain)
+        if match is not None:
+            raise _fail(
+                f"Lead {lead_id} is suppressed ({match} is on the suppression list); "
+                "it must not be contacted."
+            )
         demo_path = demo.resolve() if demo is not None else None
         try:
             message = draft_intro(lead, sender, demo_path)
@@ -284,7 +302,7 @@ def draft_cmd(
                 body=message.body,
                 demo_path=str(demo_path) if demo_path is not None else None,
             )
-        except (InvalidTransitionError, StoreBusyError) as exc:
+        except (InvalidTransitionError, StoreBusyError, SuppressedLeadError) as exc:
             raise _fail(str(exc)) from exc
     typer.echo(f"Draft {draft.id} for lead {lead.id} ({lead.name}): {draft.subject}")
     typer.echo("Review it with: outreel-agent review")
@@ -325,7 +343,10 @@ def review_cmd(ctx: typer.Context) -> None:
 
 @app.command("approve")
 def approve_cmd(ctx: typer.Context, draft_id: DraftId) -> None:
-    """Approve a pending draft; its lead moves to approved. Nothing is sent."""
+    """Approve a pending draft; its lead moves to approved. Nothing is sent.
+
+    A draft whose lead is on the suppression list is refused; reject it instead.
+    """
     with _store(ctx) as store:
         try:
             draft = store.approve_draft(draft_id)
@@ -334,6 +355,7 @@ def approve_cmd(ctx: typer.Context, draft_id: DraftId) -> None:
             DraftNotPendingError,
             InvalidTransitionError,
             StoreBusyError,
+            SuppressedLeadError,
         ) as exc:
             raise _fail(str(exc)) from exc
     typer.echo(f"Draft {draft.id} approved; lead {draft.lead_id} is now approved.")
@@ -399,3 +421,70 @@ def edit_cmd(ctx: typer.Context, draft_id: DraftId) -> None:
         except (DraftNotFoundError, DraftNotPendingError, StoreBusyError) as exc:
             raise _fail(str(exc)) from exc
     typer.echo(f"Draft {draft_id} saved.")
+
+
+@app.command("unsubscribe")
+def unsubscribe_cmd(
+    ctx: typer.Context,
+    value: Annotated[
+        str,
+        typer.Argument(
+            help="Email address, or domain / website, never to contact again.",
+            show_default=False,
+        ),
+    ],
+    reason: Annotated[
+        str | None,
+        typer.Option(
+            "--reason", help="Why, kept with the entry and in history.", show_default=False
+        ),
+    ] = None,
+) -> None:
+    """Put an email address or domain on the suppression list.
+
+    Matching leads in sent or replied move to unsubscribed; leads in other states keep their
+    state but can no longer be drafted or approved. Nothing is sent.
+    """
+    reason = reason.strip() if reason and reason.strip() else None
+    with _store(ctx) as store:
+        try:
+            result = store.unsubscribe(value, reason)
+        except StoreBusyError as exc:
+            raise _fail(str(exc)) from exc
+        except ValueError as exc:
+            raise _fail(f"Not suppressed: {exc}.") from exc
+    entry = result.suppression
+    for lead in result.untouched:
+        logger.info(
+            "Lead %d is %s; state left as it is (suppressed: it will not be drafted or approved)",
+            lead.id,
+            lead.state.value,
+        )
+    status = "Suppressed" if result.created else "Already suppressed"
+    moved = len(result.moved)
+    typer.echo(
+        f"{status} {entry.kind.value} {entry.value}; "
+        f"{moved} lead{'' if moved == 1 else 's'} moved to unsubscribed, "
+        f"{len(result.untouched)} other matching left as they are."
+    )
+
+
+@suppressions_app.command("list")
+def suppressions_list_cmd(ctx: typer.Context) -> None:
+    """Print the suppression list as a table, oldest first."""
+    with _store(ctx) as store:
+        try:
+            entries = store.list_suppressions()
+        except StoreBusyError as exc:
+            raise _fail(str(exc)) from exc
+    table = Table("ID", "Kind", "Value", "Reason", "Added (UTC)")
+    for entry in entries:
+        table.add_row(
+            str(entry.id),
+            entry.kind.value,
+            Text(entry.value),
+            Text(entry.reason or ""),
+            entry.created_at.strftime(_TIME),
+        )
+    Console().print(table)
+    typer.echo(f"{len(entries)} entr{'y' if len(entries) == 1 else 'ies'}.")

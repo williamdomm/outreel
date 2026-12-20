@@ -56,14 +56,14 @@ def test_import_reports_counts(db: Path, tmp_path: Path, caplog: pytest.LogCaptu
     path = write_csv(tmp_path / "l.csv", CSV)
     result = runner.invoke(cli.app, ["--db", str(db), "leads", "import", str(path)])
     assert result.exit_code == 0, result.output
-    assert result.stdout.strip() == "Imported 2, duplicates 1, invalid 1."
+    assert result.stdout.strip() == "Imported 2, duplicates 1, suppressed 0, invalid 1."
     assert "Line 4 invalid: website:" in caplog.text
     assert "Line 3 duplicate: acme.example repeats line 2" in caplog.text
     with LeadStore(db) as store:
         assert store.domains() == {"acme.example", "bottle.example"}
 
     again = runner.invoke(cli.app, ["--db", str(db), "leads", "import", str(path)])
-    assert again.stdout.strip() == "Imported 0, duplicates 3, invalid 1."
+    assert again.stdout.strip() == "Imported 0, duplicates 3, suppressed 0, invalid 1."
 
 
 def test_import_bad_file_exits_1(db: Path, tmp_path: Path) -> None:
