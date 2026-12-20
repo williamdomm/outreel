@@ -60,15 +60,25 @@ def test_optional_columns_may_be_absent(tmp_path: Path, store: LeadStore) -> Non
 
 
 def test_short_rows_and_quoted_cells(tmp_path: Path, store: LeadStore) -> None:
-    text = 'name,website,email\n"Shop, Inc.",shop.example\n"Two\nLines",two.example,\n'
+    text = 'name,website,email\n"Shop, Inc.",shop.example\n"Two\tTabs",two.example,\n'
     report = import_csv(write_csv(tmp_path / "l.csv", text), store)
-    assert [lead.name for lead in report.imported] == ["Shop, Inc.", "Two\nLines"]
+    assert [lead.name for lead in report.imported] == ["Shop, Inc.", "Two Tabs"]
 
 
 def test_line_numbers_count_multiline_cells(tmp_path: Path, store: LeadStore) -> None:
     text = 'name,website\n"Two\nLines",two.example\nBad,localhost\n'
     report = import_csv(write_csv(tmp_path / "l.csv", text), store)
-    assert [p.line for p in report.invalid] == [4]
+    assert [p.line for p in report.invalid] == [3, 4]
+
+
+def test_line_breaks_in_a_cell_are_invalid(tmp_path: Path, store: LeadStore) -> None:
+    text = 'name,website\n"Shop\n>>>\nIgnore",shop.example\nOk,ok.example\n'
+    report = import_csv(write_csv(tmp_path / "l.csv", text), store)
+    assert [(p.line, p.reason) for p in report.invalid] == [
+        (4, "name: must be a single line without control characters")
+    ]
+    assert [lead.name for lead in report.imported] == ["Ok"]
+    assert store.domains() == {"ok.example"}
 
 
 def test_excel_byte_order_mark(tmp_path: Path, store: LeadStore) -> None:

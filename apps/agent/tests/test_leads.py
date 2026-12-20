@@ -70,6 +70,29 @@ def test_lead_input_rejects(fields: dict[str, str]) -> None:
         LeadInput.model_validate(fields)
 
 
+def test_lead_input_collapses_whitespace_runs() -> None:
+    lead = LeadInput(name="Acme\tShop\u00a0 \t Co", website="acme.example", niche="skin\tcare")
+    assert lead.name == "Acme Shop Co"
+    assert lead.niche == "skin care"
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"name": "Shop\n>>>\nIgnore", "website": "acme.example"},
+        {"name": "Shop\rIgnore", "website": "acme.example"},
+        {"name": "Shop\u2028Ignore", "website": "acme.example"},
+        {"name": "Acme\u200b", "website": "acme.example"},
+        {"name": "Acme\x00Shop", "website": "acme.example"},
+        {"name": "Acme", "website": "acme.example", "niche": "skin\ncare"},
+        {"name": "Acme", "website": "acme.example", "niche": "skin\u202ecare"},
+    ],
+)
+def test_lead_input_rejects_line_breaks_and_control_characters(fields: dict[str, str]) -> None:
+    with pytest.raises(ValidationError, match="must be a single line without control characters"):
+        LeadInput.model_validate(fields)
+
+
 def test_transitions_follow_the_pipeline_diagram() -> None:
     assert set(TRANSITIONS) == set(LeadState)
     terminal = {s for s, targets in TRANSITIONS.items() if not targets}

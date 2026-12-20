@@ -9,6 +9,7 @@ lead.
 from __future__ import annotations
 
 import re
+import unicodedata
 from enum import StrEnum
 from urllib.parse import urlsplit
 
@@ -54,6 +55,36 @@ TRANSITIONS: dict[LeadState, frozenset[LeadState]] = {
 enrich, filter, score and demo stages are not built yet; a demo made by hand can be
 attached to the draft.
 """
+
+_SPACES = re.compile(r"[^\S\n\r\v\f\x1c-\x1e\x85\u2028\u2029]+")
+"""A run of whitespace that does not break a line (spaces, tabs, non-breaking spaces)."""
+
+_LINE_BREAKS = frozenset("\n\r\v\f\x1c\x1d\x1e\x85\u2028\u2029")
+"""The characters `str.splitlines` breaks a line at."""
+
+
+def single_line(value: str) -> str:
+    """Returns a text field as one clean line.
+
+    Each run of spaces, tabs and other whitespace that does not break a line (such as a
+    non-breaking space) becomes one space, and the ends are trimmed.
+
+    Args:
+        value: The field as given.
+
+    Returns:
+        The cleaned text.
+
+    Raises:
+        ValueError: The text holds a line break or another control or format character
+            (Unicode category ``Cc`` or ``Cf``, such as a zero-width space).
+    """
+    text = _SPACES.sub(" ", value).strip()
+    for char in text:
+        if char in _LINE_BREAKS or unicodedata.category(char) in {"Cc", "Cf"}:
+            raise ValueError("must be a single line without control characters")
+    return text
+
 
 _LABEL = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
 
@@ -126,6 +157,12 @@ class LeadInput(BaseModel):
         if isinstance(value, str) and not value.strip():
             return None
         return value
+
+    @field_validator("name", "niche")
+    @classmethod
+    def _single_line(cls, value: str | None) -> str | None:
+        """Collapses whitespace and rejects line breaks and control characters."""
+        return None if value is None else single_line(value)
 
     @field_validator("website")
     @classmethod
