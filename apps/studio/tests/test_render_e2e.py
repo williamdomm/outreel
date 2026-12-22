@@ -141,6 +141,15 @@ def test_render_two_scenes_end_to_end(
     expected = words * WORD_SECONDS + len(script.scenes) * tts.GAP_SECONDS
     assert duration(info) == pytest.approx(expected, abs=0.25)
     check_srt(tmp_path / "video.srt", script, duration(info))
+    with Image.open(tmp_path / "video.cover.jpg") as cover:
+        assert cover.format == "JPEG"
+        assert cover.size == (width, height)
+        layout = layout_for(aspect)
+        center = (width // 2, layout.product_center_y)
+        for channel, value in zip("RGB", (0xD0, 0x40, 0x2B), strict=True):
+            level = cover.getchannel(channel).getpixel(center)
+            assert isinstance(level, int)
+            assert abs(level - value) < 8
 
 
 def test_failed_render_keeps_the_previous_video(

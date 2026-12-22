@@ -149,6 +149,25 @@ def write_ass(
     logger.debug("Subtitles: %d lines -> %s", len(lines) - 1, out)
 
 
+def write_cover_ass(
+    headline: str, out: Path, font: str = FONT, layout: Layout = DEFAULT_LAYOUT
+) -> None:
+    """Writes an ASS file with one still headline, for the cover image.
+
+    The headline has the video's style and place but no pop-in, so it is at full size
+    in the first frame.
+
+    Args:
+        headline: The first scene's headline; when blank, the file has no events.
+        out: Destination ``.ass`` file.
+        font: Font family of the headline.
+        layout: Canvas size, font sizes and margins; 9:16 by default.
+    """
+    text = _clean(headline, breaks=True)
+    event = f"Dialogue: 0,{_ts(0)},{_ts(10)},Head,,0,0,0,,{text}\n" if text.strip() else ""
+    out.write_text(header(font, layout) + event, encoding="utf-8")
+
+
 SRT_MAX_WORDS = 7
 """Most words in one ``.srt`` cue."""
 SRT_MAX_SECONDS = 2.5

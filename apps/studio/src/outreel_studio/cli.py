@@ -30,7 +30,7 @@ from .images import ImageCheckError, check_images
 from .layout import Aspect, layout_for
 from .models import Product, Script
 from .plan import plan_scenes
-from .render import render, srt_path
+from .render import cover_path, render, srt_path
 from .scriptgen import MAX_VARIANTS, generate_script, generate_variants
 from .voices import Gender, VoiceListError, fetch_voices, filter_voices
 
@@ -226,7 +226,7 @@ def _render(
     aspect: Aspect,
     use_cache: bool = True,
 ) -> None:
-    """Renders the video (with its ``.srt`` subtitles) and writes the post text next to it.
+    """Renders the video (with its subtitles and cover) and writes the post text next to it.
 
     Args:
         script: The script to render.
@@ -257,6 +257,7 @@ def _render(
         raise _fail(f"Render failed: {_reason(e)}") from e
     typer.echo(f"Video: {out}")
     typer.echo(f"Subtitles: {srt_path(out)}")
+    typer.echo(f"Cover: {cover_path(out)}")
     typer.echo(f"Caption: {_write_post(script, out)}")
 
 
@@ -712,13 +713,13 @@ def batch(
     """Render every reviewed script under a folder, each next to its brief.
 
     Each product.json with a script.json renders to video.mp4, and each script.vN.json
-    (hook variants) to video.vN.mp4, in the brief's folder, with .srt subtitles and a
-    caption file beside it. A video newer than its brief, script and images (and with
-    its .srt) is skipped unless --force. A
-    failed video does not stop the others; a table of rendered, skipped and failed
-    videos is printed at the end, and the exit status is 1 if any failed. Scripts that
-    would write the same video (script.v1.json and script.v01.json) are not rendered
-    and are reported as failed.
+    (hook variants) to video.vN.mp4, in the brief's folder, with .srt subtitles, a
+    .cover.jpg image and a caption file beside it. A video newer than its brief, script
+    and images (and with its .srt and .cover.jpg) is skipped unless --force. A failed
+    video does not stop the others; a table of rendered, skipped and failed videos is
+    printed at the end, and the exit status is 1 if any failed. Scripts that would write
+    the same video (script.v1.json and script.v01.json) are not rendered and are
+    reported as failed.
     """
     scanned = scan(folder)
     if not scanned.order:

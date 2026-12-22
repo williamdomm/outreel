@@ -20,6 +20,7 @@ from outreel_studio.subtitles import (
     srt_cues,
     srt_timestamp,
     write_ass,
+    write_cover_ass,
     write_srt,
 )
 from outreel_studio.tts import SceneAudio, Word
@@ -234,3 +235,20 @@ def test_write_srt(tmp_path: Path) -> None:
     assert out.read_text(encoding="utf-8") == (
         "1\n00:00:00,000 --> 00:00:01,000\nCafé froid\n\n2\n00:00:01,200 --> 00:00:01,500\nHot\n"
     )
+
+
+def test_cover_ass_shows_the_headline_without_the_pop_in(tmp_path: Path) -> None:
+    out = tmp_path / "cover.ass"
+    layout = layout_for(Aspect.SQUARE)
+    write_cover_ass("Glow up\nfast", out, "DejaVu Sans", layout)
+    text = out.read_text(encoding="utf-8")
+    assert text == (
+        header("DejaVu Sans", layout)
+        + "Dialogue: 0,0:00:00.00,0:00:10.00,Head,,0,0,0,,GLOW UP\\NFAST\n"
+    )
+
+
+def test_cover_ass_without_a_headline_has_no_events(tmp_path: Path) -> None:
+    out = tmp_path / "cover.ass"
+    write_cover_ass("  ", out)
+    assert out.read_text(encoding="utf-8") == HEADER

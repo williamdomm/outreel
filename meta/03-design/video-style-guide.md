@@ -64,6 +64,10 @@ Sizes are in ASS script pixels: `PlayResX` / `PlayResY` are set to the canvas si
 - Headlines: ≤ 5 words, only on scenes where they add something (usually hook and CTA).
 - A line break in a `script.json` headline (`"Glow up\nfast"`) becomes a line break on screen (an ASS `\N` hard break); spaces around it and empty lines are dropped. A line break inside spoken scene text is shown as a space in the subtitles.
 
+## Cover
+
+`<stem>.cover.jpg` is the first scene's frame before any zoom, with its headline at full size (no pop-in), no subtitles, at the canvas size.
+
 ## Voice
 
 - Default: `en-US-AvaMultilingualNeural` at +8% rate. Faster than conversational, still clear.

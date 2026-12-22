@@ -152,3 +152,17 @@ def test_compose_frame_keeps_opaque_photo_colours(tmp_path: Path) -> None:
         assert abs(r - 11) < 8
         assert abs(g - 22) < 8
         assert abs(b - 110) < 8
+
+
+def test_make_cover_draws_full_range_white_and_keeps_the_photo_colours(tmp_path: Path) -> None:
+    """A filter that draws limited-range white (as libass does) gives white, not grey."""
+    frame = tmp_path / "frame.jpg"
+    Image.new("RGB", (320, 180), (200, 60, 40)).save(frame, quality=95)
+    out = tmp_path / "cover.jpg"
+    visuals.make_cover(frame, "drawbox=x=0:y=0:w=80:h=80:color=white:t=fill", out, cwd=tmp_path)
+    with Image.open(out) as cover:
+        assert cover.format == "JPEG"
+        assert cover.size == (320, 180)
+        assert min(_rgb(cover, (40, 40))) >= 250
+        for level, wanted in zip(_rgb(cover, (240, 120)), (200, 60, 40), strict=True):
+            assert abs(level - wanted) < 8

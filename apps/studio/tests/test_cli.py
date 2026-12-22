@@ -296,7 +296,8 @@ def test_render(brief: Path, renders: list[dict[str, Any]]) -> None:
     assert call["keep"] is True
     assert call["script"] == Script.load(script)
     assert result.stdout == (
-        f"Video: {video}\nSubtitles: {brief.with_name('video.srt')}\nCaption: {post}\n"
+        f"Video: {video}\nSubtitles: {brief.with_name('video.srt')}\n"
+        f"Cover: {brief.with_name('video.cover.jpg')}\nCaption: {post}\n"
     )
     caption = Script.load(DEMO / "script.json").caption
     assert post.read_text(encoding="utf-8") == f"{caption}\n\n#a #bc\n"
@@ -455,7 +456,7 @@ def test_make(brief: Path, renders: list[dict[str, Any]], fake_llm: None) -> Non
     video = brief.with_name("video.mp4")
     assert result.stdout == (
         f"Script: {script}\nVideo: {video}\nSubtitles: {brief.with_name('video.srt')}\n"
-        f"Caption: {brief.with_name('video.txt')}\n"
+        f"Cover: {brief.with_name('video.cover.jpg')}\nCaption: {brief.with_name('video.txt')}\n"
     )
     assert renders[0]["script"] == Script.load(script)
     assert brief.with_name("video.txt").read_text(encoding="utf-8") == (
@@ -744,7 +745,7 @@ def test_aspect_reaches_frames_clips_and_subtitles(
 
     def fake_run(args: list[str], cwd: Path | None = None) -> None:
         ffmpeg_calls.append(args)
-        if "+faststart" in args:  # the final encode; render renames its output
+        if "+faststart" in args or args[-1].endswith("cover.jpg"):  # render renames these
             Path(args[-1]).write_bytes(b"")
 
     monkeypatch.setattr(tts, "synthesize", fake_synthesize)
@@ -763,11 +764,14 @@ def test_aspect_reaches_frames_clips_and_subtitles(
     for frame in frames:
         with Image.open(frame) as img:
             assert img.size == (1080, 1080)
-    clip_filters = [a[a.index("-vf") + 1] for a in ffmpeg_calls if "-frames:v" in a]
+    clip_filters = [
+        a[a.index("-vf") + 1] for a in ffmpeg_calls if Path(a[-1]).name.startswith("clip_")
+    ]
     assert clip_filters
     assert all(":s=1080x1080:" in vf for vf in clip_filters)
     subs = (work / "subs.ass").read_text(encoding="utf-8")
     assert "PlayResX: 1080\nPlayResY: 1080\n" in subs
+    assert "PlayResX: 1080\nPlayResY: 1080\n" in (work / "cover.ass").read_text(encoding="utf-8")
 
 
 def test_unknown_log_level_in_environment(

@@ -101,3 +101,38 @@ def make_clip(
             str(out),
         ]
     )
+
+
+def make_cover(frame: Path, burn: str, out: Path, cwd: Path) -> None:
+    """Draws the headline on a still frame and saves it as a JPEG of the same size.
+
+    Args:
+        frame: The first scene's frame composed by `compose_frame`.
+        burn: ffmpeg filter that draws the text, as used for the video.
+        out: Destination JPEG.
+        cwd: Folder that relative paths in ``burn`` refer to.
+
+    Raises:
+        RuntimeError: ffmpeg failed.
+    """
+    # libass draws limited-range colours, so white would come out grey on a full-range
+    # JPEG frame: draw in limited range, as in the video, then expand it for the JPEG.
+    vf = f"scale=out_range=tv,format=yuv420p,{burn},scale=out_range=pc,format=yuvj420p"
+    ffmpeg.run(
+        [
+            "-i",
+            str(frame.resolve()),
+            "-vf",
+            vf,
+            "-frames:v",
+            "1",
+            "-q:v",
+            "2",
+            "-f",
+            "image2",
+            "-update",
+            "1",
+            str(out.resolve()),
+        ],
+        cwd=cwd,
+    )

@@ -19,7 +19,7 @@ from pydantic import ValidationError
 from . import ffmpeg
 from .layout import Aspect, layout_for
 from .models import Product
-from .render import srt_path
+from .render import cover_path, srt_path
 
 logger = logging.getLogger(__name__)
 
@@ -180,11 +180,11 @@ def inputs(job: Job) -> list[Path]:
 def is_up_to_date(job: Job, aspect: Aspect = Aspect.PORTRAIT) -> bool:
     """Whether the job's video exists, is newer than its inputs and has the right size.
 
-    The video's ``.srt`` subtitles must exist too; a video without them (made before
-    they were written) is rendered again. A missing input counts as changed, so the job
-    runs and reports the problem. The video's frame size is read with ffmpeg and must
-    match ``aspect``; a video ffmpeg cannot read (such as a partial file) is not up to
-    date.
+    The video's ``.srt`` subtitles and ``.cover.jpg`` image must exist too; a video
+    without them (made before they were written) is rendered again. A missing
+    input counts as changed, so the job runs and reports the problem. The video's frame
+    size is read with ffmpeg and must match ``aspect``; a video ffmpeg cannot read (such
+    as a partial file) is not up to date.
 
     Args:
         job: The job.
@@ -197,9 +197,10 @@ def is_up_to_date(job: Job, aspect: Aspect = Aspect.PORTRAIT) -> bool:
         made = job.out.stat().st_mtime
     except OSError:
         return False
-    if not srt_path(job.out).is_file():
-        logger.info("%s has no subtitles; rendering it again.", job.out)
-        return False
+    for path, what in ((srt_path(job.out), "subtitles"), (cover_path(job.out), "cover image")):
+        if not path.is_file():
+            logger.info("%s has no %s; rendering it again.", job.out, what)
+            return False
     try:
         newest = max(path.stat().st_mtime for path in inputs(job))
     except OSError:

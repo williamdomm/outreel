@@ -179,7 +179,7 @@ uv run outreel-llm usage --by model
 | Voiceover | Edge TTS | Free, no key; per-word timings drive the subtitles |
 | Visuals | Pillow + ffmpeg `zoompan` | Product kept whole on a blurred backdrop; alternating slow zoom in/out |
 | Subtitles | ASS rendered by libass | 3 words per line, current word highlighted, pop-in animation |
-| Output | H.264 + AAC, 30 fps: 1080×1920 (9:16, default), 1080×1080 (1:1) or 1920×1080 (16:9) with `--aspect` | Plus `video.txt` with caption and hashtags |
+| Output | H.264 + AAC, 30 fps: 1080×1920 (9:16, default), 1080×1080 (1:1) or 1920×1080 (16:9) with `--aspect` | Plus `video.srt` subtitles, a `video.cover.jpg` thumbnail and `video.txt` with caption and hashtags |
 
 More in [apps/studio/README.md](apps/studio/README.md).
 

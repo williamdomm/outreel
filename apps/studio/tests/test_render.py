@@ -66,7 +66,8 @@ def test_out_without_suffix_is_mp4(
 ) -> None:
     out = tmp_path / "promo"
     assert render.render(script, images, out, settings=settings) == out
-    (args,) = ffmpeg_calls
+    cover_args, args = ffmpeg_calls
+    assert Path(cover_args[-1]).name == "cover.jpg"
     assert args[-3:-1] == ["-f", "mp4"]
     assert out.read_bytes() == b"video"
     assert not (tmp_path / "promo.part").exists()
@@ -125,7 +126,20 @@ def test_success_writes_the_srt_next_to_the_video(
     assert not (tmp_path / "video.v1.part.srt").exists()
 
 
-def test_failed_encode_leaves_no_srt(
+def test_success_writes_the_cover_next_to_the_video(
+    tmp_path: Path,
+    images: list[Path],
+    script: Script,
+    settings: StudioSettings,
+    ffmpeg_calls: list[list[str]],
+) -> None:
+    out = tmp_path / "video.v1.mp4"
+    render.render(script, images, out, settings=settings)
+    assert render.cover_path(out) == tmp_path / "video.v1.cover.jpg"
+    assert render.cover_path(out).is_file()
+
+
+def test_failed_encode_leaves_no_srt_or_cover(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
     images: list[Path],
@@ -134,6 +148,9 @@ def test_failed_encode_leaves_no_srt(
     ffmpeg_calls: list[list[str]],
 ) -> None:
     def fail(args: list[str], cwd: Path | None = None) -> None:
+        if args[-1].endswith("cover.jpg"):
+            Path(args[-1]).write_bytes(b"cover")
+            return
         raise RuntimeError("ffmpeg failed")
 
     monkeypatch.setattr(ffmpeg, "run", fail)
@@ -141,4 +158,5 @@ def test_failed_encode_leaves_no_srt(
         render.render(script, images, tmp_path / "video.mp4", settings=settings)
     assert not (tmp_path / "video.srt").exists()
     assert not (tmp_path / "video.part.srt").exists()
+    assert not (tmp_path / "video.cover.jpg").exists()
     assert not (tmp_path / "video.mp4").exists()

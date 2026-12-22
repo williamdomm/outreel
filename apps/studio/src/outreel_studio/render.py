@@ -29,6 +29,24 @@ def srt_path(out: Path) -> Path:
     return out.with_suffix(".srt")
 
 
+def cover_path(out: Path) -> Path:
+    """The cover image written next to a video: ``<out stem>.cover.jpg``.
+
+    Args:
+        out: The video file.
+
+    Returns:
+        ``out`` with its last suffix replaced by ``.cover.jpg`` (``video.v1.mp4`` gives
+        ``video.v1.cover.jpg``).
+    """
+    return out.with_suffix(".cover.jpg")
+
+
+def _burn_filter(ass: str, fonts_dir: Path) -> str:
+    """The ffmpeg video filter that draws an ASS file of the work folder on the picture."""
+    return f"ass={ass}:fontsdir={ffmpeg.filter_value(fonts_dir.as_posix())}"
+
+
 def render(
     script: Script,
     images: list[Path],
@@ -49,7 +67,9 @@ def render(
             ``out`` is never a partial video. The file is always MP4, whatever its suffix.
             The spoken words are also written as SubRip subtitles to ``<stem>.srt``
             (:func:`srt_path`), through ``<stem>.part.srt`` under the same rule: it
-            replaces an earlier ``.srt`` only when the encode succeeds.
+            replaces an earlier ``.srt`` only when the encode succeeds. So does the cover
+            image ``<stem>.cover.jpg`` (:func:`cover_path`): the first scene's frame with
+            its headline, at the video's full size.
         music: Optional background music, mixed under the voice and faded out.
         keep_work: Keep the intermediate files in ``<out>_work/`` (its path is logged);
             otherwise the folder is removed when the render ends, failed or not.
@@ -103,6 +123,12 @@ def render(
             words, scene_audio, headlines, work / "subs.ass", settings.subtitle_font, layout
         )
 
+        cover = work / "cover.jpg"
+        subtitles.write_cover_ass(headlines[0], work / "cover.ass", settings.subtitle_font, layout)
+        visuals.make_cover(
+            frames[script.scenes[0].image], _burn_filter("cover.ass", fonts_dir), cover, cwd=work
+        )
+
         srt = srt_path(out)
         partial_srt = srt.with_name(f"{srt.stem}.part.srt")
 
@@ -126,7 +152,7 @@ def render(
             args += ["-map", "0:v", "-map", "1:a"]
         args += [
             "-vf",
-            f"ass=subs.ass:fontsdir={ffmpeg.filter_value(fonts_dir.as_posix())},format=yuv420p",
+            f"{_burn_filter('subs.ass', fonts_dir)},format=yuv420p",
             "-c:v",
             "libx264",
             "-preset",
@@ -152,6 +178,7 @@ def render(
             ffmpeg.run(args, cwd=work)
             partial.replace(out)
             partial_srt.replace(srt)
+            cover.replace(cover_path(out))
         finally:
             partial.unlink(missing_ok=True)
             partial_srt.unlink(missing_ok=True)

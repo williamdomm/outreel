@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `outreel-studio render`, `make` and `batch` write a cover image `<name>.cover.jpg` next to every video, for use as the platform thumbnail (FR-S21): the first scene's photo with its headline, at the video's full size and in the same layout and font. `render` and `make` print `Cover: <path>`; `batch` renders a video again when its cover is missing (so videos made before this change are rendered once more).
+
 ### Fixed
 
 - A cost-ledger line cut short by a crash no longer blocks the ledger after the next call: `append()` now removes an unterminated last line that is not a valid record (logging a warning) before it writes, instead of moving it onto a line of its own where every later read failed with `LedgerError` (stopping capped `generate` calls and `outreel-llm usage` until the file was edited by hand). A ledger line that is not UTF-8 text gives the one-line `LedgerError` (`... is not a valid record: not UTF-8 text`) instead of a `UnicodeDecodeError` traceback, and a last line cut inside a multi-byte character is skipped like any other cut-short line.
