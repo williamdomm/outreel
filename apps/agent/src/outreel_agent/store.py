@@ -811,6 +811,14 @@ class LeadStore:
             )
             return [HistoryEntry.model_validate(row) for row in session.scalars(query)]
 
+    def histories(self) -> dict[int, list[HistoryEntry]]:
+        """Returns the state changes of every lead, oldest first, by lead id."""
+        found: dict[int, list[HistoryEntry]] = {}
+        with self._transaction() as session:
+            for row in session.scalars(select(StateChange).order_by(StateChange.id)):
+                found.setdefault(row.lead_id, []).append(HistoryEntry.model_validate(row))
+        return found
+
     def transition(self, lead_id: int, to_state: LeadState, note: str | None = None) -> LeadRecord:
         """Moves a lead to a new state and appends the change to its history.
 

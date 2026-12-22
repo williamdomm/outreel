@@ -142,6 +142,10 @@ The operator records what happened: `mark-sent <lead-id>` after sending, `mark-r
 
 The operator checks, edits and sends every answer by hand. The reply and the answer are not stored; the history note keeps the category of the first one.
 
+## Funnel numbers
+
+`outreel-agent stats [--since DATE]` is computed from `state_changes` alone (`outreel_agent.stats`). Each row takes the leads that entered a state in the period and follows them to their next state, whenever that happened. So a lead drafted straight from `new` distorts no row and no conversion is above 100 %, but recent leads that still wait lower it. The reply rate is the share of `sent` leads that moved to `replied`; an opt-out reply handled by `triage` moves `sent` to `unsubscribed` and counts as dropped, not as a reply.
+
 ## Guardrails
 
 - Unsubscribed or rejected leads are never contacted again.

@@ -16,6 +16,7 @@ from __future__ import annotations
 import importlib.metadata
 import logging
 import sys
+from datetime import datetime
 from enum import StrEnum
 from pathlib import Path
 from typing import Annotated
@@ -34,12 +35,14 @@ from outreel_studio.webpage import FetchError, TemporaryFetchError, open_client
 from .demo import DemoError, demo_folder, prepare_demo, render_demo
 from .drafts import Message, Sender, draft_intro, from_editable, to_editable
 from .enrich import read_site
+from .exporter import export_csv
 from .importer import CsvFormatError, import_csv
 from .leads import TRANSITIONS, LeadState
 from .outbox import ExportError, MailSender, build_message, file_name, write_message
 from .qualify import parse_niches, qualify
 from .score import score_lead
 from .settings import load_agent_settings
+from .stats import funnel
 from .store import (
     DraftNotFoundError,
     DraftNotPendingError,
@@ -237,6 +240,31 @@ def list_cmd(
         )
     Console().print(table)
     typer.echo(f"{len(leads)} lead{'' if len(leads) == 1 else 's'}.")
+
+
+@leads_app.command("export")
+def leads_export_cmd(
+    ctx: typer.Context,
+    csv_file: Annotated[
+        Path, typer.Argument(help="CSV file to write.", dir_okay=False, show_default=False)
+    ],
+    force: Annotated[bool, typer.Option("--force", help="Replace an existing file.")] = False,
+) -> None:
+    """Write every lead to a CSV file: business data, state and score, oldest first.
+
+    A cell that a spreadsheet would run as a formula gets an apostrophe in front.
+    """
+    if csv_file.exists() and not force:
+        raise _fail(f"{csv_file} already exists; use --force to replace it.")
+    with _store(ctx) as store:
+        try:
+            leads = store.leads()
+            export_csv(leads, store.scores(), csv_file)
+        except StoreBusyError as exc:
+            raise _fail(str(exc)) from exc
+        except OSError as exc:
+            raise _fail(f"Cannot write {csv_file}: {exc.strerror or exc}.") from exc
+    typer.echo(f"Wrote {_count(len(leads), 'lead')} to {csv_file}")
 
 
 def _print_site(site: EnrichmentRecord) -> None:
@@ -1074,6 +1102,53 @@ def unsubscribe_cmd(
         f"{moved} lead{'' if moved == 1 else 's'} moved to unsubscribed, "
         f"{len(result.untouched)} other matching left as they are."
     )
+
+
+def _rate(part: int, whole: int, noun: str) -> str:
+    """The share ``part`` is of ``whole``, e.g. ``"15.0% (3 of 20 sent)"``."""
+    return (f"{part / whole:.1%}" if whole else "-") + f" ({part} of {whole} {noun})"
+
+
+@app.command("stats")
+def stats_cmd(
+    ctx: typer.Context,
+    since: Annotated[
+        datetime | None,
+        typer.Option(
+            formats=["%Y-%m-%d"],
+            metavar="YYYY-MM-DD",
+            help="Only leads that entered a state on or after this UTC day.",
+        ),
+    ] = None,
+) -> None:
+    """Show how many leads entered each state, how they went on, and the reply rate.
+
+    Moved on counts leads that reached the next stage, dropped those that were skipped,
+    rejected, lost or unsubscribed from that state.
+    """
+    day = since.date() if since is not None else None
+    with _store(ctx) as store:
+        try:
+            stats = funnel(store.histories().values(), day)
+        except StoreBusyError as exc:
+            raise _fail(str(exc)) from exc
+    if day is not None:
+        typer.echo(f"Since {day.isoformat()} (UTC)")
+    table = Table("State", "Entered", "Waiting", "Moved on", "Dropped", "Conversion")
+    for row in stats.values():
+        final = not TRANSITIONS[row.state]
+        table.add_row(
+            row.state.value,
+            str(row.entered),
+            "-" if final else str(row.waiting),
+            "-" if final else str(row.moved_on),
+            "-" if final else str(row.dropped),
+            "-" if row.conversion is None else f"{row.conversion:.1%}",
+        )
+    Console().print(table)
+    sent, replied = stats[LeadState.SENT], stats[LeadState.REPLIED]
+    typer.echo(f"Reply rate: {_rate(sent.moved_on, sent.entered, 'sent')}")
+    typer.echo(f"Win rate: {_rate(replied.moved_on, replied.entered, 'replied')}")
 
 
 @suppressions_app.command("list")

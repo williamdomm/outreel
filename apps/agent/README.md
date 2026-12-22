@@ -10,6 +10,7 @@ uv run outreel-agent leads list                    # table of every lead
 uv run outreel-agent leads list --state new        # only leads in one state
 uv run outreel-agent leads list --sort score        # best score first
 uv run outreel-agent leads show 3                  # one lead and its full state history
+uv run outreel-agent leads export leads-out.csv     # every lead with state and score, for a spreadsheet
 uv run outreel-agent --db other.db leads list      # another store (or set OUTREEL_AGENT_DB)
 uv run outreel-agent --version                     # prints e.g. "outreel-agent 0.4.0" and exits
 ```
@@ -113,6 +114,17 @@ uv run outreel-agent triage 3 reply.txt    # or paste into: outreel-agent triage
 - **Otherwise** the LLM task `reply_triage` sorts the reply (interested, pricing question, not now, not interested, unsubscribe) and suggests an answer. Fill in placeholders such as `[price]`, check it and send it yourself. A `sent` lead moves to `replied`.
 - **Privacy:** the reply goes to your LLM provider without email addresses, cut to 4,000 characters; names and signatures in it are not removed. It is not stored.
 
+## Funnel numbers
+
+```bash
+uv run outreel-agent stats                      # every state, reply rate and win rate
+uv run outreel-agent stats --since 2026-12-01   # leads that entered each state since that UTC day
+```
+
+Conversion is the share of the leads that entered a state and moved on to the next stage; leads still waiting count as not moved on. The numbers are only as good as what you record with `mark-sent`, `mark-replied` (or `triage`), `won` and `lost`. An opt-out counts as dropped, not as a reply.
+
+`leads export` puts an apostrophe before a cell that a spreadsheet would run as a formula. The file can be imported again (such a name keeps its apostrophe); state and score are not imported.
+
 ## Suppression list and unsubscribes
 
 ```bash
@@ -125,7 +137,7 @@ uv run outreel-agent suppressions list                                         #
 - **State changes:** matching leads in `approved` (approved but not sent), `sent` or `replied` move to `unsubscribed` with a history note `unsubscribed: <value> (<reason>)`. Matching leads in other states keep their state; each is logged. Adding a value twice keeps the first entry.
 - **Values:** anything with `@` is an email address (stored lower-cased); anything else is a domain or website, normalised like lead websites (`https://www.Shop.example/` = `shop.example`). Other values exit 1 with `Not suppressed: …`. Nothing is sent by these commands.
 
-Modules: `leads` (states, allowed transitions, domain normalisation, `LeadInput`), `store` (`LeadStore`, drafts, the suppression list), `importer` (`import_csv`), `enrich` (`read_site`, `pick_email`), `qualify` (the lead rules), `score` (`LeadScore`, `score_lead`), `demo` (`prepare_demo`, `render_demo`), `drafts` (`IntroDraft`, `draft_intro`, the template and edit checks), `outbox` (the `.eml` files), `triage` (`find_opt_out`, `triage_reply`), `settings` (`AgentSettings`), `cli`.
+Modules: `leads` (states, allowed transitions, domain normalisation, `LeadInput`), `store` (`LeadStore`, drafts, the suppression list), `importer` (`import_csv`), `enrich` (`read_site`, `pick_email`), `qualify` (the lead rules), `score` (`LeadScore`, `score_lead`), `demo` (`prepare_demo`, `render_demo`), `drafts` (`IntroDraft`, `draft_intro`, the template and edit checks), `outbox` (the `.eml` files), `triage` (`find_opt_out`, `triage_reply`), `stats` (`funnel`), `exporter` (`export_csv`), `settings` (`AgentSettings`), `cli`.
 
 Tests live in `apps/agent/tests/` and use a SQLite file in a temporary folder and a Pydantic AI `FunctionModel` in place of the LLM; no network. From the repository root: `uv run pytest apps/agent/tests`.
 
