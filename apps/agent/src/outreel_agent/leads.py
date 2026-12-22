@@ -88,6 +88,14 @@ def single_line(value: str) -> str:
     return text
 
 
+_FENCE = re.compile(r"<{3,}|>{3,}")
+
+
+def unfence(text: str) -> str:
+    """Untrusted text without the ``<<<`` and ``>>>`` marks that fence data in our prompts."""
+    return _FENCE.sub(" ", text)
+
+
 _LABEL = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
 
 

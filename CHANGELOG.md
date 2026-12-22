@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `outreel-agent`: international domains use IDNA 2008, so a message to `info@straße.example` is no longer addressed to `strasse.example`, and an opt-out matches whether the address is written `info@bücher.example` or `info@xn--bcher-kva.example`. Existing stores are corrected when opened, and entries already on the suppression list keep matching.
 - `outreel-agent triage` recognises more English opt-outs without an LLM, such as "I can't unsubscribe", "stop these emails", "we don't want any more emails" and "do not ever contact me again".
 - `outreel-agent enrich` also removes email addresses from the page title and product fields, drops broken emoji that made `leads show` crash, and no longer takes a mailbox that only starts with the business name (such as a person's) for the business's own.
+- `outreel-agent score`: text on a website can no longer close the `<<<` … `>>>` fence that marks it as data in the prompt.
 
 ## [0.5.0] - 2026-12-22
 
