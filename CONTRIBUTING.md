@@ -13,7 +13,7 @@ uv sync                     # installs all workspace packages and the dev tools
 uv run pre-commit install   # runs the checks below on every commit
 ```
 
-API keys are only needed to call real LLMs. Copy `.env.example` to `.env` for that; `.env` is git-ignored and must never be committed. Tests never need keys.
+API keys are only needed to call real LLMs. Copy `.env.example` to `.env` for that; `.env` is git-ignored and must never be committed. Tests never need keys. A new `OUTREEL_*` setting or key variable must be listed in `.env.example`; `tests/test_env_example.py` checks that.
 
 ## The gates
 
