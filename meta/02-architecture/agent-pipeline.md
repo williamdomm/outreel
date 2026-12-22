@@ -1,6 +1,6 @@
 # Agent pipeline (`apps/agent`): design
 
-Status: designed; implemented are the lead store and CSV import (FR-A1 CSV part, FR-A9 store and history), website enrichment (FR-A2), the lead rules (FR-A3), scoring (FR-A4), demos (FR-A5), intro drafting (FR-A6), the review queue (FR-A7) message files for sending by hand (part of FR-A8) and recording what happened then (FR-A9); the other stages are not. Requirements FR-A1…A10.
+Status: designed; implemented are the lead store and CSV import (FR-A1 CSV part, FR-A9 store and history), website enrichment (FR-A2), the lead rules (FR-A3), scoring (FR-A4), demos (FR-A5), intro drafting (FR-A6), the review queue (FR-A7) message files for sending by hand (part of FR-A8), recording what happened then (FR-A9) and sorting pasted replies (FR-A10). Not implemented: import from analytics tools and sending from outreel. Requirements FR-A1…A10.
 
 ## Shape: a pipeline, not a free-roaming agent
 
@@ -40,7 +40,7 @@ stateDiagram-v2
 | Draft | Fixed template + 2–3 personalised sentences (implemented: `outreel_agent.drafts`, `outreel-agent draft`) | `outreach_message` | ~0.5k tokens today (CSV data only) |
 | Review | Queue the operator works through (implemented on the CLI: `review`, `approve`, `reject`, `edit`; web later) | — | — |
 | Send | By hand from the operator's mail client, with the files of `outreel-agent export` (implemented: `outreel_agent.outbox`); DMs copied by hand. Rate-limited sending from outreel is planned | — | — |
-| Triage | Classify replies, draft answers, escalate buying signals | `reply_triage` | ~1k tokens |
+| Triage | Classify pasted replies, draft answers, escalate buying signals (implemented: `outreel_agent.triage`, `outreel-agent triage`) | `reply_triage` | ~1k tokens |
 
 Each LLM stage will be one call to `outreel_llm.LLM.generate(task, instructions=..., prompt=..., output_type=...)` with a Pydantic model as `output_type` (for example a score with a reason and the product to demo), so the stage receives a validated object; routes, fallbacks and cost recording stay in the gateway ([LLM gateway](llm-gateway.md)).
 
@@ -130,6 +130,17 @@ The operator then works through `outreel-agent review`, which prints every pendi
 The operator records what happened: `mark-sent <lead-id>` after sending, `mark-replied`, then `won` or `lost`. Each is one `LeadStore` transition with an optional note, so a move the diagram does not show is refused with the possible ones.
 
 **Daily cap.** `OUTREEL_DAILY_SEND_CAP` (default 20, 0 pauses) counts the leads that entered `sent` since midnight UTC, from `state_changes`. `mark-sent` checks it in its own transaction and refuses beyond it. `export` writes at most what is left today, oldest first; messages exported earlier but not marked yet count, so running it again does not add more. The cap only works if sent messages are marked.
+
+## Reply triage (FR-A10)
+
+`outreel-agent triage <lead-id> <file or ->` sorts a reply that the operator pasted; outreel does not read a mailbox. The reply is untrusted text:
+
+1. Lines quoted with `>` and the opt-out line of our own message are dropped, so quoting it is not an opt-out.
+2. Code looks for an explicit English opt-out ("unsubscribe", "remove us from your list", "stop emailing us", a line that only says "stop"). A match suppresses the lead's email address (or its domain when it has none) and moves the lead to `unsubscribed`. No model or key is involved, so nothing in the reply can talk it out of that. It errs on the side of suppressing, and there is no command that removes an entry.
+3. Otherwise one `reply_triage` call gets the business name and up to 4,000 characters, without email addresses, fenced as data. It returns a category, a one-line summary and an answer; an answer with a link, an email address or control characters is refused. Prices and dates are to be placeholders such as `[price]`, which is instructed, not checked.
+4. A `sent` lead moves to `replied`. When only the model reads an opt-out (other wording or language), the operator gets the `unsubscribe` command to run instead of an answer.
+
+The operator checks, edits and sends every answer by hand. The reply and the answer are not stored; the history note keeps the category of the first one.
 
 ## Guardrails
 

@@ -5,8 +5,8 @@
 ``draft``, ``review``, ``approve``, ``reject`` and ``edit`` write intro messages and let the
 operator decide on each one; ``export`` writes the approved ones as ``.eml`` files for the
 operator to send, and ``mark-sent``, ``mark-replied``, ``won`` and ``lost`` record what
-happened then. ``unsubscribe`` and ``suppressions list`` keep the addresses and
-domains that are never contacted. Nothing is sent from here.
+happened then; ``triage`` sorts a pasted reply. ``unsubscribe`` and ``suppressions list``
+keep the addresses and domains that are never contacted. Nothing is sent from here.
 
 Results go to stdout; progress and diagnostics are log records on stderr.
 """
@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import importlib.metadata
 import logging
+import sys
 from enum import StrEnum
 from pathlib import Path
 from typing import Annotated
@@ -56,8 +57,12 @@ from .store import (
     SuppressedLeadError,
     WrongStateError,
 )
+from .triage import BUYING_SIGNALS, ReplyCategory, clean_reply, find_opt_out, triage_reply
 
 logger = logging.getLogger(__name__)
+
+MAX_REPLY_BYTES = 200_000
+"""Largest pasted reply that ``triage`` reads."""
 
 app = typer.Typer(
     name="outreel-agent",
@@ -928,6 +933,101 @@ def won_cmd(ctx: typer.Context, lead_id: LeadId, note: Note = None) -> None:
 def lost_cmd(ctx: typer.Context, lead_id: LeadId, note: Note = None) -> None:
     """Record that a lead did not answer or said no; sent or replied -> lost."""
     _record(ctx, lead_id, LeadState.LOST, note)
+
+
+def _read_reply(source: str) -> str:
+    """Reads a pasted reply from a file, or from standard input for ``-``.
+
+    Returns:
+        What the lead wrote, without quoted lines.
+
+    Raises:
+        typer.Exit: It cannot be read, is not UTF-8 text, is too long or is empty (status 1).
+    """
+    try:
+        if source == "-":
+            data = sys.stdin.buffer.read(MAX_REPLY_BYTES + 1)
+        else:
+            with Path(source).open("rb") as file:
+                data = file.read(MAX_REPLY_BYTES + 1)
+        text = data.decode("utf-8-sig")
+    except OSError as exc:
+        raise _fail(f"Cannot read {source}: {exc.strerror or exc}.") from exc
+    except UnicodeDecodeError as exc:
+        raise _fail(f"{source} is not UTF-8 text.") from exc
+    if len(data) > MAX_REPLY_BYTES:
+        raise _fail(f"{source} is too long for a reply; paste only its text.")
+    reply = clean_reply(text)
+    if not reply:
+        raise _fail(f"{source} holds no text besides quoted lines (starting with >).")
+    return reply
+
+
+@app.command("triage")
+def triage_cmd(
+    ctx: typer.Context,
+    lead_id: LeadId,
+    source: Annotated[
+        str,
+        typer.Argument(
+            metavar="FILE", help="Text file with the reply, or - for stdin.", show_default=False
+        ),
+    ],
+) -> None:
+    """Sort a lead's reply and suggest an answer for you to check and send.
+
+    An explicit opt-out ("unsubscribe", "stop emailing us") puts the lead on the suppression
+    list at once, without an LLM. Any other reply to a sent message goes to the LLM set for
+    reply_triage, and the lead moves from sent to replied. The reply is not stored and nothing
+    is sent.
+    """
+    reply = _read_reply(source)
+    opt_out = find_opt_out(reply)
+    with _store(ctx) as store:
+        try:
+            lead = store.get(lead_id)
+            if opt_out is not None:
+                result = store.unsubscribe(lead.email or lead.domain, f"reply says {opt_out!r}")
+                typer.echo(f"Lead {lead_id} ({lead.name}): {ReplyCategory.UNSUBSCRIBE.label}")
+                typer.echo(
+                    f"The reply says {opt_out!r}: {result.suppression.value} is on the "
+                    f"suppression list; {_count(len(result.moved), 'lead')} moved to "
+                    "unsubscribed. Do not answer."
+                )
+                return
+            if lead.state not in {LeadState.SENT, LeadState.REPLIED}:
+                raise _fail(
+                    f"Lead {lead_id} is {lead.state.value}; only replies of sent or replied "
+                    "leads can be sorted."
+                )
+            _refuse_suppressed(store, lead)
+            try:
+                triage = triage_reply(lead, reply)
+            except (ConfigError, LLMError) as exc:
+                raise _fail(f"Could not sort the reply: {exc}") from exc
+            typer.echo(f"Lead {lead_id} ({lead.name}): {triage.category.label}")
+            typer.echo(f"Summary: {triage.summary}")
+            if triage.category is ReplyCategory.UNSUBSCRIBE:
+                typer.echo(
+                    "This reads like an opt-out. If it is, do not answer and run: "
+                    f"outreel-agent unsubscribe {lead.email or lead.domain}"
+                )
+            else:
+                if triage.category in BUYING_SIGNALS:
+                    typer.echo("Buying signal: answer soon.")
+                typer.echo("Suggested answer (check it before you send it):\n")
+                typer.echo(f"{triage.answer}\n")
+            if lead.state is LeadState.SENT:
+                note = f"reply sorted: {triage.category.label}"
+                store.transition(lead_id, LeadState.REPLIED, note)
+                typer.echo(f"Lead {lead_id} is now replied.")
+        except (
+            InvalidTransitionError,
+            LeadNotFoundError,
+            StoreBusyError,
+            SuppressedLeadError,
+        ) as exc:
+            raise _fail(str(exc)) from exc
 
 
 @app.command("unsubscribe")

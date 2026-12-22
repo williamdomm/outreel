@@ -66,7 +66,10 @@ class MailSender(Sender):
 
     @property
     def opt_out(self) -> str:
-        """What replaces the unsubscribe placeholder in a body."""
+        """What replaces the unsubscribe placeholder in a body.
+
+        `outreel_agent.triage` ignores this wording when a reply quotes it; keep them in step.
+        """
         return f'reply "unsubscribe" or write to {self.email}'
 
     @property

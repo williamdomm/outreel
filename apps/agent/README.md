@@ -1,6 +1,6 @@
 # Outreel Agent
 
-The outreach pipeline. **Early: the lead store, CSV import, website enrichment, lead rules, scoring, sample videos, intro drafts, the review queue and message files for sending by hand and recording their outcome run today.** Leads are imported from a CSV file into a SQLite lead store with an append-only state history; listing and inspecting them works from the command line, and an intro can be drafted for a lead and approved, edited or rejected. Email addresses and domains that must never be contacted go on a suppression list. Outreel sends nothing itself, and reply triage is not built yet. The design is in [meta/02-architecture/agent-pipeline.md](../../meta/02-architecture/agent-pipeline.md) and the requirements are FR-A1…A10 in [meta/01-product/requirements.md](../../meta/01-product/requirements.md).
+The outreach pipeline. **The lead store, CSV import, website enrichment, lead rules, scoring, sample videos, intro drafts, the review queue and message files for sending by hand, recorded outcomes and reply triage run today.** Leads are imported from a CSV file into a SQLite lead store with an append-only state history; listing and inspecting them works from the command line, and an intro can be drafted for a lead and approved, edited or rejected. Email addresses and domains that must never be contacted go on a suppression list. Outreel sends nothing itself: you send approved messages from your mail client, record the outcome and paste replies to have them sorted. The design is in [meta/02-architecture/agent-pipeline.md](../../meta/02-architecture/agent-pipeline.md) and the requirements are FR-A1…A10 in [meta/01-product/requirements.md](../../meta/01-product/requirements.md).
 
 ## Lead store and CSV import
 
@@ -103,6 +103,16 @@ uv run outreel-agent won 3                                # or: lost 3 (also fro
 
 `OUTREEL_DAILY_SEND_CAP` (default 20) is the most leads you can mark as sent per UTC day; `export` writes no more messages than are left today. A move the pipeline does not allow exits 1 and lists the possible ones.
 
+## Replies
+
+```bash
+uv run outreel-agent triage 3 reply.txt    # or paste into: outreel-agent triage 3 -   (end with Ctrl-D)
+```
+
+- **Opt-outs first:** an explicit English opt-out phrase puts the lead on the suppression list at once, without an LLM. There is no command to undo that. Do not answer it.
+- **Otherwise** the LLM task `reply_triage` sorts the reply (interested, pricing question, not now, not interested, unsubscribe) and suggests an answer. Fill in placeholders such as `[price]`, check it and send it yourself. A `sent` lead moves to `replied`.
+- **Privacy:** the reply goes to your LLM provider without email addresses, cut to 4,000 characters; names and signatures in it are not removed. It is not stored.
+
 ## Suppression list and unsubscribes
 
 ```bash
@@ -115,7 +125,7 @@ uv run outreel-agent suppressions list                                         #
 - **State changes:** matching leads in `approved` (approved but not sent), `sent` or `replied` move to `unsubscribed` with a history note `unsubscribed: <value> (<reason>)`. Matching leads in other states keep their state; each is logged. Adding a value twice keeps the first entry.
 - **Values:** anything with `@` is an email address (stored lower-cased); anything else is a domain or website, normalised like lead websites (`https://www.Shop.example/` = `shop.example`). Other values exit 1 with `Not suppressed: …`. Nothing is sent by these commands.
 
-Modules: `leads` (states, allowed transitions, domain normalisation, `LeadInput`), `store` (`LeadStore`, drafts, the suppression list), `importer` (`import_csv`), `enrich` (`read_site`, `pick_email`), `qualify` (the lead rules), `score` (`LeadScore`, `score_lead`), `demo` (`prepare_demo`, `render_demo`), `drafts` (`IntroDraft`, `draft_intro`, the template and edit checks), `outbox` (the `.eml` files), `settings` (`AgentSettings`), `cli`.
+Modules: `leads` (states, allowed transitions, domain normalisation, `LeadInput`), `store` (`LeadStore`, drafts, the suppression list), `importer` (`import_csv`), `enrich` (`read_site`, `pick_email`), `qualify` (the lead rules), `score` (`LeadScore`, `score_lead`), `demo` (`prepare_demo`, `render_demo`), `drafts` (`IntroDraft`, `draft_intro`, the template and edit checks), `outbox` (the `.eml` files), `triage` (`find_opt_out`, `triage_reply`), `settings` (`AgentSettings`), `cli`.
 
 Tests live in `apps/agent/tests/` and use a SQLite file in a temporary folder and a Pydantic AI `FunctionModel` in place of the LLM; no network. From the repository root: `uv run pytest apps/agent/tests`.
 
@@ -136,7 +146,7 @@ Tests live in `apps/agent/tests/` and use a SQLite file in a temporary folder an
 | 5. Demo | Script + render with Outreel Studio, reviewed in between (done) | `video_script` |
 | 6. Draft intro | Fixed template plus 2-3 personalised sentences (done) | `outreach_message` |
 | 7. Review and send | A human approves each message and sends it from their mail client (done). Planned: rate-limited sending with an unsubscribe link. Social DMs are copied by hand, never sent by a bot. | none |
-| 8. Replies | Sort replies (interested, pricing question, not now, unsubscribe) and draft answers | `reply_triage` |
+| 8. Replies | Sort replies (interested, pricing question, not now, unsubscribe) and draft answers; replies are pasted by hand (done) | `reply_triage` |
 
 ## Cost rules
 

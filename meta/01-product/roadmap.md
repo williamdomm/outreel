@@ -40,11 +40,11 @@ Exit criterion: 100 leads taken through the pipeline; reply rate measured.
 ## Then: "run it every day"
 
 - Rate-limited email sending with unsubscribe (FR-A8). Done: approved drafts exported as `.eml` files that the operator sends by hand (`outreel-agent export`) under a daily cap, and their outcome recorded (`mark-sent | mark-replied | won | lost`, FR-A9)
+- Done: triage of pasted replies with a suggested answer (`outreel-agent triage`, FR-A10)
 - Done: website enrichment, rule filters and lead scoring (FR-A2, A3, A4: `outreel-agent enrich | qualify | score`)
 
 ## Later
 
-- Reply triage (FR-A10)
 - Bundle an open-licensed subtitle font so every platform renders the same look without installing Arial Black
 - Batch LLM mode (FR-L7)
 - Web UI; white-label mode for agencies
