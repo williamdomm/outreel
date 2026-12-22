@@ -156,4 +156,5 @@ def test_footage_keeps_the_colours_and_format_of_photo_scenes(tmp_path: Path) ->
         shot = _frame(tmp_path / f"{name}.mp4", 2, tmp_path / f"{name}.png")
         pixels.append(_pixel(shot, (box.x + box.width // 2, box.y + box.height // 2)))
     assert streams[0] == streams[1]
-    assert all(abs(a - b) <= 4 for a, b in zip(*pixels, strict=True)), pixels
+    # Rounding differs per CPU (4 on arm64, 5 on x86-64); a wrong matrix or range gives 12+.
+    assert all(abs(a - b) <= 8 for a, b in zip(*pixels, strict=True)), pixels
