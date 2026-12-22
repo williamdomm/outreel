@@ -1638,6 +1638,7 @@ source = { editable = "apps/agent" }
 dependencies = [
     { name = "click" },
     { name = "email-validator" },
+    { name = "httpx2" },
     { name = "jinja2" },
     { name = "outreel-llm" },
     { name = "outreel-studio" },
@@ -1652,6 +1653,7 @@ dependencies = [
 requires-dist = [
     { name = "click", specifier = ">=8.5.1" },
     { name = "email-validator", specifier = ">=2.4.0" },
+    { name = "httpx2", specifier = ">=2.18.1" },
     { name = "jinja2", specifier = ">=3.1.6" },
     { name = "outreel-llm", editable = "packages/llm" },
     { name = "outreel-studio", editable = "apps/studio" },

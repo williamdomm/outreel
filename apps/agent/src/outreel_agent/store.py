@@ -1,6 +1,6 @@
 """The lead store: a SQLite file read and written through the SQLAlchemy 2 ORM.
 
-Four tables:
+Five tables:
 
 - ``leads``: one row per lead (public business contact data only) with its current state.
 - ``state_changes``: every state a lead has entered, with a UTC timestamp and a note. Rows
@@ -9,6 +9,10 @@ Four tables:
 - ``drafts``: intro messages waiting for, or done with, review (FR-A6, FR-A7).
 - ``suppressions``: email addresses and domains that must never be contacted (FR-A3), for
   example after an unsubscribe request. A suppressed lead cannot be drafted or approved.
+- ``enrichments``: what each lead's public website says (FR-A2), one row per lead.
+
+Missing tables are added when a store is opened, so a file from an older version is upgraded in
+place; existing tables have not changed since 0.4.0.
 
 The current state in ``leads.state`` and the new ``state_changes`` row are always written in
 the same transaction, together with the draft change that caused them.
@@ -34,6 +38,7 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy import (
+    JSON,
     URL,
     Connection,
     DateTime,
@@ -48,12 +53,15 @@ from sqlalchemy import (
 from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
 
-from .leads import TRANSITIONS, LeadInput, LeadState, normalise_domain
+from .leads import TRANSITIONS, LeadInput, LeadState, SiteData, normalise_domain
 
 logger = logging.getLogger(__name__)
 
 IMPORT_NOTE = "imported"
 """Default note of the first history entry of an imported lead."""
+
+MAX_NOTE = 500
+"""Longest history note kept, in characters."""
 
 BUSY_TIMEOUT = 10.0
 """Seconds a transaction waits for another connection's write lock before giving up."""
@@ -151,6 +159,22 @@ class Suppression(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(), default=_utcnow)
 
 
+class Enrichment(Base):
+    """What a lead's public website says; one row per lead."""
+
+    __tablename__ = "enrichments"
+
+    lead_id: Mapped[int] = mapped_column(ForeignKey("leads.id"), primary_key=True)
+    url: Mapped[str] = mapped_column(String(2000))
+    title: Mapped[str] = mapped_column(String(300))
+    description: Mapped[str] = mapped_column(String(1000))
+    text: Mapped[str] = mapped_column(Text())
+    products: Mapped[list[dict[str, Any]]] = mapped_column(JSON())
+    image_urls: Mapped[list[str]] = mapped_column(JSON())
+    email: Mapped[str | None] = mapped_column(String(320))
+    fetched_at: Mapped[datetime] = mapped_column(DateTime(), default=_utcnow)
+
+
 _APPEND_ONLY_TRIGGERS = tuple(
     f"CREATE TRIGGER IF NOT EXISTS state_changes_no_{action.lower()} "
     f"BEFORE {action} ON state_changes "
@@ -237,6 +261,18 @@ class DraftRecord(BaseModel):
     reason: str | None
     created_at: datetime
     updated_at: datetime
+
+
+class EnrichmentRecord(SiteData):
+    """A lead's website data as read from the store.
+
+    Attributes:
+        lead_id: The lead.
+        fetched_at: When the page was read (UTC).
+    """
+
+    lead_id: int
+    fetched_at: datetime
 
 
 class SuppressionRecord(BaseModel):
@@ -417,7 +453,11 @@ def _move(session: Session, row: Lead, to_state: LeadState, note: str | None) ->
         )
     session.add(
         StateChange(
-            lead_id=row.id, from_state=from_state, to_state=to_state, at=_utcnow(), note=note
+            lead_id=row.id,
+            from_state=from_state,
+            to_state=to_state,
+            at=_utcnow(),
+            note=note[:MAX_NOTE] if note else note,
         )
     )
     row.state = to_state
@@ -684,6 +724,42 @@ class LeadStore:
         _log_move(lead_id, from_state, to_state, note)
         return record
 
+    def enrich(self, lead_id: int, site: SiteData) -> LeadRecord:
+        """Saves a lead's website data and moves it to ``enriched``, in one transaction.
+
+        The mailbox found on the site becomes the lead's email address when it has none; an
+        imported address is never replaced.
+
+        Args:
+            lead_id: The lead, in state ``new``.
+            site: What its website says.
+
+        Returns:
+            The lead in its new state.
+
+        Raises:
+            LeadNotFoundError: No lead has this id.
+            InvalidTransitionError: The lead cannot move to ``enriched`` from its state.
+        """
+        note = f"read {site.url}"
+        with self._transaction() as session:
+            row = session.get(Lead, lead_id)
+            if row is None:
+                raise LeadNotFoundError(f"No lead with id {lead_id}.")
+            from_state = _move(session, row, LeadState.ENRICHED, note)
+            if row.email is None and site.email is not None:
+                row.email = site.email
+            session.add(Enrichment(lead_id=lead_id, fetched_at=_utcnow(), **site.model_dump()))
+            record = LeadRecord.model_validate(row)
+        _log_move(lead_id, from_state, LeadState.ENRICHED, note)
+        return record
+
+    def enrichment(self, lead_id: int) -> EnrichmentRecord | None:
+        """Returns what a lead's website says, or ``None`` when it was not enriched."""
+        with self._transaction() as session:
+            row = session.get(Enrichment, lead_id)
+            return EnrichmentRecord.model_validate(row) if row is not None else None
+
     def add_draft(
         self, lead_id: int, *, subject: str, body: str, demo_path: str | None = None
     ) -> DraftRecord:
@@ -925,6 +1001,8 @@ __all__ = [
     "DraftRecord",
     "DraftStatus",
     "DuplicateLeadError",
+    "Enrichment",
+    "EnrichmentRecord",
     "HistoryEntry",
     "InvalidTransitionError",
     "Lead",

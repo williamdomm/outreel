@@ -1,6 +1,6 @@
 # Outreel Agent
 
-The outreach pipeline. **Early: the lead store, CSV import, intro drafts and the review queue run today.** Leads are imported from a CSV file into a SQLite lead store with an append-only state history; listing and inspecting them works from the command line, and an intro can be drafted for a lead and approved, edited or rejected. Email addresses and domains that must never be contacted go on a suppression list. Enrichment, filtering, scoring, demos from the agent, sending and reply triage are not built yet. The design is in [meta/02-architecture/agent-pipeline.md](../../meta/02-architecture/agent-pipeline.md) and the requirements are FR-A1…A10 in [meta/01-product/requirements.md](../../meta/01-product/requirements.md).
+The outreach pipeline. **Early: the lead store, CSV import, website enrichment, intro drafts and the review queue run today.** Leads are imported from a CSV file into a SQLite lead store with an append-only state history; listing and inspecting them works from the command line, and an intro can be drafted for a lead and approved, edited or rejected. Email addresses and domains that must never be contacted go on a suppression list. Filtering, scoring, demos from the agent, sending and reply triage are not built yet. The design is in [meta/02-architecture/agent-pipeline.md](../../meta/02-architecture/agent-pipeline.md) and the requirements are FR-A1…A10 in [meta/01-product/requirements.md](../../meta/01-product/requirements.md).
 
 ## Lead store and CSV import
 
@@ -14,11 +14,22 @@ uv run outreel-agent --version                     # prints e.g. "outreel-agent 
 ```
 
 - **CSV format:** a header row with `name` and `website`; `email` and `niche` are optional. Header names ignore case and spaces; a UTF-8 byte order mark (Excel) is fine. Cells may be separated by commas, semicolons or tabs (as Excel saves in locales with a decimal comma, or as tab-separated text); the delimiter is detected from the first 8 KB of the file, and commas are assumed when it cannot be told. Other columns are not stored (a warning names them).
-- **Public business contact data only.** The store keeps a business name, its website, an optional business email and an optional niche, nothing else. Import only contact details the business publishes itself.
+- **Public business contact data only.** The store keeps a business name, its website, an optional business email and an optional niche, plus the website data described below. Import only contact details the business publishes itself.
 - **Suppressed** rows (email address, website domain or email domain on the suppression list, see below) are skipped and counted.
 - **Duplicates** are found by the website's domain (`https://www.Shop.example/about` = `shop.example`), against the store and earlier rows of the same file. **Invalid** rows (no name, a website without a domain name, a malformed email) are skipped; each skipped row is logged with its line number. Valid rows are added in one transaction.
 - **Store:** `data/agent.db` in the working directory by default (`--db` or `OUTREEL_AGENT_DB` to change), SQLite through the SQLAlchemy ORM ([ADR-0010](../../meta/adr/0010-sqlite-sqlalchemy-lead-store.md)). Every lead starts in `new`; each state change is appended to its history and never edited or deleted. Commands on the same store take turns (each transaction takes SQLite's write lock with `BEGIN IMMEDIATE`); one that waits more than 10 seconds exits 1 with `The lead store <path> is busy: …`.
 - **Exit codes:** `0` success (also when some rows were skipped); `1` a CSV that cannot be read, is not UTF-8 or not valid CSV, or lacks a required column (nothing is imported), an import that loses a race with another command for one of its domains (nothing is imported; run it again), a busy store, or `leads show` with an unknown id; `2` usage errors, such as an unknown `--state`.
+
+## Website enrichment
+
+```bash
+uv run outreel-agent enrich 3            # one new lead
+uv run outreel-agent enrich --all-new    # every new lead; ends with "Enriched 8, skipped 1, unreachable 1."
+```
+
+- **What it reads:** the one page the lead was imported with, through the same guarded fetcher as `outreel-studio brief`, and only if the site's `robots.txt` allows it. No LLM is called.
+- **What it stores:** title, description, a text excerpt without email addresses, products from the page's structured data, photo URLs, and a business mailbox (`info@…` at the lead's domain or one named after the business; an address that looks like a person's is left out). The mailbox becomes the lead's email if it had none. `leads show` prints it.
+- **States:** `new` → `enriched`, or `skipped` with the reason (final). A site that cannot be reached now leaves the lead `new` and the command exits 1; run it again later, or add `--skip-unreachable`.
 
 ## Intro drafts and the review queue
 
@@ -33,9 +44,9 @@ uv run outreel-agent approve 1                           # lead -> approved (not
 uv run outreel-agent reject 2 --reason "wrong niche"     # lead -> rejected, never contacted
 ```
 
-- **What the LLM writes:** a subject, an opening line and 2-3 sentences, validated as a Pydantic model, from the lead's name, website and niche only (no enrichment yet, so personalisation is light). It is told not to invent facts, numbers or offers. The lead's email address and the demo's path are not sent to it.
+- **What the LLM writes:** a subject, an opening line and 2-3 sentences, validated as a Pydantic model, from the lead's name, website and niche only (the website data is not used yet, so personalisation is light). It is told not to invent facts, numbers or offers. The lead's email address and the demo's path are not sent to it.
 - **What the template adds** (`src/outreel_agent/templates/intro_email.txt.j2`, Jinja2): the demo sentence when `--demo` is given, a fixed invitation to reply, the signature, a real-sender line `Sent by <name>, <address>.` and `To stop getting emails from me: %UNSUBSCRIBE_URL%`. The send step (FR-A8, not built) will replace the placeholder with a working link.
-- **States:** `draft` works on leads in `new` (while enrich, filter, score and demo are not built) or `demoed`, and moves them to `drafted`. `approve` moves the lead to `approved`, `reject` to `rejected`; both are logged and appended to the lead's history (`leads show`). `edit` keeps the lead in `drafted`; it saves only when the `Subject:` line, the `Sent by` line and `%UNSUBSCRIBE_URL%` are still there. Only pending drafts can be changed.
+- **States:** `draft` works on leads in `new` (while filter, score and demo are not built) or `demoed`, and moves them to `drafted`. `approve` moves the lead to `approved`, `reject` to `rejected`; both are logged and appended to the lead's history (`leads show`). `edit` keeps the lead in `drafted`; it saves only when the `Subject:` line, the `Sent by` line and `%UNSUBSCRIBE_URL%` are still there. Only pending drafts can be changed.
 - **Exit codes:** `1` for a missing sender, an unknown lead or draft, a lead in another state, a draft that is no longer pending, a failed LLM call, no editor, or an edit that lost a required line; `2` for usage errors such as a `--demo` file that does not exist.
 
 ## Suppression list and unsubscribes
@@ -50,7 +61,7 @@ uv run outreel-agent suppressions list                                         #
 - **State changes:** matching leads in `approved` (approved but not sent), `sent` or `replied` move to `unsubscribed` with a history note `unsubscribed: <value> (<reason>)`. Matching leads in other states keep their state; each is logged. Adding a value twice keeps the first entry.
 - **Values:** anything with `@` is an email address (stored lower-cased); anything else is a domain or website, normalised like lead websites (`https://www.Shop.example/` = `shop.example`). Other values exit 1 with `Not suppressed: …`. Nothing is sent by these commands.
 
-Modules: `leads` (states, allowed transitions, domain normalisation, `LeadInput`), `store` (`LeadStore`, drafts, the suppression list), `importer` (`import_csv`), `drafts` (`IntroDraft`, `draft_intro`, the template and edit checks), `settings` (`AgentSettings`), `cli`.
+Modules: `leads` (states, allowed transitions, domain normalisation, `LeadInput`), `store` (`LeadStore`, drafts, the suppression list), `importer` (`import_csv`), `enrich` (`read_site`, `pick_email`), `drafts` (`IntroDraft`, `draft_intro`, the template and edit checks), `settings` (`AgentSettings`), `cli`.
 
 Tests live in `apps/agent/tests/` and use a SQLite file in a temporary folder and a Pydantic AI `FunctionModel` in place of the LLM; no network. From the repository root: `uv run pytest apps/agent/tests`.
 
@@ -65,7 +76,7 @@ Tests live in `apps/agent/tests/` and use a SQLite file in a temporary folder an
 | Step | How | LLM task in `config/llm.toml` |
 |---|---|---|
 | 1. Lead sources | CSV import (done), exports from analytics tools, search APIs. No scraping of sites whose terms forbid it. | none |
-| 2. Enrich | Fetch the lead's public website, extract products, photos and contact | none |
+| 2. Enrich | Fetch the lead's public website, extract products, photos and contact (done) | none |
 | 3. Filter | Hard rules: niche, has contact, not contacted before | none |
 | 4. Score | Rank leads and pick the product to demo | `lead_score` |
 | 5. Demo | Script + render with Outreel Studio | `video_script` |

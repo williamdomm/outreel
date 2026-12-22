@@ -377,3 +377,29 @@ def test_photo_paths(tmp_path: Path) -> None:
         (tmp_path / name).write_bytes(b"x")
     assert [p.name for p in webpage.photo_paths(tmp_path)] == ["img_1.jpg", "img_2.webp"]
     assert webpage.photo_paths(tmp_path / "missing") == []
+
+
+def test_parse_page_structured_fields() -> None:
+    html = PAGE.replace(
+        "<footer>Copyright</footer>",
+        '<img src="http://[broken"><footer>Write to INFO@shop.example. '
+        '<a href="mailto:hello%40shop.example?subject=Hi">Mail</a></footer>',
+    )
+    page = parse_page(html, BASE)
+    assert page.title == "Frost Bottle | Shop"
+    assert page.description == "A bottle that keeps drinks cold for 24 hours."
+    assert page.body.splitlines()[0] == "Frost Bottle"
+    assert page.emails == ["hello@shop.example", "info@shop.example"]
+    (product,) = page.products
+    assert (product.name, product.brand, product.price) == ("Frost Bottle", "Frost", "24.99 USD")
+    assert product.image_urls == ("https://cdn.example/a.jpg", "https://cdn.example/b.jpg")
+
+
+@pytest.mark.parametrize(("status", "temporary"), [(404, False), (429, True), (503, True)])
+def test_temporary_errors(status: int, temporary: bool) -> None:
+    with (
+        client_for({BASE: httpx2.Response(status)}, []) as client,
+        pytest.raises(FetchError) as caught,
+    ):
+        fetch_page(BASE, client)
+    assert isinstance(caught.value, webpage.TemporaryFetchError) is temporary

@@ -7,12 +7,15 @@ from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 
+import httpx2
 import pytest
 from pydantic_ai.messages import ModelMessage, ModelResponse, ToolCallPart
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 
+from outreel_agent import cli
 from outreel_agent.store import LeadStore
 from outreel_llm import LLM
+from outreel_studio import webpage
 
 REPO_CONFIG = Path(__file__).resolve().parents[3] / "config" / "llm.toml"
 
@@ -43,6 +46,35 @@ def store(tmp_path: Path) -> Iterator[LeadStore]:
     """An empty lead store in a temporary file."""
     with LeadStore(tmp_path / "db" / "agent.db") as opened:
         yield opened
+
+
+class FakeWeb(dict[str, httpx2.Response | Exception]):
+    """Answers by URL (404 otherwise); ``seen`` lists the requested URLs."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.seen: list[str] = []
+
+    def handle(self, request: httpx2.Request) -> httpx2.Response:
+        """Serves one request."""
+        self.seen.append(str(request.url))
+        answer = self.get(str(request.url), httpx2.Response(404))
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+
+@pytest.fixture
+def web(monkeypatch: pytest.MonkeyPatch) -> FakeWeb:
+    """Serves every request of the command line's HTTP client from a table; no network."""
+    fake = FakeWeb()
+    monkeypatch.setattr(webpage, "_resolve", lambda host: ["93.184.215.14"])
+    monkeypatch.setattr(
+        cli,
+        "open_client",
+        lambda **kw: webpage.open_client(httpx2.MockTransport(fake.handle), **kw),
+    )
+    return fake
 
 
 def intro(**changes: Any) -> dict[str, Any]:

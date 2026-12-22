@@ -111,8 +111,8 @@ flowchart LR
 | Block | Responsibility | Modules | Depends on |
 |---|---|---|---|
 | **outreel-llm** | Load config, route a task to a model chain, call providers, validate structured output, record usage | `config` · `settings` · `models` · `gateway` · `ledger` · `log` · `cli` ([details](llm-gateway.md)) | Pydantic AI (`pydantic-ai-slim[anthropic,openai]`), Pydantic, pydantic-settings, python-dotenv, Rich, Typer |
-| **outreel-studio** | Brief → script → audio → clips → subtitles → MP4 | `models` · `settings` · `webpage` · `briefgen` · `scriptgen` · `tts` · `voicecache` · `visuals` · `subtitles` · `ffmpeg` · `render` · `cli` ([details](studio-pipeline.md)) | outreel-llm, Pydantic, pydantic-settings, `edge-tts`, platformdirs, Pillow, `imageio-ffmpeg`, httpx2, Beautiful Soup, Typer |
-| **outreel-agent** | Lead lifecycle from import to reply. Implemented: CSV import into a SQLite lead store with append-only state history, intro drafts (`outreach_message`, Jinja2 template) and the review queue; the other stages are planned | `leads` · `store` · `importer` · `drafts` · `settings` · `cli` ([design](agent-pipeline.md)) | outreel-llm, outreel-studio, SQLAlchemy 2 (SQLite), Pydantic, pydantic-settings, email-validator, Jinja2, Click (`click.edit`), Rich, Typer |
+| **outreel-studio** | Brief → script → audio → clips → subtitles → MP4 | `models` · `settings` · `webpage` · `robots` · `briefgen` · `scriptgen` · `tts` · `voicecache` · `visuals` · `subtitles` · `ffmpeg` · `render` · `cli` ([details](studio-pipeline.md)) | outreel-llm, Pydantic, pydantic-settings, `edge-tts`, platformdirs, Pillow, `imageio-ffmpeg`, httpx2, Beautiful Soup, Typer |
+| **outreel-agent** | Lead lifecycle from import to reply. Implemented: CSV import into a SQLite lead store with append-only state history, website enrichment, intro drafts (`outreach_message`, Jinja2 template) and the review queue; the other stages are planned | `leads` · `store` · `importer` · `enrich` · `drafts` · `settings` · `cli` ([design](agent-pipeline.md)) | outreel-llm, outreel-studio, SQLAlchemy 2 (SQLite), Pydantic, pydantic-settings, email-validator, httpx2, Jinja2, Click (`click.edit`), Rich, Typer |
 
 Dependency rule: `agent → studio → llm`. Lower layers never import higher ones. Only `outreel-llm` talks to LLM providers.
 
@@ -172,7 +172,7 @@ sequenceDiagram
     T->>Op: buying signals escalated
 ```
 
-Lead states: `new → enriched → qualified → demoed → drafted → approved → sent → replied → won | lost | unsubscribed`, with `rejected` and `skipped` as exits. While enrich, filter, score and demo are not built, `outreel-agent draft` may also move a lead straight from `new` to `drafted`. An `approved` lead whose address or domain is suppressed before sending moves to `unsubscribed`.
+Lead states: `new → enriched → qualified → demoed → drafted → approved → sent → replied → won | lost | unsubscribed`, with `rejected` and `skipped` as exits. While filter, score and demo are not built, `outreel-agent draft` may also move a lead straight from `new` to `drafted`. An `approved` lead whose address or domain is suppressed before sending moves to `unsubscribed`.
 
 ### 5.3 Provider failure
 

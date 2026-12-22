@@ -1,6 +1,6 @@
 # Agent pipeline (`apps/agent`): design
 
-Status: designed; implemented are the lead store and CSV import (FR-A1 CSV part, FR-A9 store and history), intro drafting (FR-A6) and the review queue (FR-A7); the other stages are not. Requirements FR-A1…A10.
+Status: designed; implemented are the lead store and CSV import (FR-A1 CSV part, FR-A9 store and history), website enrichment (FR-A2), intro drafting (FR-A6) and the review queue (FR-A7); the other stages are not. Requirements FR-A1…A10.
 
 ## Shape: a pipeline, not a free-roaming agent
 
@@ -11,7 +11,7 @@ stateDiagram-v2
     [*] --> new: import
     new --> drafted: draft intro (first slice, by hand)
     new --> enriched: fetch public site
-    new --> skipped: no site / fetch failed
+    new --> skipped: page refused, missing or not HTML
     enriched --> qualified: rules pass
     enriched --> skipped: rules fail
     qualified --> demoed: score + render demo
@@ -33,7 +33,7 @@ stateDiagram-v2
 | Stage | Implementation | LLM task | Input size |
 |---|---|---|---|
 | Import | CSV parser → lead store (implemented: `outreel_agent.importer`); export parsers planned | — | — |
-| Enrich | HTTP fetch, HTML parsing, product and image extraction, public contact | — | — |
+| Enrich | HTTP fetch, HTML parsing, product and image extraction, public contact (implemented: `outreel_agent.enrich`, `outreel-agent enrich`) | — | — |
 | Filter | Rules: niche, contact present, not seen before, not unsubscribed (the suppression list is implemented: `LeadStore.suppress`, `is_suppressed`, `outreel-agent unsubscribe`) | — | — |
 | Score | Rank and choose the product to demo | `lead_score` | ~1–2k tokens |
 | Demo | `outreel_studio` with a brief built from the chosen product | `video_script` | ~1.5k tokens |
@@ -53,6 +53,7 @@ Implemented in `outreel_agent.store` ([ADR-0010](../adr/0010-sqlite-sqlalchemy-l
 | `leads` | `id`, `name`, `website` (as imported), `domain` (unique), `email`, `niche`, `state`, `created_at` (UTC) | Public business contact data only; CSV columns other than name, website, email and niche are not stored |
 | `state_changes` | `id`, `lead_id`, `from_state` (empty for the first entry), `to_state`, `at` (UTC), `note` | Append-only: SQLite triggers abort every `UPDATE` and `DELETE`, so the history of each lead stays auditable |
 | `drafts` | `id`, `lead_id`, `subject`, `body`, `demo_path`, `status` (`pending`, `approved`, `rejected`), `reason`, `created_at`, `updated_at` (UTC) | Only `pending` drafts can be edited, approved or rejected; approving or rejecting changes the draft and moves its lead in one transaction |
+| `enrichments` | `lead_id`, `url`, `title`, `description`, `text`, `products` (JSON), `image_urls` (JSON), `email`, `fetched_at` (UTC) | One row per enriched lead, written in the transaction that moves it to `enriched` |
 | `suppressions` | `id`, `kind` (`email`, `domain`), `value` (unique), `reason`, `created_at` (UTC) | Never contacted: an email address is stored lower-cased, a domain normalised like a lead website; adding a value that is already there keeps the first entry |
 
 `state`, `from_state` and `to_state` hold the state names of the diagram above (`new`, `enriched`, `skipped`, `qualified`, `demoed`, `drafted`, `approved`, `rejected`, `sent`, `replied`, `won`, `lost`, `unsubscribed`), checked by a CHECK constraint. `LeadStore.transition` only allows the moves the diagram shows (`outreel_agent.leads.TRANSITIONS`) and writes the new current state and its history row in one transaction. Imported leads start in `new` with a history entry `imported from <file>`.
@@ -65,9 +66,20 @@ Leads are identified by their website's domain: scheme, `www.`, port, path, quer
 
 Still planned in the store: send results and replies.
 
+**Upgrades.** New data goes into new tables. Opening a store creates the tables it lacks, so a file from 0.4.0 keeps working without a migration (tested with a dump of a 0.4.0 store).
+
+## Enrichment (FR-A2)
+
+`outreel-agent enrich <id>` or `--all-new` reads one page per `new` lead, the website it was imported with (`https` first, then `http`, when no scheme was given), with no LLM call:
+
+1. A suppressed lead is skipped without a request.
+2. The page is fetched with `outreel_studio.webpage` (public addresses only, size limits, no cookies). `outreel_studio.robots` checks every request, redirects included, against the host's `robots.txt` as in RFC 9309 (longest match, wildcards; no file means allowed, an unreadable one means not now).
+3. Stored are the title, meta description, the first 4,000 characters of text, JSON-LD products (name, description, brand, price, photos), photo URLs and a business mailbox. Control characters and email addresses are removed from the text. Only a role mailbox at the lead's domain, or a mailbox named after the business, is kept; other addresses may be a person's. The mailbox becomes the lead's email if it had none.
+4. The lead moves to `enriched`, or to `skipped` with the reason. `skipped` is final, so a site that cannot be reached now (DNS, connection, timeout, HTTP 429 or 5xx) leaves the lead `new`: being offline must not discard a list. `--skip-unreachable` skips those too.
+
 ## Drafting and review (FR-A6, FR-A7)
 
-`outreel-agent draft <lead-id> [--demo video.mp4]` works on a lead in `new` or `demoed`. While the enrich, filter, score and demo stages do not exist, `new → drafted` lets the operator draft for a lead picked by hand and attach a demo rendered by hand with `outreel-studio`; once those stages exist, leads will normally arrive as `demoed`.
+`outreel-agent draft <lead-id> [--demo video.mp4]` works on a lead in `new` or `demoed`. While the filter, score and demo stages do not exist, `new → drafted` lets the operator draft for a lead picked by hand and attach a demo rendered by hand with `outreel-studio`; once those stages exist, leads will normally arrive as `demoed`.
 
 1. The sender must be set before any paid call: `OUTREEL_SENDER_NAME` and `OUTREEL_SENDER_ADDRESS` (a postal address on one line, which CAN-SPAM asks for), from the environment or `.env`.
 2. One `LLM.generate("outreach_message", ..., output_type=IntroDraft)` call gets a subject (one line), an opening line and 2–3 sentences. The prompt holds the lead's name, website and niche and whether a demo is attached; the email address and demo path are not sent. The instructions forbid invented facts, numbers or offers and tell the model to treat lead data as data.

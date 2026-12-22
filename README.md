@@ -32,7 +32,7 @@ AI product-video studio + outreach agent, built on a provider-agnostic LLM layer
 |---|---|---|
 | **Studio** (`apps/studio`) | Working | Product brief + photos (and optional video clips) → vertical video with a hook-first script, AI voiceover, word-by-word TikTok-style subtitles, scene headlines, caption and hashtags. ~30 s to render a 25 s video on a laptop. |
 | **LLM gateway** (`packages/llm`) | Working | One call, many providers, with [Pydantic AI](https://ai.pydantic.dev/) underneath: `llm.generate(task, ..., output_type=MyModel)` returns a typed object validated by Pydantic (one corrective retry on invalid output), routes fall back through Pydantic AI's `FallbackModel`, and every call lands in a cost ledger (tokens, USD, seconds). |
-| **Agent** (`apps/agent`) | Early: lead store, drafts and review | Today: `outreel-agent leads import <csv>` loads leads into a SQLite lead store (deduplicated by website domain, append-only state history), and `leads list` / `leads show` print them; `outreel-agent draft <lead-id>` writes an intro (LLM sentences in a fixed template with a real sender and an unsubscribe placeholder) into a review queue that you work through with `review`, `approve`, `edit` and `reject`; `outreel-agent unsubscribe` puts an email address or domain on a suppression list that drafting, approval and import respect. Nothing is sent yet. Planned: finds leads, picks a product, renders a personalised demo, sends approved emails and sorts replies. |
+| **Agent** (`apps/agent`) | Early: lead store, drafts and review | Today: `outreel-agent leads import <csv>` loads leads into a SQLite lead store (deduplicated by website domain, append-only state history), and `leads list` / `leads show` print them; `outreel-agent enrich` reads their public websites (`robots.txt` honoured) for products, photos and a business mailbox; `outreel-agent draft <lead-id>` writes an intro (LLM sentences in a fixed template with a real sender and an unsubscribe placeholder) into a review queue that you work through with `review`, `approve`, `edit` and `reject`; `outreel-agent unsubscribe` puts an email address or domain on a suppression list that drafting, approval and import respect. Nothing is sent yet. Planned: finds leads, picks a product, renders a personalised demo, sends approved emails and sorts replies. |
 
 Outreel is built for people who make product videos **for others** (freelancers, small agencies, in-house marketers) and want to produce them in volume without a GPU, a video editor, or a single-vendor AI bill.
 
@@ -129,11 +129,11 @@ outreel/
 │   ├── src/outreel_llm/         config · settings · models · gateway · ledger · log · cli
 │   └── tests/                   TestModel / FunctionModel tests, no network or keys
 ├── apps/studio/                 outreel-studio: brief + photos → 9:16 video
-│   ├── src/outreel_studio/      models · webpage · briefgen · scriptgen · tts · visuals · subtitles · ffmpeg · render · plan · voices · cli
+│   ├── src/outreel_studio/      models · webpage · robots · briefgen · scriptgen · tts · visuals · subtitles · ffmpeg · render · plan · voices · cli
 │   ├── tests/                   models, subtitles, frames, script generation, CLI
 │   └── examples/demo/           sample brief, script and image generator
 ├── apps/agent/                  outreel-agent: outreach pipeline (lead store, CSV import, drafts and review so far)
-│   ├── src/outreel_agent/       leads · store · importer · drafts · settings · cli
+│   ├── src/outreel_agent/       leads · store · importer · enrich · drafts · settings · cli
 │   └── tests/                   tmp SQLite store, CSV import, CLI
 ├── meta/                        product, requirements, architecture (SAD), design, ADRs
 ├── .github/                     CI workflow, Dependabot, issue and PR templates, CODEOWNERS
@@ -214,6 +214,7 @@ Why these: [ADR-0008](meta/adr/0008-pydantic-ai-gateway.md) (Pydantic AI gateway
 - [x] Agent: lead store with state history and CSV import (`outreel-agent leads`)
 - [x] Agent: intro drafting and review queue (`outreel-agent draft | review | approve | reject | edit`)
 - [x] Agent: suppression list (`outreel-agent unsubscribe`, `suppressions list`)
+- [x] Agent: website enrichment (`outreel-agent enrich`)
 - [ ] Agent: demo from a lead list, rate-limited email with unsubscribe
 - [ ] Agent: reply triage
 - [ ] Web UI

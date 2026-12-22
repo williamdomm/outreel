@@ -15,6 +15,9 @@ timeout.
 Photo candidates come from ``og:image`` / ``twitter:image`` meta tags, the ``image`` of a
 ``Product`` in JSON-LD, then ``<img>`` tags not declared smaller than `MIN_SIDE`. Each
 downloaded photo goes through `check_images`; unreadable or small ones are dropped.
+
+A client opened with ``honour_robots=True`` also obeys each host's ``robots.txt``
+(`outreel_studio.robots`); ``outreel-agent enrich`` uses it, since it visits many sites.
 """
 
 from __future__ import annotations
@@ -22,6 +25,7 @@ from __future__ import annotations
 import ipaddress
 import json
 import logging
+import re
 import socket
 from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass, field
@@ -29,14 +33,18 @@ from http.cookiejar import CookieJar, DefaultCookiePolicy
 from io import BytesIO
 from pathlib import Path
 from typing import Any
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import unquote, urljoin, urlsplit
 
 import httpcore2
 import httpx2
 from bs4 import BeautifulSoup, Tag
 from PIL import Image
 
+from .fetcherrors import FetchError as FetchError
+from .fetcherrors import RobotsDisallowedError as RobotsDisallowedError
+from .fetcherrors import TemporaryFetchError as TemporaryFetchError
 from .images import MIN_SIDE, ImageCheckError, check_images
+from .robots import RobotsGate
 
 logger = logging.getLogger(__name__)
 
@@ -61,8 +69,23 @@ _FORMATS = {"JPEG": ".jpg", "PNG": ".png", "WEBP": ".webp"}
 _IPV4_EMBEDDING = (ipaddress.IPv6Network("64:ff9b::/96"), ipaddress.IPv6Network("::/96"))
 
 
-class FetchError(Exception):
-    """A page or photo cannot be fetched, or the URL is not allowed."""
+@dataclass(frozen=True)
+class PageProduct:
+    """One product a page describes in JSON-LD.
+
+    Attributes:
+        name: Product name.
+        description: Its description, or empty.
+        brand: Its brand, or empty.
+        price: First listed price with its currency, e.g. ``"24.99 USD"``, or empty.
+        image_urls: Absolute photo URLs.
+    """
+
+    name: str
+    description: str = ""
+    brand: str = ""
+    price: str = ""
+    image_urls: tuple[str, ...] = ()
 
 
 @dataclass
@@ -74,11 +97,21 @@ class Page:
         text: Readable text: title, meta description, JSON-LD product facts and body
             text, at most `MAX_TEXT_CHARS` characters.
         image_urls: Absolute candidate photo URLs, best first, without duplicates.
+        title: The page title, or empty.
+        description: The meta description, or empty.
+        body: Only the body text of ``text``.
+        products: The named products described in JSON-LD.
+        emails: Email addresses shown on the page, ``mailto:`` links first.
     """
 
     url: str
     text: str
     image_urls: list[str] = field(default_factory=list)
+    title: str = ""
+    description: str = ""
+    body: str = ""
+    products: list[PageProduct] = field(default_factory=list)
+    emails: list[str] = field(default_factory=list)
 
 
 def _resolve(host: str) -> list[str]:
@@ -121,10 +154,10 @@ def _public_addresses(host: str) -> list[str]:
     """
     try:
         addresses = [host] if _is_ip(host) else _resolve(host)
-    except OSError as e:
-        raise FetchError(f"Cannot resolve {host}: {e}") from e
+    except (OSError, UnicodeError) as e:  # UnicodeError: a label IDNA cannot encode
+        raise TemporaryFetchError(f"Cannot resolve {host}: {e}") from e
     if not addresses:
-        raise FetchError(f"Cannot resolve {host}: no addresses.")
+        raise TemporaryFetchError(f"Cannot resolve {host}: no addresses.")
     for address in addresses:
         if not is_public_address(address):
             raise FetchError(
@@ -239,12 +272,16 @@ def _public_transport() -> httpx2.HTTPTransport:
     return transport
 
 
-def open_client(transport: httpx2.BaseTransport | None = None) -> httpx2.Client:
+def open_client(
+    transport: httpx2.BaseTransport | None = None, *, honour_robots: bool = False
+) -> httpx2.Client:
     """Builds the HTTP client used for pages and photos.
 
     Args:
         transport: Transport to send requests with; when ``None``, the network through
             `PublicOnlyBackend`. Tests pass an ``httpx2.MockTransport``.
+        honour_robots: Refuse every request that the host's ``robots.txt`` disallows
+            (`RobotsDisallowedError`), redirects and photos included.
 
     Returns:
         A client with the ``outreel`` user agent, a timeout, at most `MAX_REDIRECTS`
@@ -252,7 +289,7 @@ def open_client(transport: httpx2.BaseTransport | None = None) -> httpx2.Client:
         accepts no cookies. Proxy settings from the environment are not used, so the
         address check applies to the connection itself.
     """
-    return httpx2.Client(
+    client = httpx2.Client(
         headers={"User-Agent": USER_AGENT},
         timeout=TIMEOUT_SECONDS,
         follow_redirects=True,
@@ -261,6 +298,11 @@ def open_client(transport: httpx2.BaseTransport | None = None) -> httpx2.Client:
         cookies=CookieJar(policy=DefaultCookiePolicy(allowed_domains=[])),
         transport=transport if transport is not None else _public_transport(),
     )
+    if honour_robots:
+        hooks = client.event_hooks
+        hooks["request"].append(RobotsGate(client, USER_AGENT).check)
+        client.event_hooks = hooks
+    return client
 
 
 def _download(client: httpx2.Client, url: str, limit: int) -> tuple[bytes, str, str]:
@@ -276,7 +318,8 @@ def _download(client: httpx2.Client, url: str, limit: int) -> tuple[bytes, str, 
 
     Raises:
         FetchError: The URL is refused, the request fails, the status is not 2xx, or the
-            body is larger than ``limit``.
+            body is larger than ``limit``; `TemporaryFetchError` when trying again later
+            may help.
     """
     try:
         with client.stream("GET", url) as response:
@@ -292,8 +335,12 @@ def _download(client: httpx2.Client, url: str, limit: int) -> tuple[bytes, str, 
             kind = response.headers.get("Content-Type", "").split(";")[0].strip().lower()
             return bytes(body), kind, str(response.url)
     except httpx2.HTTPStatusError as e:
-        raise FetchError(f"{url}: HTTP {e.response.status_code}") from e
-    except httpx2.HTTPError as e:
+        status = e.response.status_code
+        error = TemporaryFetchError if status == 429 or status >= 500 else FetchError
+        raise error(f"{url}: HTTP {status}") from e
+    except httpx2.TransportError as e:
+        raise TemporaryFetchError(f"{url}: {e}") from e
+    except (httpx2.HTTPError, httpx2.InvalidURL) as e:
         raise FetchError(f"{url}: {e}") from e
 
 
@@ -337,10 +384,9 @@ def _json_ld_products(soup: BeautifulSoup) -> list[dict[str, Any]]:
     for script in soup.find_all("script", attrs={"type": "application/ld+json"}):
         try:
             data = json.loads(script.get_text())
-        except ValueError:
-            logger.debug("Skipping JSON-LD that is not valid JSON")
-            continue
-        products.extend(_products(data))
+            products.extend(_products(data))
+        except (ValueError, RecursionError):
+            logger.debug("Skipping JSON-LD that is not valid JSON or nested too deeply")
     return products
 
 
@@ -357,23 +403,65 @@ def _image_values(value: Any) -> Iterator[str]:
             yield from _image_values(item)
 
 
+def _brand(product: dict[str, Any]) -> str:
+    """The brand name of a JSON-LD product, or ``""``."""
+    brand = product.get("brand")
+    if isinstance(brand, dict):
+        brand = brand.get("name")
+    return brand if isinstance(brand, str) else ""
+
+
+def _prices(product: dict[str, Any]) -> list[str]:
+    """The offer prices of a JSON-LD product with their currency, e.g. ``24.99 USD``."""
+    offers = product.get("offers")
+    return [
+        f"{offer['price']} {offer.get('priceCurrency', '')}".rstrip()
+        for offer in (offers if isinstance(offers, list) else [offers])
+        if isinstance(offer, dict) and offer.get("price") is not None
+    ]
+
+
 def _product_facts(product: dict[str, Any]) -> list[str]:
     """Short ``key: value`` lines from a JSON-LD product, for the LLM."""
     lines: list[str] = []
     for key in ("name", "description", "sku"):
         if isinstance(product.get(key), str):
             lines.append(f"{key}: {product[key]}")
-    brand = product.get("brand")
-    if isinstance(brand, dict):
-        brand = brand.get("name")
-    if isinstance(brand, str):
+    if brand := _brand(product):
         lines.append(f"brand: {brand}")
-    offers = product.get("offers")
-    for offer in offers if isinstance(offers, list) else [offers]:
-        if isinstance(offer, dict) and offer.get("price") is not None:
-            currency = offer.get("priceCurrency", "")
-            lines.append(f"price: {offer['price']} {currency}".rstrip())
+    lines.extend(f"price: {price}" for price in _prices(product))
     return lines
+
+
+def _page_product(product: dict[str, Any], base_url: str) -> PageProduct | None:
+    """A JSON-LD product as a `PageProduct`, or ``None`` when it has no name."""
+    name = product.get("name")
+    if not isinstance(name, str) or not name.strip():
+        return None
+    description = product.get("description")
+    prices = _prices(product)
+    return PageProduct(
+        name=name.strip(),
+        description=description.strip() if isinstance(description, str) else "",
+        brand=_brand(product).strip(),
+        price=prices[0] if prices else "",
+        image_urls=tuple(_photo_urls(_image_values(product.get("image")), base_url)),
+    )
+
+
+# Bounded repeats keep the search linear on hostile pages.
+_EMAIL = re.compile(r"[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,253}")
+
+
+def _emails(soup: BeautifulSoup) -> list[str]:
+    """Email addresses in ``mailto:`` links, then in the visible text, without duplicates."""
+    found: list[str] = []
+    for link in soup.find_all("a", href=True):
+        href = str(link["href"]).strip()
+        if href.lower().startswith("mailto:"):
+            found.extend(_EMAIL.findall(unquote(href[len("mailto:") :].split("?")[0])))
+    found.extend(_EMAIL.findall(soup.get_text(" ")))
+    return list(dict.fromkeys(email.strip(".").lower() for email in found))
 
 
 def _declared_small(img: Tag) -> bool:
@@ -406,13 +494,21 @@ def _image_candidates(
         src = img.get("src") or img.get("data-src")
         if isinstance(src, str) and not _declared_small(img):
             raw.append(src)
+    return _photo_urls(raw, base_url)
+
+
+def _photo_urls(values: Iterable[str], base_url: str) -> list[str]:
+    """Absolute ``http``/``https`` URLs of ``values`` without duplicates, SVG and data URLs."""
     urls: list[str] = []
-    for value in raw:
+    for value in values:
         value = value.strip()
         if not value or value.startswith("data:"):
             continue
-        absolute = urljoin(base_url, value)
-        parts = urlsplit(absolute)
+        try:
+            absolute = urljoin(base_url, value)
+            parts = urlsplit(absolute)
+        except ValueError:  # e.g. an unclosed "[" in the host
+            continue
         if parts.scheme not in ("http", "https") or parts.path.lower().endswith(".svg"):
             continue
         if absolute not in urls:
@@ -441,9 +537,11 @@ def parse_page(html: bytes | str, base_url: str) -> Page:
     soup = BeautifulSoup(html, "html.parser")
     products = _json_ld_products(soup)
     images = _image_candidates(soup, products, base_url)
+    emails = _emails(soup)
     lines: list[str] = []
-    if soup.title is not None and soup.title.get_text(strip=True):
-        lines.append(f"Title: {soup.title.get_text(strip=True)}")
+    title = soup.title.get_text(strip=True) if soup.title is not None else ""
+    if title:
+        lines.append(f"Title: {title}")
     description = _meta(soup, "description") or _meta(soup, "og:description")
     if description:
         lines.append(f"Meta description: {description}")
@@ -454,9 +552,20 @@ def parse_page(html: bytes | str, base_url: str) -> Page:
         tag.decompose()
     body = soup.body or soup
     lines.append("Page text:")
-    lines.extend(line for line in body.get_text("\n", strip=True).splitlines() if line.strip())
+    copy = [line for line in body.get_text("\n", strip=True).splitlines() if line.strip()]
+    lines.extend(copy)
     logger.debug("Page %s: %d photo candidates", base_url, len(images))
-    return Page(url=base_url, text=_clip("\n".join(lines)), image_urls=images)
+    named = (_page_product(product, base_url) for product in products)
+    return Page(
+        url=base_url,
+        text=_clip("\n".join(lines)),
+        image_urls=images,
+        title=title,
+        description=description,
+        body="\n".join(copy)[:MAX_TEXT_CHARS],
+        products=[product for product in named if product is not None],
+        emails=emails,
+    )
 
 
 def read_text(path: Path) -> str:

@@ -3,7 +3,7 @@
 A lead holds public business contact data only: the business name, its website, an optional
 business email and an optional niche. Leads are told apart by their website's domain
 (`normalise_domain`), so ``https://www.Shop.example/about`` and ``shop.example`` are the same
-lead.
+lead. What its public website says about its products is kept apart, in `SiteData`.
 """
 
 from __future__ import annotations
@@ -176,3 +176,47 @@ class LeadInput(BaseModel):
     def domain(self) -> str:
         """The normalised domain of `website`."""
         return normalise_domain(self.website)
+
+
+class SiteProduct(BaseModel):
+    """One product a lead's website describes in its structured data.
+
+    Attributes:
+        name: Product name.
+        description: What the site says about it, or empty.
+        brand: Its brand, or empty.
+        price: Price as published, e.g. ``"24.99 USD"``, or empty.
+        image_urls: Its photo URLs.
+    """
+
+    model_config = ConfigDict(from_attributes=True, frozen=True)
+
+    name: str
+    description: str = ""
+    brand: str = ""
+    price: str = ""
+    image_urls: list[str] = []
+
+
+class SiteData(BaseModel):
+    """What was read from a lead's public website (see `outreel_agent.enrich`).
+
+    Attributes:
+        url: The page read, after redirects.
+        title: Page title, or empty.
+        description: Meta description, or empty.
+        text: Start of the page's body text, with email addresses removed.
+        products: Products in the page's structured data.
+        image_urls: Photo URLs on the page, best first.
+        email: Public business mailbox shown on the page, if any.
+    """
+
+    model_config = ConfigDict(from_attributes=True, frozen=True)
+
+    url: str
+    title: str = ""
+    description: str = ""
+    text: str = ""
+    products: list[SiteProduct] = []
+    image_urls: list[str] = []
+    email: EmailStr | None = None

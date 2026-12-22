@@ -1,5 +1,6 @@
 """Command line: ``outreel-agent leads``, the draft review queue and the suppression list.
 
+``enrich`` reads the public website of new leads.
 ``draft``, ``review``, ``approve``, ``reject`` and ``edit`` write intro messages and let the
 operator decide on each one; ``unsubscribe`` and ``suppressions list`` keep the addresses and
 domains that are never contacted. Nothing is sent from here.
@@ -23,8 +24,10 @@ from rich.text import Text
 
 from outreel_llm import ConfigError, LLMError, LogLevel, configure_logging
 from outreel_llm.settings import SettingsError, load_settings
+from outreel_studio.webpage import FetchError, TemporaryFetchError, open_client
 
 from .drafts import Message, Sender, draft_intro, from_editable, to_editable
+from .enrich import read_site
 from .importer import CsvFormatError, import_csv
 from .leads import TRANSITIONS, LeadState
 from .settings import AgentSettings
@@ -34,6 +37,7 @@ from .store import (
     DraftRecord,
     DraftStatus,
     DuplicateLeadError,
+    EnrichmentRecord,
     InvalidTransitionError,
     LeadNotFoundError,
     LeadStore,
@@ -200,6 +204,17 @@ def list_cmd(
     typer.echo(f"{len(leads)} lead{'' if len(leads) == 1 else 's'}.")
 
 
+def _print_site(site: EnrichmentRecord) -> None:
+    """Prints what a lead's website says, one line per field and product."""
+    typer.echo(f"Site read (UTC): {site.fetched_at.strftime(_TIME)}, {site.url}")
+    typer.echo(f"Site title: {site.title or '-'}")
+    typer.echo(f"Site description: {site.description or '-'}")
+    typer.echo(f"Site photos: {len(site.image_urls)}")
+    for product in site.products:
+        details = ", ".join(part for part in (product.brand, product.price) if part)
+        typer.echo(f"Product: {product.name}" + (f" ({details})" if details else ""))
+
+
 @leads_app.command("show")
 def show_cmd(
     ctx: typer.Context,
@@ -210,6 +225,7 @@ def show_cmd(
         try:
             lead = store.get(lead_id)
             history = store.history(lead_id)
+            site = store.enrichment(lead_id)
         except (LeadNotFoundError, StoreBusyError) as exc:
             raise _fail(str(exc)) from exc
     typer.echo(f"Lead {lead.id}: {lead.name}")
@@ -218,6 +234,8 @@ def show_cmd(
     typer.echo(f"Email: {lead.email or '-'}")
     typer.echo(f"Niche: {lead.niche or '-'}")
     typer.echo(f"State: {lead.state.value}")
+    if site is not None:
+        _print_site(site)
     table = Table("When (UTC)", "From", "To", "Note")
     for entry in history:
         table.add_row(
@@ -227,6 +245,89 @@ def show_cmd(
             Text(entry.note or ""),
         )
     Console().print(table)
+
+
+def _count(number: int, noun: str) -> str:
+    """``number`` and ``noun``, with a plural ``s`` unless it is one."""
+    return f"{number} {noun}{'' if number == 1 else 's'}"
+
+
+def _one_or_all(lead_id: int | None, all_leads: bool, option: str) -> None:
+    """Checks that a command got either a lead id or its ``--all...`` option.
+
+    Raises:
+        typer.BadParameter: Both or neither were given (status 2).
+    """
+    if (lead_id is None) is not all_leads:
+        raise typer.BadParameter(f"give either a lead id or {option}.", param_hint="LEAD_ID")
+
+
+@app.command("enrich")
+def enrich_cmd(
+    ctx: typer.Context,
+    lead_id: Annotated[
+        int | None,
+        typer.Argument(help="Lead id from `leads list`.", show_default=False),
+    ] = None,
+    all_new: Annotated[bool, typer.Option("--all-new", help="Every lead in state new.")] = False,
+    skip_unreachable: Annotated[
+        bool,
+        typer.Option(
+            "--skip-unreachable",
+            help="Also skip leads whose site cannot be reached now (default: they stay new).",
+        ),
+    ] = False,
+) -> None:
+    """Read the public website of new leads: products, photos and a business mailbox.
+
+    robots.txt is honoured. The lead moves to enriched, or to skipped with the reason (page
+    refused, missing or not HTML, or the lead is suppressed). A site that cannot be reached
+    now leaves the lead new. Nothing is sent.
+    """
+    _one_or_all(lead_id, all_new, "--all-new")
+    counts = {"enriched": 0, "skipped": 0, "unreachable": 0}
+    with _store(ctx) as store:
+        try:
+            if lead_id is None:
+                leads = store.leads(LeadState.NEW)
+            else:
+                leads = [store.get(lead_id)]
+                if leads[0].state is not LeadState.NEW:
+                    raise _fail(
+                        f"Lead {lead_id} is {leads[0].state.value}; only new leads can be enriched."
+                    )
+            suppressions = store.suppressions()
+            with open_client(honour_robots=True) as client:
+                for lead in leads:
+                    match = suppressions.reason(lead.email, lead.domain)
+                    try:
+                        if match is not None:
+                            raise FetchError(f"{match} is on the suppression list")
+                        site = read_site(lead.website, lead.domain, client)
+                    except FetchError as exc:
+                        temporary = isinstance(exc, TemporaryFetchError) and not skip_unreachable
+                        counts["unreachable" if temporary else "skipped"] += 1
+                        if not temporary:
+                            store.transition(lead.id, LeadState.SKIPPED, f"not enriched: {exc}")
+                        status = "unreachable, still new" if temporary else "skipped"
+                        typer.echo(f"Lead {lead.id} ({lead.name}) {status}: {exc}")
+                        continue
+                    updated = store.enrich(lead.id, site)
+                    counts["enriched"] += 1
+                    typer.echo(
+                        f"Lead {lead.id} ({lead.name}) enriched: "
+                        f"{_count(len(site.products), 'product')}, "
+                        f"{_count(len(site.image_urls), 'photo')}, "
+                        f"email {updated.email or 'not found'}"
+                    )
+        except (LeadNotFoundError, InvalidTransitionError, StoreBusyError) as exc:
+            raise _fail(str(exc)) from exc
+    typer.echo(
+        f"Enriched {counts['enriched']}, skipped {counts['skipped']}, "
+        f"unreachable {counts['unreachable']}."
+    )
+    if counts["unreachable"]:
+        raise typer.Exit(code=1)
 
 
 DraftId = Annotated[int, typer.Argument(help="Draft id from `review`.", show_default=False)]
