@@ -20,7 +20,7 @@ from rich.console import Console
 from rich.table import Table
 from rich.text import Text
 
-from outreel_llm import ConfigError, LLMError, LogLevel, configure_logging
+from outreel_llm import ConfigError, LLMError, LogLevel, configure_logging, echo_error
 from outreel_llm.settings import SettingsError, load_settings
 
 from . import ffmpeg, webpage
@@ -205,7 +205,7 @@ def _override_voice(script: Script, voice: str | None, rate: str | None) -> Scri
 
 def _fail(message: str) -> typer.Exit:
     """Prints ``message`` to stderr and returns the exit to raise (status 1)."""
-    typer.echo(message, err=True)
+    echo_error(message, logger)
     return typer.Exit(code=1)
 
 
@@ -491,9 +491,9 @@ def _main(
     try:
         settings = load_settings()
     except SettingsError as e:
-        typer.echo(str(e), err=True)
+        echo_error(str(e), logger)
         raise typer.Exit(code=1) from e
-    configure_logging(log_level or settings.log_level)
+    configure_logging(log_level or settings.log_level, settings.log_format)
 
 
 def _write_variants(product: Product, count: int, folder: Path) -> list[Path]:

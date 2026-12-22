@@ -14,7 +14,7 @@ from .config import ConfigError
 from .errors import LLMError
 from .gateway import LLM, BudgetExceeded, NoProviderAvailable
 from .ledger import LedgerError, UsageRecord
-from .log import LogLevel, configure_logging
+from .log import LogFormat, LogLevel, configure_logging, echo_error
 
 __all__ = [
     "LLM",
@@ -22,8 +22,10 @@ __all__ = [
     "ConfigError",
     "LLMError",
     "LedgerError",
+    "LogFormat",
     "LogLevel",
     "NoProviderAvailable",
     "UsageRecord",
     "configure_logging",
+    "echo_error",
 ]

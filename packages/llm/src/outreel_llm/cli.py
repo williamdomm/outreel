@@ -7,6 +7,7 @@ request to check that a route's keys work.
 from __future__ import annotations
 
 import importlib.metadata
+import logging
 from datetime import date, datetime
 from enum import StrEnum
 from typing import Annotated
@@ -19,8 +20,10 @@ from .config import DEFAULT_ROUTE, ConfigError
 from .errors import LLMError
 from .gateway import LLM
 from .ledger import LedgerError
-from .log import LogLevel, configure_logging
+from .log import LogLevel, configure_logging, echo_error
 from .settings import SettingsError, load_settings
+
+logger = logging.getLogger(__name__)
 
 app = typer.Typer(
     name="outreel-llm",
@@ -50,7 +53,7 @@ def _load() -> LLM:
     try:
         return LLM.load()
     except ConfigError as e:
-        typer.echo(str(e), err=True)
+        echo_error(str(e), logger)
         raise typer.Exit(code=1) from e
 
 
@@ -96,9 +99,9 @@ def _main(
     try:
         settings = load_settings()
     except SettingsError as e:
-        typer.echo(str(e), err=True)
+        echo_error(str(e), logger)
         raise typer.Exit(code=1) from e
-    configure_logging(log_level or settings.log_level)
+    configure_logging(log_level or settings.log_level, settings.log_format)
 
 
 @app.command()
@@ -126,11 +129,13 @@ def ping(
     """Send one tiny request to check keys. This is a real, billed call (it is in the ledger)."""
     llm = _load()
     if task not in llm.config.routes:
-        typer.echo(f"No route for {task!r}; using the {DEFAULT_ROUTE!r} route.", err=True)
+        echo_error(
+            f"No route for {task!r}; using the {DEFAULT_ROUTE!r} route.", logger, logging.WARNING
+        )
     try:
         reply, record = llm.ping(task)
     except LLMError as e:
-        typer.echo(str(e), err=True)
+        echo_error(str(e), logger)
         raise typer.Exit(code=1) from e
     typer.echo(f"Answered by  {record.model} ({record.provider}: {record.model_id})")
     typer.echo(f"Latency      {record.seconds:.2f} s")
@@ -204,7 +209,7 @@ def usage(
     try:
         records = ledger.read(llm.ledger_path) if llm.ledger_path is not None else []
     except LedgerError as e:
-        typer.echo(str(e), err=True)
+        echo_error(str(e), logger)
         raise typer.Exit(code=1) from e
     first = since.date() if since is not None else None
     day = ledger.today() if today else None

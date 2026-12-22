@@ -25,7 +25,7 @@ Outreel is an open-source project maintained by one person and meant to attract 
 | Logging | stdlib `logging`, configured once per CLI with `rich.logging.RichHandler` to stderr (Rich already comes with Typer); libraries only call `logging.getLogger(__name__)` |
 | Video, images, voice | unchanged ([ADR-0004](0004-local-rendering-bundled-ffmpeg.md)): imageio-ffmpeg, Pillow, edge-tts |
 
-structlog was considered for logging; it is excellent for services shipping JSON logs, but these are local CLIs where human-readable output matters, and stdlib logging with RichHandler needs no extra dependency.
+structlog was considered for logging; it is excellent for services shipping JSON logs, but these are local CLIs where human-readable output matters, and stdlib logging with RichHandler needs no extra dependency. (Later addition: `OUTREEL_LOG_FORMAT=json` writes JSON lines with a small stdlib formatter in `outreel_llm.log`, still without structlog.)
 
 **Tooling**
 

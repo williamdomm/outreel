@@ -567,13 +567,13 @@ def _move(session: Session, row: Lead, to_state: LeadState, note: str | None) ->
 
 
 def _log_move(lead_id: int, from_state: LeadState, to_state: LeadState, note: str | None) -> None:
-    """Logs a committed state change at INFO."""
+    """Logs a committed state change at INFO; JSON logs leave out the note (free text)."""
+    move = f"Lead {lead_id}: {from_state.value} -> {to_state.value}"
     logger.info(
-        "Lead %d: %s -> %s%s",
-        lead_id,
-        from_state.value,
-        to_state.value,
+        "%s%s",
+        move,
         f" ({note})" if note else "",
+        extra={"safe_message": move},
     )
 
 

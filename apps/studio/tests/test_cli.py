@@ -39,7 +39,7 @@ runner = CliRunner()
 def no_log_setup(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     """Keeps the CLI from replacing pytest's log handlers; records the requested levels."""
     levels: list[str] = []
-    monkeypatch.setattr(cli, "configure_logging", levels.append)
+    monkeypatch.setattr(cli, "configure_logging", lambda level, log_format: levels.append(level))
     return levels
 
 

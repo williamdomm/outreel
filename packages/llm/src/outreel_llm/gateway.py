@@ -27,6 +27,7 @@ from pydantic_ai.output import OutputSpec
 from . import ledger
 from .config import DEFAULT_ROUTE, LLMConfig, ModelConfig, ProviderConfig, find_config
 from .errors import LLMError
+from .log import hide_secret
 from .models import build_model, output_spec
 from .settings import env_files, resolve_api_key
 
@@ -148,6 +149,9 @@ class LLM:
         config = LLMConfig.from_toml(path)
         files = env_files(root)
         keys = {name: resolve_api_key(p.api_key_env, files) for name, p in config.providers.items()}
+        for key in keys.values():
+            if key is not None:
+                hide_secret(key)
         ledger_path = config.ledger.path
         if ledger_path is not None and not ledger_path.is_absolute():
             ledger_path = root / ledger_path

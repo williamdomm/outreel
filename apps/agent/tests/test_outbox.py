@@ -28,7 +28,7 @@ BODY = (
 
 @pytest.fixture(autouse=True)
 def setup(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(cli, "configure_logging", lambda level: None)
+    monkeypatch.setattr(cli, "configure_logging", lambda level, log_format: None)
     monkeypatch.setenv("OUTREEL_SENDER_NAME", SENDER.name)
     monkeypatch.setenv("OUTREEL_SENDER_ADDRESS", SENDER.address)
     monkeypatch.setenv("OUTREEL_SENDER_EMAIL", SENDER.email)

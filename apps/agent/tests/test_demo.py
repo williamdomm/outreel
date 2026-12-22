@@ -59,7 +59,7 @@ def photo() -> httpx2.Response:
 
 @pytest.fixture(autouse=True)
 def isolated(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    monkeypatch.setattr(cli, "configure_logging", lambda level: None)
+    monkeypatch.setattr(cli, "configure_logging", lambda level, log_format: None)
     monkeypatch.setenv("OUTREEL_CACHE_DIR", str(tmp_path / "cache"))
 
 

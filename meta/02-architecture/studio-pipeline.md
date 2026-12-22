@@ -40,7 +40,7 @@ flowchart LR
 
 ## Logging and errors
 
-Every module logs through `logging.getLogger(__name__)`; only `cli.py` configures logging (`outreel_llm.configure_logging`, Rich handler on stderr). INFO shows the four render steps and one line per LLM call; DEBUG adds the brief's image count, each image's size, each composed frame, every ffmpeg command line, per-scene speech length and the subtitle line count. Result paths are the only stdout output. `Script.check_images()`, the brief loader and `images.check_images()` raise before any LLM call or ffmpeg run; ffmpeg failures raise `RuntimeError` with ffmpeg's stderr.
+Every module logs through `logging.getLogger(__name__)`; only `cli.py` configures logging (`outreel_llm.configure_logging`, Rich or JSON handler on stderr). INFO shows the four render steps and one line per LLM call; DEBUG adds the brief's image count, each image's size, each composed frame, every ffmpeg command line, per-scene speech length and the subtitle line count. Result paths are the only stdout output. `Script.check_images()`, the brief loader and `images.check_images()` raise before any LLM call or ffmpeg run; ffmpeg failures raise `RuntimeError` with ffmpeg's stderr.
 
 ## Timing model
 

@@ -20,7 +20,7 @@ BODY = "Hi,\n\nSent by Studio, 1 Street.\nTo stop getting emails from me: %UNSUB
 
 @pytest.fixture(autouse=True)
 def setup(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(cli, "configure_logging", lambda level: None)
+    monkeypatch.setattr(cli, "configure_logging", lambda level, log_format: None)
     monkeypatch.setenv("OUTREEL_SENDER_NAME", "Studio")
     monkeypatch.setenv("OUTREEL_SENDER_ADDRESS", "1 Street")
     monkeypatch.setenv("OUTREEL_SENDER_EMAIL", "hi@studio.example")

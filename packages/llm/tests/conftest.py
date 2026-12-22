@@ -49,7 +49,7 @@ solo = ["smart"]
 @pytest.fixture(autouse=True)
 def clean_env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     """Runs every test in an empty folder with no keys and no config override."""
-    for var in (*KEY_VARS, "OUTREEL_LLM_CONFIG", "OUTREEL_LOG_LEVEL"):
+    for var in (*KEY_VARS, "OUTREEL_LLM_CONFIG", "OUTREEL_LOG_LEVEL", "OUTREEL_LOG_FORMAT"):
         monkeypatch.delenv(var, raising=False)
     work = tmp_path / "cwd"
     work.mkdir()

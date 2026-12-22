@@ -28,7 +28,7 @@ from rich.console import Console
 from rich.table import Table
 from rich.text import Text
 
-from outreel_llm import ConfigError, LLMError, LogLevel, configure_logging
+from outreel_llm import ConfigError, LLMError, LogLevel, configure_logging, echo_error
 from outreel_llm.settings import SettingsError, load_settings
 from outreel_studio.webpage import FetchError, TemporaryFetchError, open_client
 
@@ -138,15 +138,15 @@ def _main(
         settings = load_settings()
         agent_settings = load_agent_settings()
     except SettingsError as e:
-        typer.echo(str(e), err=True)
+        echo_error(str(e), logger)
         raise typer.Exit(code=1) from e
-    configure_logging(log_level or settings.log_level)
+    configure_logging(log_level or settings.log_level, settings.log_format)
     ctx.obj = db if db is not None else agent_settings.agent_db
 
 
 def _fail(message: str) -> typer.Exit:
     """Prints ``message`` to stderr and returns the exit to raise (status 1)."""
-    typer.echo(message, err=True)
+    echo_error(message, logger)
     return typer.Exit(code=1)
 
 
@@ -185,7 +185,12 @@ def import_cmd(
                 f"Nothing imported: {exc} Run the import again to skip leads already stored."
             ) from exc
     for problem in report.invalid:
-        logger.warning("Line %d invalid: %s", problem.line, problem.reason)
+        logger.warning(
+            "Line %d invalid: %s",
+            problem.line,
+            problem.reason,
+            extra={"safe_message": f"Line {problem.line} invalid"},  # the reason quotes the cell
+        )
     for problem in report.duplicates:
         logger.info("Line %d duplicate: %s", problem.line, problem.reason)
     for problem in report.suppressed:

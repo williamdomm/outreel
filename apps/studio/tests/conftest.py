@@ -27,6 +27,7 @@ def clean_env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
         *KEY_VARS,
         "OUTREEL_LLM_CONFIG",
         "OUTREEL_LOG_LEVEL",
+        "OUTREEL_LOG_FORMAT",
         "OUTREEL_FONTS_DIR",
         "OUTREEL_SUBTITLE_FONT",
     ):

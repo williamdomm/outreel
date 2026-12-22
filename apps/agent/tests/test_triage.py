@@ -38,7 +38,7 @@ def answer(**changes: Any) -> dict[str, Any]:
 
 @pytest.fixture(autouse=True)
 def no_log_setup(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(cli, "configure_logging", lambda level: None)
+    monkeypatch.setattr(cli, "configure_logging", lambda level, log_format: None)
 
 
 @pytest.fixture

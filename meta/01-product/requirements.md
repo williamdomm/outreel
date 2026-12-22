@@ -74,7 +74,7 @@ FR-L6 note: providers with `kind = "openrouter"` are built as Pydantic AI's `Ope
 | NFR-5 Vendor independence | Changing provider or model | Config edit only |
 | NFR-6 Privacy | Prompts sent only to providers the operator configured; OpenRouter set to providers that do not train on prompts; keys only in `.env` | Reviewed in config |
 | NFR-7 Compliance | No re-upload of third-party video; no automated social DMs; email meets CAN-SPAM; AI-content labels where required | Enforced by design ([ADR-0006](../adr/0006-human-in-the-loop-and-compliance.md)) |
-| NFR-8 Observability | Every LLM call traceable to task, model and cost | Ledger + `outreel-llm usage` |
+| NFR-8 Observability | Every LLM call traceable to task, model and cost; logs readable by machines on request | Ledger + `outreel-llm usage`; `OUTREEL_LOG_FORMAT=json` |
 | NFR-9 Testability | Core logic testable without network or keys | Pydantic AI test models (`TestModel`, `FunctionModel`) in tests |
 
 ### Engineering requirements
@@ -90,6 +90,6 @@ Standards and tools are set in [ADR-0009](../adr/0009-engineering-standards-and-
 | NFR-14 Hermetic tests | Unit tests need no network, no API keys and no real LLM call; the full suite runs in under 60 s on a laptop | Pydantic AI test models; CI has no secrets; pytest-socket (`--disable-socket --allow-unix-socket` in `addopts`) fails any test that opens a network socket, checked by `packages/llm/tests/test_no_network.py` |
 | NFR-15 Continuous integration | Every push and pull request runs lint, format check, type check and tests on Python 3.11 and 3.12 on Ubuntu; the tests also run on Python 3.12 on macOS weekly and on demand | GitHub Actions workflows green |
 | NFR-16 Reproducible dependencies | Dependencies locked; updates proposed automatically; new libraries are maintained, widely used and typed; no locked package has a known vulnerability | `uv lock --check` in CI; Dependabot for uv and GitHub Actions; pip-audit on the lock on every push and pull request and weekly (`audit.yml`, `make audit`) |
-| NFR-17 Secrets hygiene | Keys only from the environment or `.env`, held as `SecretStr`, never logged or written to the ledger; provider base URLs always passed from config, never inherited from the shell | Code review; tests assert keys are absent from logs and ledger |
+| NFR-17 Secrets hygiene | Keys only from the environment or `.env`, held as `SecretStr`, never logged or written to the ledger; provider base URLs always passed from config, never inherited from the shell | Code review; tests assert keys are absent from logs and ledger, and lead contact data from JSON logs (`tests/test_json_logs.py`) |
 | NFR-18 Documentation | Public modules, classes and functions have Google-style docstrings; README and `meta/` change in the same pull request as the code they describe; `.env.example` lists every variable read | Ruff `D` rules; `tests/test_env_example.py`; PR template checklist |
 | NFR-19 Change history | Conventional Commits; `CHANGELOG.md` (Keep a Changelog) updated under `Unreleased` for user-visible changes | PR template checklist |

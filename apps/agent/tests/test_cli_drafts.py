@@ -28,7 +28,7 @@ runner = CliRunner()
 @pytest.fixture(autouse=True)
 def no_log_setup(monkeypatch: pytest.MonkeyPatch) -> None:
     """Keeps the CLI from replacing pytest's log handlers."""
-    monkeypatch.setattr(cli, "configure_logging", lambda level: None)
+    monkeypatch.setattr(cli, "configure_logging", lambda level, log_format: None)
 
 
 @pytest.fixture

@@ -15,7 +15,7 @@ from dotenv import dotenv_values
 from pydantic import SecretStr, ValidationError
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from .log import LogLevel
+from .log import LogFormat, LogLevel
 
 ENV_FILE = Path(".env")
 """Name of the dotenv file read from the repository root and the working directory."""
@@ -28,6 +28,8 @@ class Settings(BaseSettings):
         llm_config: Path of the LLM config file (``OUTREEL_LLM_CONFIG``); searched for when unset.
         log_level: Logging level for the command lines (``OUTREEL_LOG_LEVEL``), one of the
             `LogLevel` names in any letter case.
+        log_format: How the command lines write logs (``OUTREEL_LOG_FORMAT``), ``rich`` or
+            ``json`` in any letter case.
     """
 
     model_config = SettingsConfigDict(
@@ -36,6 +38,7 @@ class Settings(BaseSettings):
 
     llm_config: Path | None = None
     log_level: LogLevel = LogLevel.INFO
+    log_format: LogFormat = LogFormat.RICH
 
 
 class SettingsError(ValueError):
@@ -71,12 +74,13 @@ def _describe(error: ValidationError) -> str:
         E.g. ``"OUTREEL_LOG_LEVEL must be one of DEBUG, INFO, WARNING, ERROR, CRITICAL
         (got 'loud')."``.
     """
+    choices = {"log_level": LogLevel.choices(), "log_format": LogFormat.choices()}
     items = []
     for err in error.errors():
         field = str(err["loc"][0]) if err["loc"] else ""
         var = f"OUTREEL_{field.upper()}"
-        if field == "log_level":
-            items.append(f"{var} must be one of {LogLevel.choices()} (got {err['input']!r}).")
+        if field in choices:
+            items.append(f"{var} must be one of {choices[field]} (got {err['input']!r}).")
         else:
             items.append(f"{var}: {err['msg']}.")
     return " ".join(items)

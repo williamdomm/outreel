@@ -28,7 +28,7 @@ runner = CliRunner()
 @pytest.fixture(autouse=True)
 def setup(monkeypatch: pytest.MonkeyPatch) -> None:
     """No log setup by the CLI and a wide console, so table cells are not wrapped."""
-    monkeypatch.setattr(cli, "configure_logging", lambda level: None)
+    monkeypatch.setattr(cli, "configure_logging", lambda level, log_format: None)
     monkeypatch.setenv("COLUMNS", "250")
 
 

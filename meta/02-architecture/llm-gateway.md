@@ -34,14 +34,14 @@ For tests, `LLM.load(model_override=TestModel())` (or a `FunctionModel`) serves 
 
 | Module | Role |
 |---|---|
-| `__init__.py` | The public surface: `LLM`, `BudgetExceeded`, `ConfigError`, `LLMError`, `LogLevel`, `NoProviderAvailable`, `UsageRecord`, `configure_logging` |
+| `__init__.py` | The public surface: `LLM`, `BudgetExceeded`, `ConfigError`, `LLMError`, `LogFormat`, `LogLevel`, `NoProviderAvailable`, `UsageRecord`, `configure_logging`, `echo_error` |
 | `config.py` | Pydantic v2 models of `config/llm.toml`: `LLMConfig`, `ProviderConfig`, `ModelConfig`, `Price`, `LedgerConfig`, `LimitsConfig`; unknown keys rejected; models checked against providers and routes against models; `find_config()`; `ConfigError` for a missing or invalid file |
-| `settings.py` | `Settings` (pydantic-settings, `OUTREEL_` prefix, `.env`): `llm_config`, `log_level` (a `LogLevel`); `load_settings()` turns a bad value into a one-line `SettingsError`; `resolve_api_key()` reads the variable named by `api_key_env` from the environment, then the repository-root and working-directory `.env`, as a `SecretStr` |
+| `settings.py` | `Settings` (pydantic-settings, `OUTREEL_` prefix, `.env`): `llm_config`, `log_level` (a `LogLevel`), `log_format` (a `LogFormat`); `load_settings()` turns a bad value into a one-line `SettingsError`; `resolve_api_key()` reads the variable named by `api_key_env` from the environment, then the repository-root and working-directory `.env`, as a `SecretStr` |
 | `models.py` | Model factory: `AnthropicModel` + `AnthropicProvider`, `OpenRouterModel` + `OpenRouterProvider`, or `OpenAIChatModel` + `OpenAIProvider`, each given `base_url` and `api_key` explicitly; per-model settings; output-mode mapping |
 | `errors.py` | `LLMError`, the base error, in its own module so `ledger.py` can raise `LedgerError` without importing the gateway |
 | `gateway.py` | `LLM`: `generate()` and `ping()` (a one-word connectivity call returning the reply and its `UsageRecord`), spending-cap check (`check_budget`, `BudgetExceeded`), route resolution, `FallbackModel`, `Agent.run_sync`, which alias answered, cost, ledger, one INFO log line per call |
 | `ledger.py` | `UsageRecord` (with its UTC `day`), the JSONL `append()` / `read()` (old rows stay readable; a damaged line raises `LedgerError`, a cut-short last line is skipped with a warning), `today()`, `on_day()` and `spent()` for the caps, `since()` and `group()` (`Totals` / `GroupTotals`) for `usage` |
-| `log.py` | `LogLevel` (`DEBUG` … `CRITICAL`, any letter case) and `configure_logging()`: stdlib `logging` with `rich.logging.RichHandler` on stderr, used by the CLIs |
+| `log.py` | `LogLevel` (`DEBUG` … `CRITICAL`, any letter case) and `configure_logging()`: stdlib `logging` with `rich.logging.RichHandler` or, for `LogFormat.JSON`, `JsonFormatter` on stderr, used by the CLIs; `echo_error()` shows a command's error in the same format; `hide_secret()` registers a value JSON lines never show (the gateway registers every key) |
 | `cli.py` | Typer app with a global `-v/--log-level` option (a `LogLevel`, any letter case; else `OUTREEL_LOG_LEVEL`): `outreel-llm check`, `outreel-llm usage --by task\|model\|provider [--today \| --since YYYY-MM-DD] [--json]`, `outreel-llm ping [TASK]` (one real, billed call through `LLM.ping`) |
 
 ## Config model

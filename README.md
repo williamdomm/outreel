@@ -192,7 +192,7 @@ More in [apps/studio/README.md](apps/studio/README.md).
 | Data and config models | [Pydantic v2](https://docs.pydantic.dev/), [pydantic-settings](https://docs.pydantic.dev/latest/concepts/pydantic_settings/) for `OUTREEL_*` settings and `.env` |
 | LLM access | [Pydantic AI](https://ai.pydantic.dev/) (`pydantic-ai-slim[anthropic,openai]`): Anthropic via the official SDK, any OpenAI-compatible API, `FallbackModel`, typed structured output ([ADR-0008](meta/adr/0008-pydantic-ai-gateway.md)) |
 | Command lines | [Typer](https://typer.tiangolo.com/) |
-| Logging | stdlib `logging` with [Rich](https://rich.readthedocs.io/)'s `RichHandler` on stderr |
+| Logging | stdlib `logging` with [Rich](https://rich.readthedocs.io/)'s `RichHandler` on stderr, or JSON lines (`OUTREEL_LOG_FORMAT=json`) |
 | Lead store | SQLite through the [SQLAlchemy 2](https://www.sqlalchemy.org/) ORM, append-only state history ([ADR-0010](meta/adr/0010-sqlite-sqlalchemy-lead-store.md)) |
 | Images and video | [Pillow](https://python-pillow.org/), ffmpeg bundled by [imageio-ffmpeg](https://github.com/imageio/imageio-ffmpeg), subtitles rendered by libass |
 | Voiceover | [edge-tts](https://github.com/rany2/edge-tts) |

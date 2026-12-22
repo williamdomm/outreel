@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from outreel_llm import LogLevel
+from outreel_llm import LogFormat, LogLevel
 from outreel_llm.settings import (
     Settings,
     SettingsError,
@@ -84,3 +84,13 @@ def test_unknown_log_level_is_one_line_error(monkeypatch: pytest.MonkeyPatch) ->
     assert str(info.value) == (
         "OUTREEL_LOG_LEVEL must be one of DEBUG, INFO, WARNING, ERROR, CRITICAL (got 'loud')."
     )
+
+
+def test_log_format(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert load_settings().log_format is LogFormat.RICH
+    monkeypatch.setenv("OUTREEL_LOG_FORMAT", "JSON")
+    assert load_settings().log_format is LogFormat.JSON
+    monkeypatch.setenv("OUTREEL_LOG_FORMAT", "xml")
+    with pytest.raises(SettingsError) as info:
+        load_settings()
+    assert str(info.value) == "OUTREEL_LOG_FORMAT must be one of rich, json (got 'xml')."
