@@ -12,7 +12,7 @@ import pytest
 from typer.testing import CliRunner, Result
 
 from outreel_agent import cli
-from outreel_agent.enrich import MAX_TEXT, clean_line, pick_email, read_site
+from outreel_agent.enrich import MAX_TEXT, clean_copy, clean_line, pick_email, read_site
 from outreel_agent.leads import LeadInput, LeadState, SiteData
 from outreel_agent.store import InvalidTransitionError, LeadStore
 from outreel_studio import webpage
@@ -147,6 +147,9 @@ def test_unknown_lead_exits_1(db: Path, web: FakeWeb) -> None:
         (["hello@acme.example"], "shop.acme.example", "hello@acme.example"),
         (["info@bücher.example"], "xn--bcher-kva.example", "info@bücher.example"),
         (["info@strasse.example"], "xn--strae-oqa.example", None),
+        (["acme@mail.example"], "acme.example", "acme@mail.example"),
+        (["annabelle.smith@mail.example"], "anna.example", None),
+        (["john.smith@mail.example", "john.smith@john.example"], "john.example", None),
         (["logo@2x.png", "info@@acme.example"], "acme.example", None),
     ],
 )
@@ -160,6 +163,33 @@ def test_text_is_cut(web: FakeWeb) -> None:
         site = read_site("https://acme.example/", "acme.example", client)
     assert len(site.text) <= MAX_TEXT
     assert clean_line("a\u200b b\n c", 4) == "a b "
+
+
+def test_addresses_and_broken_emoji_are_removed_everywhere(db: Path, web: FakeWeb) -> None:
+    """In every text field; half an emoji cannot be printed or stored as UTF-8."""
+    address = "jane.doe@acme.example"
+    product = PRODUCT | {
+        "name": f"Bottle \ud83d {address}",
+        "description": f"ask {address}",
+        "brand": f"Frost {address}",
+        "image": ["/half\ud83d.jpg", "/bottle.jpg"],
+        "offers": {"price": f"9 {address}", "priceCurrency": "USD"},
+    }
+    html = (
+        f"<title>Acme {address}</title><meta name='description' content='Mail {address}'>"
+        f"<script type='application/ld+json'>{json.dumps(product)}</script><p>Hi {address}</p>"
+    )
+    web["https://acme.example"] = web["https://acme.example/"] = httpx2.Response(200, html=html)
+    assert _run(db, "enrich", "1").exit_code == 0
+    with LeadStore(db) as store:
+        site = store.enrichment(1)
+    assert site is not None
+    assert "jane.doe" not in repr(site)
+    assert site.title == "Acme [email]"
+    assert site.products[0].name == "Bottle [email]"
+    assert site.products[0].image_urls == ["https://acme.example/bottle.jpg"]
+    assert _run(db, "leads", "show", "1").exit_code == 0
+    assert clean_copy(f"{'x' * 5} {address}", 12) == "xxxxx [email"
 
 
 def test_store_enrich_is_atomic(store: LeadStore) -> None:

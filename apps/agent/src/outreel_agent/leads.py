@@ -244,11 +244,13 @@ class SiteProduct(BaseModel):
 class SiteData(BaseModel):
     """What was read from a lead's public website (see `outreel_agent.enrich`).
 
+    Email addresses are removed from the title, the text and the product fields.
+
     Attributes:
         url: The page read, after redirects.
         title: Page title, or empty.
         description: Meta description, or empty.
-        text: Start of the page's body text, with email addresses removed.
+        text: Start of the page's body text.
         products: Products in the page's structured data.
         image_urls: Photo URLs on the page, best first.
         email: Public business mailbox shown on the page, if any.

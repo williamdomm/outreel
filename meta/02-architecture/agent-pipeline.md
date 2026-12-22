@@ -76,7 +76,7 @@ The text of replies is not stored.
 
 1. A suppressed lead is skipped without a request.
 2. The page is fetched with `outreel_studio.webpage` (public addresses only, size limits, no cookies). `outreel_studio.robots` checks every request, redirects included, against the host's `robots.txt` as in RFC 9309 (longest match, wildcards; no file means allowed, an unreadable one means not now).
-3. Stored are the title, meta description, the first 4,000 characters of text, JSON-LD products (name, description, brand, price, photos), photo URLs and a business mailbox. Control characters and email addresses are removed from the text. Only a role mailbox at the lead's domain, or a mailbox named after the business, is kept; other addresses may be a person's. The mailbox becomes the lead's email if it had none.
+3. Stored are the title, meta description, the first 4,000 characters of text, JSON-LD products (name, description, brand, price, photos), photo URLs and a business mailbox. Control characters and email addresses are removed from the title, the texts and the product fields. Only a role mailbox at the lead's domain, or a mailbox that is the business name (alone or with a word such as `shop`, `official` or a role), is kept; other addresses may be a person's. The mailbox becomes the lead's email if it had none.
 4. The lead moves to `enriched`, or to `skipped` with the reason. `skipped` is final, so a site that cannot be reached now (DNS, connection, timeout, HTTP 429 or 5xx) leaves the lead `new`: being offline must not discard a list. `--skip-unreachable` skips those too.
 
 ## Lead rules (FR-A3)
