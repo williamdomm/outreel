@@ -1,6 +1,6 @@
 # Outreel Agent
 
-The outreach pipeline. **Early: the lead store, CSV import, website enrichment, lead rules, scoring, sample videos, intro drafts and the review queue run today.** Leads are imported from a CSV file into a SQLite lead store with an append-only state history; listing and inspecting them works from the command line, and an intro can be drafted for a lead and approved, edited or rejected. Email addresses and domains that must never be contacted go on a suppression list. Sending and reply triage are not built yet. The design is in [meta/02-architecture/agent-pipeline.md](../../meta/02-architecture/agent-pipeline.md) and the requirements are FR-A1…A10 in [meta/01-product/requirements.md](../../meta/01-product/requirements.md).
+The outreach pipeline. **Early: the lead store, CSV import, website enrichment, lead rules, scoring, sample videos, intro drafts, the review queue and message files for sending by hand run today.** Leads are imported from a CSV file into a SQLite lead store with an append-only state history; listing and inspecting them works from the command line, and an intro can be drafted for a lead and approved, edited or rejected. Email addresses and domains that must never be contacted go on a suppression list. Outreel sends nothing itself, and reply triage is not built yet. The design is in [meta/02-architecture/agent-pipeline.md](../../meta/02-architecture/agent-pipeline.md) and the requirements are FR-A1…A10 in [meta/01-product/requirements.md](../../meta/01-product/requirements.md).
 
 ## Lead store and CSV import
 
@@ -80,9 +80,18 @@ uv run outreel-agent reject 2 --reason "wrong niche"     # lead -> rejected, nev
 ```
 
 - **What the LLM writes:** a subject, an opening line and 2-3 sentences, validated as a Pydantic model, from the lead's name, website and niche only (the website data is not used yet, so personalisation is light). It is told not to invent facts, numbers or offers. The lead's email address and the demo's path are not sent to it.
-- **What the template adds** (`src/outreel_agent/templates/intro_email.txt.j2`, Jinja2): the demo sentence when there is a demo (from `demo --render` or `--demo`), a fixed invitation to reply, the signature, a real-sender line `Sent by <name>, <address>.` and `To stop getting emails from me: %UNSUBSCRIBE_URL%`. The send step (FR-A8, not built) will replace the placeholder with a working link.
+- **What the template adds** (`src/outreel_agent/templates/intro_email.txt.j2`, Jinja2): the demo sentence when there is a demo (from `demo --render` or `--demo`), a fixed invitation to reply, the signature, a real-sender line `Sent by <name>, <address>.` and `To stop getting emails from me: %UNSUBSCRIBE_URL%`. `export` replaces the placeholder with how to opt out.
 - **States:** `draft` works on leads in `demoed`, or in `new` for a lead picked by hand, and moves them to `drafted`. `approve` moves the lead to `approved`, `reject` to `rejected`; both are logged and appended to the lead's history (`leads show`). `edit` keeps the lead in `drafted`; it saves only when the `Subject:` line, the `Sent by` line and `%UNSUBSCRIBE_URL%` are still there. Only pending drafts can be changed.
 - **Exit codes:** `1` for a missing sender, an unknown lead or draft, a lead in another state, a draft that is no longer pending, a failed LLM call, no editor, or an edit that lost a required line; `2` for usage errors such as a `--demo` file that does not exist.
+
+## Sending by hand
+
+```bash
+export OUTREEL_SENDER_EMAIL="hello@studio.example"   # besides OUTREEL_SENDER_NAME and OUTREEL_SENDER_ADDRESS
+uv run outreel-agent export data/outbox              # one .eml file per approved draft; nothing is sent
+```
+
+Open each file in your mail client, check it and send it. The file carries your sender line, the opt-out line, a `List-Unsubscribe` header and the demo video. Opt-outs arrive in your mailbox: answer each one with `unsubscribe`. Leads that are suppressed or have no email address are not exported, and files you should no longer send are listed as `Delete …`. Existing files are kept unless `--force`.
 
 ## Suppression list and unsubscribes
 
@@ -96,7 +105,7 @@ uv run outreel-agent suppressions list                                         #
 - **State changes:** matching leads in `approved` (approved but not sent), `sent` or `replied` move to `unsubscribed` with a history note `unsubscribed: <value> (<reason>)`. Matching leads in other states keep their state; each is logged. Adding a value twice keeps the first entry.
 - **Values:** anything with `@` is an email address (stored lower-cased); anything else is a domain or website, normalised like lead websites (`https://www.Shop.example/` = `shop.example`). Other values exit 1 with `Not suppressed: …`. Nothing is sent by these commands.
 
-Modules: `leads` (states, allowed transitions, domain normalisation, `LeadInput`), `store` (`LeadStore`, drafts, the suppression list), `importer` (`import_csv`), `enrich` (`read_site`, `pick_email`), `qualify` (the lead rules), `score` (`LeadScore`, `score_lead`), `demo` (`prepare_demo`, `render_demo`), `drafts` (`IntroDraft`, `draft_intro`, the template and edit checks), `settings` (`AgentSettings`), `cli`.
+Modules: `leads` (states, allowed transitions, domain normalisation, `LeadInput`), `store` (`LeadStore`, drafts, the suppression list), `importer` (`import_csv`), `enrich` (`read_site`, `pick_email`), `qualify` (the lead rules), `score` (`LeadScore`, `score_lead`), `demo` (`prepare_demo`, `render_demo`), `drafts` (`IntroDraft`, `draft_intro`, the template and edit checks), `outbox` (the `.eml` files), `settings` (`AgentSettings`), `cli`.
 
 Tests live in `apps/agent/tests/` and use a SQLite file in a temporary folder and a Pydantic AI `FunctionModel` in place of the LLM; no network. From the repository root: `uv run pytest apps/agent/tests`.
 
@@ -116,7 +125,7 @@ Tests live in `apps/agent/tests/` and use a SQLite file in a temporary folder an
 | 4. Score | Rank leads and pick the product to demo (done) | `lead_score` |
 | 5. Demo | Script + render with Outreel Studio, reviewed in between (done) | `video_script` |
 | 6. Draft intro | Fixed template plus 2-3 personalised sentences (done) | `outreach_message` |
-| 7. Review and send | A human approves each message (review queue done; sending not built). Email goes out rate-limited, with a working unsubscribe link (CAN-SPAM). Social DMs are copied by hand, never sent by a bot. | none |
+| 7. Review and send | A human approves each message and sends it from their mail client (done). Planned: rate-limited sending with an unsubscribe link. Social DMs are copied by hand, never sent by a bot. | none |
 | 8. Replies | Sort replies (interested, pricing question, not now, unsubscribe) and draft answers | `reply_triage` |
 
 ## Cost rules

@@ -22,6 +22,8 @@ class AgentSettings(BaseSettings):
             (``OUTREEL_SENDER_NAME``); required to draft.
         sender_address: The sender's postal address on one line, as CAN-SPAM asks
             (``OUTREEL_SENDER_ADDRESS``); required to draft.
+        sender_email: The address messages come from and opt-outs go to
+            (``OUTREEL_SENDER_EMAIL``); required to export.
     """
 
     model_config = SettingsConfigDict(
@@ -32,3 +34,4 @@ class AgentSettings(BaseSettings):
     allowed_niches: str = ""
     sender_name: str | None = None
     sender_address: str | None = None
+    sender_email: str | None = None

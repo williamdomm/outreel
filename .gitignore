@@ -5,6 +5,7 @@ __pycache__/
 data/
 *_work/
 *.mp4
+*.eml
 apps/studio/examples/demo/*.jpg
 apps/studio/examples/demo/video.txt
 apps/studio/examples/demo/video.srt

@@ -473,6 +473,21 @@ class UnsubscribeResult:
 
 
 @dataclass(frozen=True)
+class ApprovedDraft:
+    """An approved draft whose lead is still ``approved``: it was not sent yet.
+
+    Attributes:
+        draft: The draft.
+        lead: The lead it is addressed to.
+        suppressed: The suppression entry the lead matches, or ``None``.
+    """
+
+    draft: DraftRecord
+    lead: LeadRecord
+    suppressed: str | None
+
+
+@dataclass(frozen=True)
 class Qualification:
     """Whether an enriched lead passes the rules of `outreel_agent.qualify`.
 
@@ -1013,6 +1028,28 @@ class LeadStore:
         with self._transaction() as session:
             return [DraftRecord.model_validate(row) for row in session.scalars(query)]
 
+    def approved_drafts(self) -> list[ApprovedDraft]:
+        """Returns the approved drafts of leads in ``approved``, oldest first.
+
+        The suppression list is checked in the same transaction.
+        """
+        query = (
+            select(Draft, Lead)
+            .join(Lead, Lead.id == Draft.lead_id)
+            .where(Draft.status == DraftStatus.APPROVED, Lead.state == LeadState.APPROVED)
+            .order_by(Draft.id)
+        )
+        with self._transaction() as session:
+            suppressions = _suppression_list(session)
+            return [
+                ApprovedDraft(
+                    draft=DraftRecord.model_validate(draft),
+                    lead=LeadRecord.model_validate(lead),
+                    suppressed=suppressions.reason(lead.email, lead.domain),
+                )
+                for draft, lead in session.execute(query)
+            ]
+
     def edit_draft(self, draft_id: int, *, subject: str, body: str) -> DraftRecord:
         """Replaces the subject and body of a pending draft; its lead stays ``drafted``.
 
@@ -1181,6 +1218,7 @@ class LeadStore:
 
 __all__ = [
     "UNSUBSCRIBE_FROM",
+    "ApprovedDraft",
     "Base",
     "Demo",
     "DemoRecord",

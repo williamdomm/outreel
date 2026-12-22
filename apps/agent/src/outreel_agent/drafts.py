@@ -4,7 +4,7 @@ The model is chosen in config/llm.toml (task: ``outreach_message``). It fills `I
 (a subject, an opening line and 2-3 personalised sentences) from the lead's stored data
 only. The text is then rendered into ``templates/intro_email.txt.j2``, which always adds a
 real-sender line (`SENDER_PREFIX`, name and postal address) and the
-`UNSUBSCRIBE_PLACEHOLDER` that the send step will replace with a working link.
+`UNSUBSCRIBE_PLACEHOLDER` that `outreel_agent.outbox` replaces with how to opt out.
 """
 
 from __future__ import annotations
@@ -28,7 +28,7 @@ TEMPLATE = "intro_email.txt.j2"
 """The email template in ``outreel_agent/templates``."""
 
 UNSUBSCRIBE_PLACEHOLDER = "%UNSUBSCRIBE_URL%"
-"""Stands for the unsubscribe link in a draft; the send step replaces it."""
+"""Stands for how to opt out in a draft; replaced when the message is exported."""
 
 SENDER_PREFIX = "Sent by "
 """Start of the real-sender line every draft must keep."""

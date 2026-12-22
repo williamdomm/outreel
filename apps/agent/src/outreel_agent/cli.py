@@ -3,7 +3,8 @@
 ``enrich`` reads the public website of new leads and ``qualify`` applies the lead rules;
 ``score`` ranks the qualified ones with the LLM and ``demo`` makes a sample video for one.
 ``draft``, ``review``, ``approve``, ``reject`` and ``edit`` write intro messages and let the
-operator decide on each one; ``unsubscribe`` and ``suppressions list`` keep the addresses and
+operator decide on each one; ``export`` writes the approved ones as ``.eml`` files for the
+operator to send. ``unsubscribe`` and ``suppressions list`` keep the addresses and
 domains that are never contacted. Nothing is sent from here.
 
 Results go to stdout; progress and diagnostics are log records on stderr.
@@ -33,6 +34,7 @@ from .drafts import Message, Sender, draft_intro, from_editable, to_editable
 from .enrich import read_site
 from .importer import CsvFormatError, import_csv
 from .leads import TRANSITIONS, LeadState
+from .outbox import ExportError, MailSender, build_message, file_name, write_message
 from .qualify import parse_niches, qualify
 from .score import score_lead
 from .settings import AgentSettings
@@ -767,6 +769,87 @@ def edit_cmd(ctx: typer.Context, draft_id: DraftId) -> None:
         except (DraftNotFoundError, DraftNotPendingError, StoreBusyError) as exc:
             raise _fail(str(exc)) from exc
     typer.echo(f"Draft {draft_id} saved.")
+
+
+def _mail_sender() -> MailSender:
+    """The sender of exported messages, from the settings.
+
+    Raises:
+        typer.Exit: ``OUTREEL_SENDER_NAME``, ``OUTREEL_SENDER_ADDRESS`` or
+            ``OUTREEL_SENDER_EMAIL`` is missing or invalid (status 1).
+    """
+    sender = _sender()
+    email = AgentSettings().sender_email
+    if not email:
+        raise _fail(
+            "Set OUTREEL_SENDER_EMAIL (the address you send from, which also receives "
+            "opt-outs) in the environment or .env."
+        )
+    try:
+        return MailSender(name=sender.name, address=sender.address, email=email)
+    except ValidationError as exc:
+        raise _fail(f"Invalid OUTREEL_SENDER_EMAIL: {exc.errors()[0]['msg']}.") from exc
+
+
+def _warn_stale(store: LeadStore, folder: Path) -> None:
+    """Names the message files in ``folder`` whose lead must not get them (any more)."""
+    for lead in store.leads():
+        path = folder / file_name(lead)
+        if not path.is_file():
+            continue
+        if store.is_suppressed(lead):
+            typer.echo(f"Delete {path}: lead {lead.id} is on the suppression list.")
+        elif lead.state is not LeadState.APPROVED:
+            typer.echo(f"Delete {path}: lead {lead.id} is {lead.state.value}.")
+
+
+@app.command("export")
+def export_cmd(
+    ctx: typer.Context,
+    folder: Annotated[
+        Path,
+        typer.Argument(
+            help="Folder for the .eml files; created if needed.",
+            file_okay=False,
+            show_default=False,
+        ),
+    ],
+    force: Annotated[
+        bool, typer.Option("--force", help="Write files that exist already again.")
+    ] = False,
+) -> None:
+    """Write every approved draft as an .eml file to open and send from your mail client.
+
+    Needs OUTREEL_SENDER_NAME, OUTREEL_SENDER_ADDRESS and OUTREEL_SENDER_EMAIL. The
+    suppression list is checked again. Leads stay approved. Nothing is sent.
+    """
+    sender = _mail_sender()
+    written = kept = skipped = 0
+    with _store(ctx) as store:
+        try:
+            folder.mkdir(parents=True, exist_ok=True)
+            _warn_stale(store, folder)
+            for item in store.approved_drafts():
+                lead = item.lead
+                path = folder / file_name(lead)
+                try:
+                    message = build_message(item, sender)
+                except ExportError as exc:
+                    skipped += 1
+                    typer.echo(f"Lead {lead.id} ({lead.name}) not exported: {exc}.")
+                    continue
+                if path.exists() and not force:
+                    kept += 1
+                    logger.info("%s exists; kept (use --force to write it again)", path)
+                    continue
+                write_message(message, path)
+                written += 1
+                typer.echo(f"Message: {path}")
+        except StoreBusyError as exc:
+            raise _fail(str(exc)) from exc
+        except OSError as exc:
+            raise _fail(f"Cannot write to {folder}: {exc.strerror or exc}.") from exc
+    typer.echo(f"Exported {written}, already there {kept}, not exported {skipped}. Nothing sent.")
 
 
 @app.command("unsubscribe")

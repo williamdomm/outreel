@@ -1,6 +1,6 @@
 # Agent pipeline (`apps/agent`): design
 
-Status: designed; implemented are the lead store and CSV import (FR-A1 CSV part, FR-A9 store and history), website enrichment (FR-A2), the lead rules (FR-A3), scoring (FR-A4), demos (FR-A5), intro drafting (FR-A6) and the review queue (FR-A7); the other stages are not. Requirements FR-A1…A10.
+Status: designed; implemented are the lead store and CSV import (FR-A1 CSV part, FR-A9 store and history), website enrichment (FR-A2), the lead rules (FR-A3), scoring (FR-A4), demos (FR-A5), intro drafting (FR-A6), the review queue (FR-A7) and message files for sending by hand (part of FR-A8); the other stages are not. Requirements FR-A1…A10.
 
 ## Shape: a pipeline, not a free-roaming agent
 
@@ -39,7 +39,7 @@ stateDiagram-v2
 | Demo | `outreel_studio` with a brief built from the chosen product, reviewed before rendering (implemented: `outreel_agent.demo`, `outreel-agent demo`) | `video_script` | ~1.5k tokens |
 | Draft | Fixed template + 2–3 personalised sentences (implemented: `outreel_agent.drafts`, `outreel-agent draft`) | `outreach_message` | ~0.5k tokens today (CSV data only) |
 | Review | Queue the operator works through (implemented on the CLI: `review`, `approve`, `reject`, `edit`; web later) | — | — |
-| Send | Email with rate limit, real sender, unsubscribe link; DMs copied by hand | — | — |
+| Send | By hand from the operator's mail client, with the files of `outreel-agent export` (implemented: `outreel_agent.outbox`); DMs copied by hand. Rate-limited sending from outreel is planned | — | — |
 | Triage | Classify replies, draft answers, escalate buying signals | `reply_triage` | ~1k tokens |
 
 Each LLM stage will be one call to `outreel_llm.LLM.generate(task, instructions=..., prompt=..., output_type=...)` with a Pydantic model as `output_type` (for example a score with a reason and the product to demo), so the stage receives a validated object; routes, fallbacks and cost recording stay in the gateway ([LLM gateway](llm-gateway.md)).
@@ -110,10 +110,20 @@ Without usable photos the brief is still written: add photos to the folder, list
 
 1. The sender must be set before any paid call: `OUTREEL_SENDER_NAME` and `OUTREEL_SENDER_ADDRESS` (a postal address on one line, which CAN-SPAM asks for), from the environment or `.env`.
 2. One `LLM.generate("outreach_message", ..., output_type=IntroDraft)` call gets a subject (one line), an opening line and 2–3 sentences. The prompt holds the lead's name, website and niche and whether a demo is attached; the email address and demo path are not sent. The instructions forbid invented facts, numbers or offers and tell the model to treat lead data as data.
-3. The parts are rendered into `outreel_agent/templates/intro_email.txt.j2` (Jinja2, plain text, `StrictUndefined`), which adds the demo sentence when a demo is attached, a fixed call to reply, the signature, a real-sender line `Sent by <name>, <address>.` and `To stop getting emails from me: %UNSUBSCRIBE_URL%`. The send step (FR-A8) will replace the placeholder with a working link.
+3. The parts are rendered into `outreel_agent/templates/intro_email.txt.j2` (Jinja2, plain text, `StrictUndefined`), which adds the demo sentence when a demo is attached, a fixed call to reply, the signature, a real-sender line `Sent by <name>, <address>.` and `To stop getting emails from me: %UNSUBSCRIBE_URL%`. `export` replaces the placeholder.
 4. The draft is saved as `pending` and the lead moves to `drafted` (history note `draft N written`).
 
 The operator then works through `outreel-agent review`, which prints every pending draft in full, and decides with `approve <id>` (lead → `approved`), `reject <id> [--reason TEXT]` (lead → `rejected`, never contacted) or `edit <id>`, which opens `Subject:` plus the body in `$VISUAL`/`$EDITOR` (via `click.edit`) and saves only if the subject is set and the `Sent by` line and `%UNSUBSCRIBE_URL%` are still there. Every state change is logged at INFO and appended to the lead's history; edits keep the lead in `drafted` and are logged. Nothing is sent by these commands.
+
+## Message files (FR-A8, partial)
+
+`outreel-agent export <folder>` writes each approved draft whose lead is still `approved` as an `.eml` file, built with the standard library's `email` package. Outreel sends nothing: the operator opens a file, sends it and stays the last check.
+
+- **Sender.** `From` is `OUTREEL_SENDER_NAME` and `OUTREEL_SENDER_EMAIL`. A draft that names another sender or postal address than the settings is refused.
+- **Opt-out.** `%UNSUBSCRIBE_URL%` becomes `reply "unsubscribe" or write to <sender email>`, and `List-Unsubscribe` holds a `mailto:` URL. There is no web link, so the operator must watch that mailbox and run `unsubscribe`. A mail client may drop the header when it sends the file; the line in the body stays.
+- **Suppression.** Checked again when exporting. A file written earlier whose lead has since been suppressed or left `approved` is named, with a request to delete it.
+- **Header injection.** A line break or control character in a subject, name, address or attachment name refuses the message. The `To` header holds the address only.
+- **Opening a file.** `X-Unsent: 1` asks clients that know it (Outlook) to open the file as a draft; others may show it as a received message, to be resent or copied.
 
 ## Guardrails
 
