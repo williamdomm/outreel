@@ -62,3 +62,11 @@ def test_portrait_keeps_the_original_values() -> None:
     assert (DEFAULT_LAYOUT.headline.size, DEFAULT_LAYOUT.headline.margin_v) == (96, 120)
     assert DEFAULT_LAYOUT.headline_bottom == 230
     assert isinstance(DEFAULT_LAYOUT, Layout)
+
+
+@pytest.mark.parametrize("aspect", list(Aspect))
+def test_logo_strips_are_outside_the_text_bands(aspect: Aspect) -> None:
+    layout = layout_for(aspect)
+    assert 0 < layout.logo_top.top < layout.logo_top.bottom < layout.headline.margin_v
+    assert layout.subtitle_bottom < layout.logo_bottom.top
+    assert layout.logo_bottom.bottom < layout.height

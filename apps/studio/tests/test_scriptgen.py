@@ -143,3 +143,8 @@ def test_generate_variants_count_out_of_range(count: int) -> None:
 def test_variants_schema_states_the_count() -> None:
     schema = _variants_model(3).model_json_schema()["properties"]["scripts"]
     assert (schema["minItems"], schema["maxItems"]) == (3, 3)
+
+
+def test_logo_settings_are_not_sent_to_the_model() -> None:
+    prompt = _brief(PRODUCT.model_copy(update={"logo": "brand.png"}))
+    assert "logo" not in prompt

@@ -82,3 +82,22 @@ def video_size(path: Path) -> tuple[int, int] | None:
         logger.debug("Cannot read the size of %s: %s", path, e)
         return None
     return int(width), int(height)
+
+
+def video_comment(path: Path) -> str | None:
+    """Reads the ``comment`` metadata of a video.
+
+    Args:
+        path: The video file.
+
+    Returns:
+        The comment, or ``None`` when there is none or ffmpeg cannot read the file.
+    """
+    cmd = [FFMPEG, "-hide_banner", "-loglevel", "error", "-i", str(path), "-f", "ffmetadata", "-"]
+    result = subprocess.run(
+        cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", check=False
+    )
+    for line in result.stdout.splitlines():
+        if line.startswith("comment="):
+            return line.removeprefix("comment=")
+    return None

@@ -18,6 +18,7 @@ from pydantic import ValidationError
 
 from . import ffmpeg
 from .layout import Aspect, layout_for
+from .logo import LogoOptions
 from .models import Product
 from .render import cover_path, srt_path
 
@@ -177,18 +178,36 @@ def inputs(job: Job) -> list[Path]:
     return files + [(job.brief.parent / p).resolve() for p in product.images]
 
 
-def is_up_to_date(job: Job, aspect: Aspect = Aspect.PORTRAIT) -> bool:
-    """Whether the job's video exists, is newer than its inputs and has the right size.
+def _wanted_comment(job: Job, options: LogoOptions) -> str | None:
+    """The logo fingerprint the job's video should carry; ``None`` for no logo.
+
+    Raises:
+        OSError: The logo cannot be read.
+    """
+    try:
+        product = Product.load(job.brief)
+    except (OSError, UnicodeDecodeError, ValidationError):
+        return None  # reported when the job runs
+    logo = options.resolve(product, job.brief.parent)
+    return logo.fingerprint() if logo is not None else None
+
+
+def is_up_to_date(
+    job: Job, aspect: Aspect = Aspect.PORTRAIT, logo: LogoOptions | None = None
+) -> bool:
+    """Whether the job's video exists, is newer than its inputs and has the right look.
 
     The video's ``.srt`` subtitles and ``.cover.jpg`` image must exist too; a video
     without them (made before they were written) is rendered again. A missing
     input counts as changed, so the job runs and reports the problem. The video's frame
     size is read with ffmpeg and must match ``aspect``; a video ffmpeg cannot read (such
-    as a partial file) is not up to date.
+    as a partial file) is not up to date. Its metadata must name the wanted logo, corner
+    and opacity (or none), so a video made with another logo is rendered again.
 
     Args:
         job: The job.
         aspect: Aspect ratio the video should have.
+        logo: The run's logo options; the brief's logo alone when ``None``.
 
     Returns:
         ``True`` when the video can be kept.
@@ -210,5 +229,12 @@ def is_up_to_date(job: Job, aspect: Aspect = Aspect.PORTRAIT) -> bool:
     size = ffmpeg.video_size(job.out)
     if size != layout_for(aspect).size:
         logger.info("%s is %s, not %s; rendering it again.", job.out, size, aspect.value)
+        return False
+    try:
+        wanted = _wanted_comment(job, logo or LogoOptions())
+    except OSError:
+        return False
+    if ffmpeg.video_comment(job.out) != wanted:
+        logger.info("%s was made with another logo setting; rendering it again.", job.out)
         return False
     return True

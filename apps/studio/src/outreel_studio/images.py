@@ -24,14 +24,15 @@ class ImageCheckError(ValueError):
         problems: One ``"<path>: <reason>"`` line per unusable image.
     """
 
-    def __init__(self, problems: list[str]) -> None:
+    def __init__(self, problems: list[str], what: str = "Product images") -> None:
         """Builds the message: a header line, then one indented line per problem.
 
         Args:
             problems: One ``"<path>: <reason>"`` line per unusable image.
+            what: What the images are, for the header line.
         """
         self.problems = problems
-        super().__init__("Product images cannot be used:\n  " + "\n  ".join(problems))
+        super().__init__(f"{what} cannot be used:\n  " + "\n  ".join(problems))
 
 
 def _open(path: Path) -> tuple[int, int]:
@@ -52,7 +53,9 @@ def _open(path: Path) -> tuple[int, int]:
         return img.size
 
 
-def check_images(paths: Sequence[Path], min_side: int = MIN_SIDE) -> list[str]:
+def check_images(
+    paths: Sequence[Path], min_side: int = MIN_SIDE, what: str = "Product images"
+) -> list[str]:
     """Opens every image and reports the ones that cannot be used.
 
     Every image is checked, so one error lists all the problems at once.
@@ -60,6 +63,7 @@ def check_images(paths: Sequence[Path], min_side: int = MIN_SIDE) -> list[str]:
     Args:
         paths: The product photos.
         min_side: Shorter side, in pixels, below which an image gets a warning.
+        what: What the images are, for the error message.
 
     Returns:
         Warnings for images that are usable but small; the caller decides how to show
@@ -90,5 +94,5 @@ def check_images(paths: Sequence[Path], min_side: int = MIN_SIDE) -> list[str]:
                 "it will be scaled up and may look blurry."
             )
     if problems:
-        raise ImageCheckError(problems)
+        raise ImageCheckError(problems, what)
     return warnings

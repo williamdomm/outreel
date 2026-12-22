@@ -126,7 +126,9 @@ def _variants_model(count: int) -> type[ScriptVariants]:
 
 def _brief(product: Product) -> str:
     words = int(product.target_seconds * 2.6)  # ~155 spoken words per minute
-    brief_json = json.dumps(product.model_dump(), ensure_ascii=False, indent=2)
+    # The logo settings only matter to the renderer.
+    fields = product.model_dump(exclude={"logo", "logo_corner", "logo_opacity"})
+    brief_json = json.dumps(fields, ensure_ascii=False, indent=2)
     count = len(product.images)
     return (
         f"Product brief (JSON):\n{brief_json}\n\n"

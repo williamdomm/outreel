@@ -10,7 +10,9 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
+
+from .layout import LogoCorner
 
 
 class Product(BaseModel):
@@ -27,6 +29,10 @@ class Product(BaseModel):
         language: Language the script is written in.
         target_seconds: Target video length.
         images: Product photo paths, relative to the brief file.
+        logo: Optional brand logo (a PNG with transparency), relative to the brief file;
+            empty for none.
+        logo_corner: Corner of the video the logo is drawn in.
+        logo_opacity: Logo opacity, above 0 and up to 1.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -41,6 +47,9 @@ class Product(BaseModel):
     language: str = "English"
     target_seconds: int = 30
     images: list[str] = []
+    logo: str = ""
+    logo_corner: LogoCorner = LogoCorner.TOP_RIGHT
+    logo_opacity: float = Field(default=0.85, gt=0, le=1)
 
     @classmethod
     def load(cls, path: Path) -> Product:

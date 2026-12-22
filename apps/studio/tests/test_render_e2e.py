@@ -17,7 +17,8 @@ import pytest
 from PIL import Image
 
 from outreel_studio import ffmpeg, tts
-from outreel_studio.layout import Aspect, layout_for
+from outreel_studio.layout import Aspect, LogoCorner, layout_for
+from outreel_studio.logo import Logo
 from outreel_studio.models import Scene, Script
 from outreel_studio.render import render
 from outreel_studio.settings import StudioSettings
@@ -187,3 +188,37 @@ def test_video_size_of_unreadable_files(tmp_path: Path) -> None:
     empty.write_bytes(b"")
     assert ffmpeg.video_size(empty) is None
     assert ffmpeg.video_size(tmp_path / "missing.mp4") is None
+
+
+def test_render_with_a_logo(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, images: list[Path]
+) -> None:
+    """The logo is in its corner of the cover and of the last video frame."""
+    monkeypatch.setattr(tts, "_speak", fake_speak)
+    fonts = tmp_path / "fonts"
+    fonts.mkdir()
+    path = tmp_path / "brand.png"
+    Image.new("RGBA", (300, 80), (0, 0, 255, 255)).save(path)
+    logo = Logo(path, LogoCorner.BOTTOM_LEFT, opacity=1.0)
+    out = tmp_path / "video.mp4"
+    script = Script(
+        title="Bottle", scenes=[Scene(text="Cold", image=0), Scene(text="Hot", image=1)]
+    )
+
+    settings = StudioSettings(fonts_dir=fonts)
+    render(script, images, out, settings=settings, logo=logo)
+
+    assert ffmpeg.video_comment(out) == logo.fingerprint()
+    last = tmp_path / "last.png"
+    ffmpeg.run(["-sseof", "-0.2", "-i", str(out), "-frames:v", "1", str(last)])
+    layout = layout_for(Aspect.PORTRAIT)
+    point = (layout.margin_h + 20, (layout.logo_bottom.top + layout.logo_bottom.bottom) // 2)
+    for picture in (tmp_path / "video.cover.jpg", last):
+        with Image.open(picture) as im:
+            pixel = im.convert("RGB").getpixel(point)
+        assert isinstance(pixel, tuple)
+        assert pixel[2] > 230
+        assert max(pixel[:2]) < 30
+
+    render(script, images, out, settings=settings)
+    assert ffmpeg.video_comment(out) is None

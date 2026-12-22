@@ -13,7 +13,8 @@ from PIL import Image
 from typer.testing import CliRunner
 
 from outreel_studio import batch, cli, ffmpeg
-from outreel_studio.layout import Aspect, layout_for
+from outreel_studio.layout import Aspect, LogoCorner, layout_for
+from outreel_studio.logo import Logo
 from outreel_studio.models import Script
 
 DEMO = Path(__file__).resolve().parents[1] / "examples" / "demo"
@@ -80,6 +81,7 @@ def renders(
         keep_work: bool,
         aspect: Aspect,
         use_cache: bool,
+        logo: Logo | None,
     ) -> Path:
         script.check_images(len(images))
         out.write_bytes(b"")
@@ -87,7 +89,9 @@ def renders(
         out.with_suffix(".cover.jpg").write_bytes(b"")
         with lock:
             sizes[out] = layout_for(aspect).size
-            calls.append({"out": out, "aspect": aspect, "cache": use_cache, "music": music})
+            calls.append(
+                {"out": out, "aspect": aspect, "cache": use_cache, "music": music, "logo": logo}
+            )
         return out
 
     monkeypatch.setattr(cli, "render", fake_render)
@@ -427,4 +431,50 @@ def test_batch_without_scripts(tmp_path: Path, renders: list[dict[str, Any]]) ->
 def test_batch_usage_errors(args: list[str], renders: list[dict[str, Any]]) -> None:
     result = runner.invoke(cli.app, ["batch", *args])
     assert result.exit_code == 2
+    assert renders == []
+
+
+def test_batch_renders_again_when_the_logo_changes(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, renders: list[dict[str, Any]]
+) -> None:
+    """A finished video is kept only while its stored logo fingerprint is the wanted one."""
+    comments: dict[Path, str | None] = {}
+    monkeypatch.setattr(ffmpeg, "video_comment", comments.get)
+    brief = _product(tmp_path / "p")
+    logo = tmp_path / "brand.png"
+    Image.new("RGBA", (300, 80), (0, 0, 255, 128)).save(logo)
+
+    def run(*args: str) -> list[Logo | None]:
+        renders.clear()
+        result = runner.invoke(cli.app, ["batch", str(tmp_path), *args])
+        assert result.exit_code == 0, result.output
+        for call in renders:
+            comments[call["out"]] = call["logo"].fingerprint() if call["logo"] else None
+        for path in [brief, logo, brief.parent / "script.json"]:
+            _age(path, 60)
+        for name in IMAGES:
+            _age(brief.parent / name, 60)
+        return [c["logo"] for c in renders]
+
+    assert run() == [None]
+    assert run() == []
+    assert run("--logo", str(logo)) == [Logo(logo.resolve())]
+    assert run("--logo", str(logo)) == []
+    corner = run("--logo", str(logo), "--logo-corner", "bottom-left")
+    assert corner == [Logo(logo.resolve(), LogoCorner.BOTTOM_LEFT)]
+    assert run() == [None]
+
+
+def test_batch_logo_errors(tmp_path: Path, renders: list[dict[str, Any]]) -> None:
+    brief = _product(tmp_path / "p")
+    result = runner.invoke(cli.app, ["batch", str(tmp_path), "--logo", str(tmp_path / "no.png")])
+    assert result.exit_code == 1
+    assert "Logo cannot be used:" in result.stderr
+    assert "Rendered" not in result.stdout
+
+    data = json.loads(brief.read_text(encoding="utf-8")) | {"logo": "missing.png"}
+    brief.write_text(json.dumps(data), encoding="utf-8")
+    result = runner.invoke(cli.app, ["batch", str(tmp_path)])
+    assert result.exit_code == 1
+    assert "Logo cannot be used:" in result.stdout
     assert renders == []

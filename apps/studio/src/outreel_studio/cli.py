@@ -27,7 +27,8 @@ from . import webpage
 from .batch import Job, is_up_to_date, scan
 from .briefgen import generate_brief
 from .images import ImageCheckError, check_images
-from .layout import Aspect, layout_for
+from .layout import Aspect, LogoCorner, layout_for
+from .logo import Logo, LogoOptions, check_logo
 from .models import Product, Script
 from .plan import plan_scenes
 from .render import cover_path, render, srt_path
@@ -124,6 +125,46 @@ NoCacheOpt = Annotated[
 ]
 
 
+LogoOpt = Annotated[
+    Path | None,
+    typer.Option(
+        "--logo",
+        help="Brand logo for this run, best a PNG with transparency (default: the brief's logo).",
+        show_default=False,
+    ),
+]
+LogoCornerOpt = Annotated[
+    LogoCorner | None,
+    typer.Option(
+        "--logo-corner",
+        help="Corner of the logo (default: the brief's logo_corner, top-right).",
+        show_default=False,
+    ),
+]
+
+
+def _check_opacity(value: float | None) -> float | None:
+    """Checks a ``--logo-opacity`` value before any work is done.
+
+    Raises:
+        typer.BadParameter: The value is not above 0 and at most 1 (status 2).
+    """
+    if value is not None and not 0 < value <= 1:
+        raise typer.BadParameter(f"{value} is not above 0 and at most 1.")
+    return value
+
+
+LogoOpacityOpt = Annotated[
+    float | None,
+    typer.Option(
+        "--logo-opacity",
+        help="Logo opacity, above 0 and up to 1 (default: the brief's logo_opacity, 0.85).",
+        callback=_check_opacity,
+        show_default=False,
+    ),
+]
+
+
 def _override_voice(script: Script, voice: str | None, rate: str | None) -> Script:
     """Applies ``--voice`` and ``--rate`` to a script for this run only.
 
@@ -184,6 +225,43 @@ def _load_product(brief: Path) -> tuple[Product, list[Path]]:
     return product, paths
 
 
+def _find_logo(product: Product, brief: Path, options: LogoOptions) -> Logo | None:
+    """Picks the logo from the options or the brief and checks the file.
+
+    Args:
+        product: The brief.
+        brief: The ``product.json`` file.
+        options: The ``--logo*`` options.
+
+    Returns:
+        The logo, or ``None`` when there is none.
+
+    Raises:
+        ImageCheckError: The logo cannot be used.
+    """
+    logo = options.resolve(product, brief.parent)
+    if logo is None:
+        if options != LogoOptions():
+            logger.warning("%s has no logo; the logo corner and opacity have no effect.", brief)
+        return None
+    for warning in check_logo(logo.path):
+        logger.warning(warning)
+    logger.info("Logo %s, %s, opacity %g", logo.path, logo.corner.value, logo.opacity)
+    return logo
+
+
+def _load_logo(product: Product, brief: Path, options: LogoOptions) -> Logo | None:
+    """As :func:`_find_logo`, for ``render`` and ``make``.
+
+    Raises:
+        typer.Exit: The logo cannot be used (status 1).
+    """
+    try:
+        return _find_logo(product, brief, options)
+    except ImageCheckError as e:
+        raise _fail(str(e)) from e
+
+
 def _write_script(product: Product, out: Path) -> Script:
     """Generates a script with the LLM and saves it.
 
@@ -225,6 +303,7 @@ def _render(
     keep_work: bool,
     aspect: Aspect,
     use_cache: bool = True,
+    logo: Logo | None = None,
 ) -> None:
     """Renders the video (with its subtitles and cover) and writes the post text next to it.
 
@@ -236,6 +315,7 @@ def _render(
         keep_work: Keep the intermediate files.
         aspect: Output aspect ratio.
         use_cache: Reuse and store per-scene voiceovers.
+        logo: Optional brand logo.
 
     Raises:
         typer.Exit: The script does not fit the images, or the voiceover or ffmpeg
@@ -250,6 +330,7 @@ def _render(
             keep_work=keep_work,
             aspect=aspect,
             use_cache=use_cache,
+            logo=logo,
         )
     except ValueError as e:
         raise _fail(str(e)) from e
@@ -555,6 +636,9 @@ def render_cmd(
     ] = False,
     aspect: AspectOpt = Aspect.PORTRAIT,
     no_cache: NoCacheOpt = False,
+    logo: LogoOpt = None,
+    logo_corner: LogoCornerOpt = None,
+    logo_opacity: LogoOpacityOpt = None,
 ) -> None:
     """Render a video from a brief and a (reviewed) script.
 
@@ -564,7 +648,8 @@ def render_cmd(
     re-render only speaks scenes whose text, voice or rate changed (--no-cache skips it).
     """
     _check_video_out(out)
-    _, images = _load_product(brief)
+    product, images = _load_product(brief)
+    brand = _load_logo(product, brief, LogoOptions(logo, logo_corner, logo_opacity))
     try:
         loaded = Script.load(script)
     except UnicodeDecodeError as e:
@@ -583,6 +668,7 @@ def render_cmd(
         keep_work,
         aspect,
         use_cache=not no_cache,
+        logo=brand,
     )
 
 
@@ -635,13 +721,14 @@ def _load_for_job(load: Callable[[Path], _T], path: Path) -> _T:
         raise _NotUtf8Error(_not_utf8(path)) from e
 
 
-def _render_job(job: Job, aspect: Aspect, use_cache: bool) -> _Outcome:
+def _render_job(job: Job, aspect: Aspect, use_cache: bool, options: LogoOptions) -> _Outcome:
     """Loads, checks and renders one batch job; any error becomes a ``failed`` outcome.
 
     Args:
         job: The brief, script and output video.
         aspect: Output aspect ratio.
         use_cache: Reuse and store per-scene voiceovers.
+        options: The ``--logo*`` options.
 
     Returns:
         ``rendered``, or ``failed`` with the reason.
@@ -651,6 +738,7 @@ def _render_job(job: Job, aspect: Aspect, use_cache: bool) -> _Outcome:
         images = [(job.brief.parent / p).resolve() for p in product.images]
         for warning in check_images(images):
             logger.warning("%s: %s", job.brief, warning)
+        logo = _find_logo(product, job.brief, options)
         script = _load_for_job(Script.load, job.script)
         logger.info("Rendering %s -> %s", job.script, job.out)
         render(
@@ -661,6 +749,7 @@ def _render_job(job: Job, aspect: Aspect, use_cache: bool) -> _Outcome:
             keep_work=False,
             aspect=aspect,
             use_cache=use_cache,
+            logo=logo,
         )
         _write_post(script, job.out)
     except Exception as e:  # one failed video must not stop the batch
@@ -709,18 +798,27 @@ def batch(
         typer.Option("--force", help="Render even when a video is newer than its inputs."),
     ] = False,
     no_cache: NoCacheOpt = False,
+    logo: LogoOpt = None,
+    logo_corner: LogoCornerOpt = None,
+    logo_opacity: LogoOpacityOpt = None,
 ) -> None:
     """Render every reviewed script under a folder, each next to its brief.
 
     Each product.json with a script.json renders to video.mp4, and each script.vN.json
     (hook variants) to video.vN.mp4, in the brief's folder, with .srt subtitles, a
     .cover.jpg image and a caption file beside it. A video newer than its brief, script
-    and images (and with its .srt and .cover.jpg) is skipped unless --force. A failed
+    and images (and with its .srt, .cover.jpg and the same logo) is skipped unless --force. A failed
     video does not stop the others; a table of rendered, skipped and failed videos is
     printed at the end, and the exit status is 1 if any failed. Scripts that would write
     the same video (script.v1.json and script.v01.json) are not rendered and are
     reported as failed.
     """
+    options = LogoOptions(logo, logo_corner, logo_opacity)
+    if logo is not None:
+        try:
+            check_logo(logo)
+        except ImageCheckError as e:
+            raise _fail(str(e)) from e
     scanned = scan(folder)
     if not scanned.order:
         raise _fail(f"No product.json with a script.json or script.vN.json under {folder}.")
@@ -730,7 +828,7 @@ def batch(
     found = scanned.jobs
     todo: list[Job] = []
     for job in found:
-        if not force and is_up_to_date(job, aspect):
+        if not force and is_up_to_date(job, aspect, options):
             logger.info("Up to date: %s", job.out)
             outcomes[job] = _Outcome(job, "skipped", "up to date")
         else:
@@ -740,7 +838,7 @@ def batch(
     )
     if todo:
         with ThreadPoolExecutor(max_workers=jobs) as pool:
-            done = pool.map(lambda job: _render_job(job, aspect, not no_cache), todo)
+            done = pool.map(lambda job: _render_job(job, aspect, not no_cache, options), todo)
             for outcome in done:
                 outcomes[outcome.job] = outcome
                 if outcome.status == "rendered":
@@ -763,6 +861,9 @@ def make(
     rate: RateOpt = None,
     aspect: AspectOpt = Aspect.PORTRAIT,
     no_cache: NoCacheOpt = False,
+    logo: LogoOpt = None,
+    logo_corner: LogoCornerOpt = None,
+    logo_opacity: LogoOpacityOpt = None,
 ) -> None:
     """Script + render in one go (no review step).
 
@@ -771,6 +872,7 @@ def make(
     """
     _check_video_out(out)
     product, images = _load_product(brief)
+    brand = _load_logo(product, brief, LogoOptions(logo, logo_corner, logo_opacity))
     generated = _write_script(product, brief.with_name("script.json"))
     generated = _override_voice(generated, voice, rate)
     _render(
@@ -781,6 +883,7 @@ def make(
         keep_work=False,
         aspect=aspect,
         use_cache=not no_cache,
+        logo=brand,
     )
 
 

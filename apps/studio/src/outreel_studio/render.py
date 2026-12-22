@@ -9,6 +9,7 @@ from pathlib import Path
 from . import ffmpeg, subtitles, tts, visuals
 from .images import check_images
 from .layout import Aspect, layout_for
+from .logo import Logo, PlacedLogo, place_logo
 from .models import Script
 from .settings import StudioSettings, check_font
 from .voicecache import VoiceCache
@@ -42,9 +43,18 @@ def cover_path(out: Path) -> Path:
     return out.with_suffix(".cover.jpg")
 
 
-def _burn_filter(ass: str, fonts_dir: Path) -> str:
-    """The ffmpeg video filter that draws an ASS file of the work folder on the picture."""
-    return f"ass={ass}:fontsdir={ffmpeg.filter_value(fonts_dir.as_posix())}"
+def _burn_filter(ass: str, fonts_dir: Path, logo: PlacedLogo | None) -> str:
+    """The ffmpeg video filter that draws the logo and an ASS file on the picture.
+
+    Args:
+        ass: Name of the ASS file in the work folder.
+        fonts_dir: Folder libass searches for fonts.
+        logo: The logo, a file in the work folder, if there is one.
+    """
+    text = f"ass={ass}:fontsdir={ffmpeg.filter_value(fonts_dir.as_posix())}"
+    if logo is None:
+        return text
+    return f"null[v];movie={logo.file.name}[logo];[v][logo]overlay={logo.x}:{logo.y},{text}"
 
 
 def render(
@@ -56,6 +66,7 @@ def render(
     settings: StudioSettings | None = None,
     aspect: Aspect = Aspect.PORTRAIT,
     use_cache: bool = True,
+    logo: Logo | None = None,
 ) -> Path:
     """Renders a script into an MP4 of the given aspect ratio (vertical 9:16 by default).
 
@@ -77,13 +88,15 @@ def render(
         aspect: Output aspect ratio: 9:16 (1080x1920), 1:1 (1080x1080) or 16:9 (1920x1080).
         use_cache: Reuse and store each scene's voiceover in the voiceover cache
             (``settings.resolved_cache_dir()``); ``False`` speaks every scene.
+        logo: Optional brand logo, drawn over the video and the cover for their whole
+            length. Its fingerprint is stored as the MP4's ``comment`` metadata.
 
     Returns:
         The path of the rendered video.
 
     Raises:
-        ValueError: The script does not fit the images, or an image is missing or
-            unreadable (``outreel_studio.images.ImageCheckError``).
+        ValueError: The script does not fit the images, or an image or the logo is
+            missing or unreadable (``outreel_studio.images.ImageCheckError``).
         RuntimeError: ffmpeg failed.
     """
     script.check_images(len(images))
@@ -96,6 +109,7 @@ def render(
     work = out.with_suffix("").with_name(out.stem + "_work")
     work.mkdir(parents=True, exist_ok=True)
     try:
+        placed = place_logo(logo, layout, work / "logo.png") if logo is not None else None
         logger.info("1/4 Voiceover…")
         cache = VoiceCache(settings.resolved_cache_dir()) if use_cache else None
         _voice_track, scene_audio, words = tts.synthesize(
@@ -126,7 +140,10 @@ def render(
         cover = work / "cover.jpg"
         subtitles.write_cover_ass(headlines[0], work / "cover.ass", settings.subtitle_font, layout)
         visuals.make_cover(
-            frames[script.scenes[0].image], _burn_filter("cover.ass", fonts_dir), cover, cwd=work
+            frames[script.scenes[0].image],
+            _burn_filter("cover.ass", fonts_dir, placed),
+            cover,
+            cwd=work,
         )
 
         srt = srt_path(out)
@@ -150,9 +167,11 @@ def render(
             ]
         else:
             args += ["-map", "0:v", "-map", "1:a"]
+        if logo is not None:
+            args += ["-metadata", f"comment={logo.fingerprint()}"]
         args += [
             "-vf",
-            f"{_burn_filter('subs.ass', fonts_dir)},format=yuv420p",
+            f"{_burn_filter('subs.ass', fonts_dir, placed)},format=yuv420p",
             "-c:v",
             "libx264",
             "-preset",

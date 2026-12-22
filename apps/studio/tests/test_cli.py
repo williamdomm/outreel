@@ -20,7 +20,8 @@ from typer.testing import CliRunner
 from outreel_llm import LLM, NoProviderAvailable
 from outreel_studio import cli, ffmpeg, tts
 from outreel_studio import render as render_module
-from outreel_studio.layout import Aspect
+from outreel_studio.layout import Aspect, LogoCorner
+from outreel_studio.logo import Logo
 from outreel_studio.models import Product, Script
 from outreel_studio.scriptgen import generate_script, generate_variants
 from outreel_studio.tts import SceneAudio, Word
@@ -75,6 +76,7 @@ def renders(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
         keep_work: bool,
         aspect: Aspect,
         use_cache: bool,
+        logo: Logo | None,
     ) -> Path:
         script.check_images(len(images))
         calls.append(
@@ -86,6 +88,7 @@ def renders(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
                 "keep": keep_work,
                 "aspect": aspect,
                 "cache": use_cache,
+                "logo": logo,
             }
         )
         return out
@@ -890,3 +893,46 @@ def test_version_prints_the_installed_version(monkeypatch: pytest.MonkeyPatch) -
     assert result.exit_code == 0
     version = importlib.metadata.version("outreel-studio")
     assert result.output.strip() == f"outreel-studio {version}"
+
+
+def _brand(path: Path) -> Path:
+    Image.new("RGBA", (300, 80), (0, 0, 255, 128)).save(path)
+    return path
+
+
+def test_render_logo_from_the_brief_and_from_options(
+    brief: Path, tmp_path: Path, renders: list[dict[str, Any]]
+) -> None:
+    script = _script_file(brief.parent)
+    own = _brand(brief.parent / "own.png")
+    data = json.loads(brief.read_text(encoding="utf-8"))
+    data |= {"logo": "own.png", "logo_corner": "bottom-right", "logo_opacity": 0.5}
+    brief.write_text(json.dumps(data), encoding="utf-8")
+    other = _brand(tmp_path / "other.png")
+
+    base = ["render", str(brief), str(script)]
+    assert runner.invoke(cli.app, base).exit_code == 0
+    args = [*base, "--logo", str(other), "--logo-corner", "top-left", "--logo-opacity", "1"]
+    assert runner.invoke(cli.app, args).exit_code == 0
+    assert [c["logo"] for c in renders] == [
+        Logo(own.resolve(), LogoCorner.BOTTOM_RIGHT, 0.5),
+        Logo(other.resolve(), LogoCorner.TOP_LEFT, 1.0),
+    ]
+
+
+def test_bad_logo_stops_make_before_the_llm(monkeypatch: pytest.MonkeyPatch, brief: Path) -> None:
+    def unreachable(product: Product) -> Script:
+        raise AssertionError("the LLM must not be called")
+
+    monkeypatch.setattr(cli, "generate_script", unreachable)
+    result = runner.invoke(cli.app, ["make", str(brief), "--logo", "missing.png"])
+    assert result.exit_code == 1
+    assert "Logo cannot be used:" in result.stderr
+
+
+@pytest.mark.parametrize("args", [["--logo-opacity", "0"], ["--logo-corner", "middle"]])
+def test_logo_usage_errors(brief: Path, renders: list[dict[str, Any]], args: list[str]) -> None:
+    script = _script_file(brief.parent)
+    result = runner.invoke(cli.app, ["render", str(brief), str(script), *args])
+    assert result.exit_code == 2
+    assert renders == []

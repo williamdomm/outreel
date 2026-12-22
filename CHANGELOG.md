@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - `outreel-studio render`, `make` and `batch` write a cover image `<name>.cover.jpg` next to every video, for use as the platform thumbnail (FR-S21): the first scene's photo with its headline, at the video's full size and in the same layout and font. `render` and `make` print `Cover: <path>`; `batch` renders a video again when its cover is missing (so videos made before this change are rendered once more).
+- Optional brand logo on the video and the cover (FR-S22): `logo`, `logo_corner` and `logo_opacity` in `product.json`, or `--logo`, `--logo-corner` and `--logo-opacity` on `outreel-studio render`, `make` and `batch`. It sits above the headline or below the subtitles at every aspect ratio, is checked before any work, and `batch` renders a video again when the logo settings change. The logo fields are not sent to the LLM.
 
 ### Fixed
 

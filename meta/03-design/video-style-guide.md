@@ -37,8 +37,13 @@ The shorter canvases keep the same bands with smaller text and margins (platform
 | Product centre (px from top) | 768 | 535 | 535 |
 | Subtitle band (px from top) | 1261–1360 | 942–1020 | 942–1020 |
 | Side text margin | 60 | 50 | 80 |
+| Logo strip, top corners (px from top) | 28–104 | 12–44 | 12–44 |
+| Logo strip, bottom corners (px from top) | 1390–1490 | 1028–1064 | 1028–1064 |
+| Logo max width | 360 | 300 | 300 |
 
 Band edges count one line of text as 1.15 × the font size. A tall photo fills the product box height; a wide one its width; the tallest product leaves at least 30 px to either text band (tested in `test_layout.py`).
+
+A logo keeps its proportions, sits at the side text margin, is centred in its strip and is drawn at 85 % opacity by default. Headlines of several lines grow down and subtitles grow up, so neither reaches a logo strip.
 
 Background: the same photo, cover-fitted to the canvas, Gaussian blur 40, brightness 55%.
 
