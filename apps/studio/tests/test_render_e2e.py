@@ -275,3 +275,24 @@ def test_render_with_client_footage(
     with wave.open(str(sound)) as wav:
         samples = array("h", wav.readframes(wav.getnframes()))
     assert max(map(abs, samples)) < 1000
+
+
+def test_render_refuses_to_replace_a_source(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, images: list[Path]
+) -> None:
+    """Checked in `render` itself, so every caller is covered, also through a link."""
+
+    def unreachable(*_args: object, **_kw: object) -> None:
+        raise AssertionError("no work may start")
+
+    monkeypatch.setattr(tts, "synthesize", unreachable)
+    script = Script(title="Bottle", scenes=[Scene(text="Cold", image=0)])
+    link = tmp_path / "link.mp4"
+    link.symlink_to(images[0])
+    before = images[0].read_bytes()
+    for out in (images[0], link):
+        with pytest.raises(ValueError, match="would overwrite its own source"):
+            render(script, images, out)
+    with pytest.raises(ValueError, match="would overwrite its own source"):
+        render(script, images, images[1], music=images[1])
+    assert images[0].read_bytes() == before

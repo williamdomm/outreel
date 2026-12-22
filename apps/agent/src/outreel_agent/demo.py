@@ -19,7 +19,7 @@ from outreel_llm import LLM
 from outreel_studio.footage import check_media
 from outreel_studio.logo import LogoOptions, check_logo
 from outreel_studio.models import Product, Script
-from outreel_studio.render import render
+from outreel_studio.render import check_output, render
 from outreel_studio.scriptgen import generate_script
 from outreel_studio.webpage import download_images
 
@@ -167,12 +167,13 @@ def _check_images(brief: Product, folder: Path) -> list[Path]:
     """Checks the brief's photos and clips and returns their paths.
 
     Raises:
-        DemoError: One is missing or unreadable.
+        DemoError: One is missing or unreadable, or the demo video would overwrite it.
     """
     images = [(folder / name).resolve() for name in brief.images]
     try:
         for warning in check_media(images):
             logger.warning(warning)
+        check_output(folder / VIDEO, images)
     except ValueError as exc:
         raise DemoError(str(exc)) from exc
     return images

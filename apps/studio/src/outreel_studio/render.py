@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import shutil
+from collections.abc import Iterable
 from pathlib import Path
 
 from . import ffmpeg, subtitles, tts, visuals
@@ -41,6 +42,47 @@ def cover_path(out: Path) -> Path:
         ``video.v1.cover.jpg``).
     """
     return out.with_suffix(".cover.jpg")
+
+
+def _part_path(out: Path) -> Path:
+    """Where ffmpeg writes the video before it replaces ``out``."""
+    return out.with_name(f"{out.stem}.part{out.suffix}")
+
+
+def _work_path(out: Path) -> Path:
+    """The folder for a render's intermediate files, removed when it ends."""
+    return out.with_suffix("").with_name(out.stem + "_work")
+
+
+def _same_file(a: Path, b: Path) -> bool:
+    """Whether two paths name one existing file, also through links or other letter case."""
+    try:
+        return a.samefile(b)
+    except OSError:
+        return False
+
+
+def check_output(out: Path, sources: Iterable[Path]) -> None:
+    """Refuses an output name whose render would replace or delete one of its source files.
+
+    Args:
+        out: Destination video.
+        sources: The photos, clips and other files the video is made from.
+
+    Raises:
+        ValueError: A source is the video itself, its cover or its ``.part`` file, or is in
+            its ``_work`` folder.
+    """
+    written = (out, cover_path(out), _part_path(out))
+    work = _work_path(out)
+    for source in sources:
+        if any(_same_file(source, path) for path in written) or any(
+            _same_file(parent, work) for parent in source.absolute().parents
+        ):
+            raise ValueError(
+                f"rendering {out} would overwrite its own source {source}; rename the source "
+                "file or choose another output name"
+            )
 
 
 def _burn_filter(ass: str, fonts_dir: Path, logo: PlacedLogo | None) -> str:
@@ -96,18 +138,21 @@ def render(
         The path of the rendered video.
 
     Raises:
-        ValueError: The script does not fit the images, or an image or the logo is
-            missing or unreadable (``outreel_studio.images.ImageCheckError``).
+        ValueError: The script does not fit the images, rendering would overwrite a source
+            file (`check_output`), or an image or the logo is missing or unreadable
+            (``outreel_studio.images.ImageCheckError``).
         RuntimeError: ffmpeg failed.
     """
     script.check_images(len(images))
+    extras = [music, logo.path if logo is not None else None]
+    check_output(out, [*images, *(path for path in extras if path is not None)])
     check_media(images)  # warnings for small images are the caller's to show
     settings = settings if settings is not None else StudioSettings()
     fonts_dir = settings.resolved_fonts_dir()
     check_font(fonts_dir, settings.subtitle_font)
     layout = layout_for(aspect)
     logger.debug("Aspect %s: %dx%d", aspect.value, layout.width, layout.height)
-    work = out.with_suffix("").with_name(out.stem + "_work")
+    work = _work_path(out)
     work.mkdir(parents=True, exist_ok=True)
     try:
         placed = place_logo(logo, layout, work / "logo.png") if logo is not None else None
@@ -161,7 +206,7 @@ def render(
 
         logger.info("4/4 Final render…")
         total = sum(a.duration for a in scene_audio)
-        partial = out.with_name(f"{out.stem}.part{out.suffix}")
+        partial = _part_path(out)
         args = ["-f", "concat", "-safe", "0", "-i", "clips.txt", "-i", "voice.wav"]
         if music:
             fade_at = max(0.0, total - 1.5)

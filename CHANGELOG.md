@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- `outreel-studio render`, `make` and `batch` and `outreel-agent demo` refuse to render over one of their own source files: a client clip named `video.mp4` was replaced by the finished video.
+
 ## [0.5.0] - 2026-12-22
 
 ### Added

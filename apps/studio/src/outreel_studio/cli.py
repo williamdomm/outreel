@@ -24,7 +24,7 @@ from outreel_llm import ConfigError, LLMError, LogLevel, configure_logging, echo
 from outreel_llm.settings import SettingsError, load_settings
 
 from . import ffmpeg, webpage
-from .batch import Job, is_up_to_date, scan
+from .batch import Job, inputs, is_up_to_date, scan
 from .briefgen import generate_brief
 from .footage import check_media, describe_clip, is_clip
 from .images import ImageCheckError
@@ -34,7 +34,7 @@ from .models import Product, Script
 from .music import MusicError, pick_music
 from .plan import plan_scenes
 from .platforms import Platform, length_warning, pick_aspect
-from .render import cover_path, render, srt_path
+from .render import check_output, cover_path, render, srt_path
 from .scriptgen import MAX_VARIANTS, generate_script, generate_variants
 from .voices import Gender, VoiceListError, fetch_voices, filter_voices
 
@@ -327,6 +327,21 @@ def _check_video_out(out: Path | None) -> None:
     """
     if out is not None and out.suffix and out.suffix.lower() != ".mp4":
         raise _fail(f"-o {out}: the video is always MP4; use a .mp4 name or none.")
+
+
+def _check_sources(
+    out: Path, images: list[Path], music: Path | None = None, logo: Logo | None = None
+) -> None:
+    """Stops ``render`` and ``make`` before any work when the video would replace a source.
+
+    Raises:
+        typer.Exit: See `outreel_studio.render.check_output` (status 1).
+    """
+    extras = [music, logo.path if logo is not None else None]
+    try:
+        check_output(out, [*images, *(path for path in extras if path is not None)])
+    except ValueError as e:
+        raise _fail(str(e)) from e
 
 
 def _warn_length(out: Path, platform: Platform | None) -> None:
@@ -706,6 +721,8 @@ def render_cmd(
     product, images = _load_product(brief)
     brand = _load_logo(product, brief, LogoOptions(logo, logo_corner, logo_opacity))
     track = _load_music(music, product)
+    video = out or brief.with_name("video.mp4")
+    _check_sources(video, images, track, brand)
     try:
         loaded = Script.load(script)
     except UnicodeDecodeError as e:
@@ -716,7 +733,6 @@ def render_cmd(
     if dry_run:
         _show_plan(loaded, images, pick_aspect(aspect, platform), platform)
         return
-    video = out or brief.with_name("video.mp4")
     _render(
         loaded,
         images,
@@ -888,6 +904,12 @@ def batch(
     found = scanned.jobs
     todo: list[Job] = []
     for job in found:
+        try:
+            check_output(job.out, inputs(job))
+        except ValueError as e:
+            logger.error("Failed %s: %s", job.script, e)
+            outcomes[job] = _Outcome(job, "failed", str(e))
+            continue
         if not force and is_up_to_date(job, wanted, options):
             logger.info("Up to date: %s", job.out)
             _warn_length(job.out, platform)
@@ -937,9 +959,10 @@ def make(
     product, images = _load_product(brief)
     brand = _load_logo(product, brief, LogoOptions(logo, logo_corner, logo_opacity))
     track = _load_music(music, product)
+    video = out or brief.with_name("video.mp4")
+    _check_sources(video, images, track, brand)
     generated = _write_script(product, brief.with_name("script.json"))
     generated = _override_voice(generated, voice, rate)
-    video = out or brief.with_name("video.mp4")
     _render(
         generated,
         images,

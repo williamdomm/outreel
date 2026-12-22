@@ -1067,3 +1067,31 @@ def test_unreadable_clip_stops_make_before_the_llm(
     result = runner.invoke(cli.app, ["make", str(brief)])
     assert result.exit_code == 1
     assert "use.mov: not a video ffmpeg can read" in result.stderr
+
+
+@pytest.mark.parametrize("name", ["video.mp4", "VIDEO.MP4", "video.part.mp4", "video_work/a.mp4"])
+def test_output_must_not_replace_client_footage(
+    monkeypatch: pytest.MonkeyPatch, brief: Path, write_clip: Callable[..., Path], name: str
+) -> None:
+    """The real renderer is behind both commands; neither a voice nor an LLM is asked."""
+
+    def unreachable(*_args: object, **_kw: object) -> None:
+        raise AssertionError("no work may start")
+
+    monkeypatch.setattr(cli, "generate_script", unreachable)
+    monkeypatch.setattr(tts, "synthesize", unreachable)
+    clip = brief.parent / name
+    clip.parent.mkdir(exist_ok=True)
+    write_clip(clip)
+    if name == "VIDEO.MP4" and not (brief.parent / "video.mp4").exists():
+        pytest.skip("file names are case-sensitive here")
+    before = clip.read_bytes()
+    _write_brief(brief, [*IMAGES[:3], name])
+    path = _script_file(brief.parent)
+    out = ["-o", str(brief.parent / "video.mp4")]
+    for command in (["render", str(brief), str(path)], ["make", str(brief)]):
+        for args in (command, command + out):
+            result = runner.invoke(cli.app, args)
+            assert result.exit_code == 1
+            assert "would overwrite its own source" in result.stderr
+    assert clip.read_bytes() == before

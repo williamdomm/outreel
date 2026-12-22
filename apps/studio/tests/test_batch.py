@@ -528,3 +528,26 @@ def test_batch_with_client_footage(
     assert result.exit_code == 1
     assert "use.mp4: not a video ffmpeg can read" in result.stdout
     assert len(renders) == 1
+
+
+@pytest.mark.parametrize("force", [[], ["--force"]])
+def test_batch_keeps_a_clip_named_like_the_output(
+    tmp_path: Path,
+    renders: list[dict[str, Any]],
+    write_clip: Callable[..., Path],
+    force: list[str],
+) -> None:
+    """The clip is not taken for a finished video, and other jobs still run."""
+    brief = _product(tmp_path / "p", ("script.json", "script.v1.json"))
+    clip = write_clip(brief.parent / "video.mp4")
+    before = clip.read_bytes()
+    images = [*IMAGES[:3], clip.name]
+    brief.write_text(
+        json.dumps({"name": "Bottle", "description": "Cold.", "images": images}), encoding="utf-8"
+    )
+    result = runner.invoke(cli.app, ["batch", str(tmp_path), *force])
+    assert result.exit_code == 1
+    assert "would overwrite its own source" in result.stdout
+    assert "Rendered 1, skipped 0, failed 1." in result.stdout
+    assert [call["out"].name for call in renders] == ["video.v1.mp4"]
+    assert clip.read_bytes() == before
