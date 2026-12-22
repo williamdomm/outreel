@@ -1,6 +1,7 @@
 """Command line: ``outreel-agent leads``, the draft review queue and the suppression list.
 
-``enrich`` reads the public website of new leads and ``qualify`` applies the lead rules.
+``enrich`` reads the public website of new leads and ``qualify`` applies the lead rules;
+``score`` ranks the qualified ones with the LLM.
 ``draft``, ``review``, ``approve``, ``reject`` and ``edit`` write intro messages and let the
 operator decide on each one; ``unsubscribe`` and ``suppressions list`` keep the addresses and
 domains that are never contacted. Nothing is sent from here.
@@ -12,6 +13,7 @@ from __future__ import annotations
 
 import importlib.metadata
 import logging
+from enum import StrEnum
 from pathlib import Path
 from typing import Annotated
 
@@ -31,6 +33,7 @@ from .enrich import read_site
 from .importer import CsvFormatError, import_csv
 from .leads import TRANSITIONS, LeadState
 from .qualify import parse_niches, qualify
+from .score import score_lead
 from .settings import AgentSettings
 from .store import (
     DraftNotFoundError,
@@ -41,9 +44,12 @@ from .store import (
     EnrichmentRecord,
     InvalidTransitionError,
     LeadNotFoundError,
+    LeadRecord,
     LeadStore,
+    ScoreRecord,
     StoreBusyError,
     SuppressedLeadError,
+    WrongStateError,
 )
 
 logger = logging.getLogger(__name__)
@@ -176,6 +182,13 @@ def import_cmd(
     )
 
 
+class LeadSort(StrEnum):
+    """Order of ``leads list``."""
+
+    ID = "id"
+    SCORE = "score"
+
+
 @leads_app.command("list")
 def list_cmd(
     ctx: typer.Context,
@@ -183,14 +196,23 @@ def list_cmd(
         LeadState | None,
         typer.Option("--state", help="Only leads in this state.", show_default=False),
     ] = None,
+    sort: Annotated[
+        LeadSort,
+        typer.Option("--sort", help="id: oldest first; score: best first, unscored leads last."),
+    ] = LeadSort.ID,
 ) -> None:
-    """Print leads as a table, oldest first."""
+    """Print leads as a table, oldest or best score first."""
     with _store(ctx) as store:
         try:
             leads = store.leads(state)
+            scores = store.scores()
         except StoreBusyError as exc:
             raise _fail(str(exc)) from exc
-    table = Table("ID", "Name", "Domain", "Email", "Niche", "State", "Added (UTC)")
+    if sort is LeadSort.SCORE:
+        leads.sort(
+            key=lambda lead: scores[lead.id].score if lead.id in scores else -1, reverse=True
+        )
+    table = Table("ID", "Name", "Domain", "Email", "Niche", "State", "Score", "Added (UTC)")
     for lead in leads:
         table.add_row(
             str(lead.id),
@@ -199,6 +221,7 @@ def list_cmd(
             Text(lead.email or ""),
             Text(lead.niche or ""),
             lead.state.value,
+            str(scores[lead.id].score) if lead.id in scores else "",
             lead.created_at.strftime(_TIME),
         )
     Console().print(table)
@@ -227,6 +250,7 @@ def show_cmd(
             lead = store.get(lead_id)
             history = store.history(lead_id)
             site = store.enrichment(lead_id)
+            score = store.scores().get(lead_id)
         except (LeadNotFoundError, StoreBusyError) as exc:
             raise _fail(str(exc)) from exc
     typer.echo(f"Lead {lead.id}: {lead.name}")
@@ -237,6 +261,9 @@ def show_cmd(
     typer.echo(f"State: {lead.state.value}")
     if site is not None:
         _print_site(site)
+    if score is not None:
+        typer.echo(f"Score: {score.score} ({score.reason})")
+        typer.echo(f"Product to demo: {score.product or '-'}")
     table = Table("When (UTC)", "From", "To", "Note")
     for entry in history:
         table.add_row(
@@ -371,6 +398,75 @@ def qualify_cmd(
         f"Qualified {len(decisions) - skipped}, skipped {skipped}."
         + (" Dry run: nothing was changed." if dry_run else "")
     )
+
+
+def _score_one(store: LeadStore, lead: LeadRecord) -> ScoreRecord:
+    """Scores one lead with the LLM and saves the result.
+
+    Raises:
+        ConfigError, LLMError: The LLM call failed.
+        WrongStateError: The lead was not enriched, or is no longer qualified.
+    """
+    site = store.enrichment(lead.id)
+    if site is None:
+        raise WrongStateError(f"Lead {lead.id} has no website data to score.")
+    result = score_lead(lead, site)
+    return store.save_score(
+        lead.id, score=result.score, reason=result.reason, product=result.product
+    )
+
+
+@app.command("score")
+def score_cmd(
+    ctx: typer.Context,
+    lead_id: Annotated[
+        int | None,
+        typer.Argument(
+            help="Lead id from `leads list`; scored again if it has a score.", show_default=False
+        ),
+    ] = None,
+    all_leads: Annotated[
+        bool, typer.Option("--all", help="Every qualified lead that has no score yet.")
+    ] = False,
+) -> None:
+    """Score qualified leads with the LLM set for lead_score and pick the product to demo.
+
+    The model sees only the stored data, without the email address. The lead stays qualified.
+    A failed LLM call stops the command; scores made before it are kept.
+    """
+    _one_or_all(lead_id, all_leads, "--all")
+    with _store(ctx) as store:
+        try:
+            if lead_id is None:
+                scored = store.scores()
+                leads = [lead for lead in store.leads(LeadState.QUALIFIED) if lead.id not in scored]
+            else:
+                leads = [store.get(lead_id)]
+                if leads[0].state is not LeadState.QUALIFIED:
+                    raise _fail(
+                        f"Lead {lead_id} is {leads[0].state.value}; "
+                        "only qualified leads can be scored."
+                    )
+            suppressions = store.suppressions()
+            done = 0
+            for lead in leads:
+                match = suppressions.reason(lead.email, lead.domain)
+                if match is not None:
+                    message = f"Lead {lead.id} is suppressed ({match} is on the suppression list)"
+                    if lead_id is not None:
+                        raise _fail(f"{message}; it must not be contacted.")
+                    logger.info("%s; not scored", message)
+                    continue
+                try:
+                    score = _score_one(store, lead)
+                except (ConfigError, LLMError) as exc:
+                    raise _fail(f"Could not score lead {lead.id}: {exc}") from exc
+                done += 1
+                typer.echo(f"Lead {lead.id} ({lead.name}): {score.score}/100, {score.reason}")
+                typer.echo(f"Product to demo: {score.product or '-'}")
+        except (LeadNotFoundError, StoreBusyError, WrongStateError) as exc:
+            raise _fail(str(exc)) from exc
+    typer.echo(f"Scored {_count(done, 'lead')}.")
 
 
 DraftId = Annotated[int, typer.Argument(help="Draft id from `review`.", show_default=False)]

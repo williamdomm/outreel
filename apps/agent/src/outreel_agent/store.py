@@ -1,6 +1,6 @@
 """The lead store: a SQLite file read and written through the SQLAlchemy 2 ORM.
 
-Five tables:
+Six tables:
 
 - ``leads``: one row per lead (public business contact data only) with its current state.
 - ``state_changes``: every state a lead has entered, with a UTC timestamp and a note. Rows
@@ -10,6 +10,7 @@ Five tables:
 - ``suppressions``: email addresses and domains that must never be contacted (FR-A3), for
   example after an unsubscribe request. A suppressed lead cannot be drafted or approved.
 - ``enrichments``: what each lead's public website says (FR-A2), one row per lead.
+- ``scores``: each lead's latest score and the product to demo (FR-A4).
 
 Missing tables are added when a store is opened, so a file from an older version is upgraded in
 place; existing tables have not changed since 0.4.0.
@@ -175,6 +176,18 @@ class Enrichment(Base):
     fetched_at: Mapped[datetime] = mapped_column(DateTime(), default=_utcnow)
 
 
+class Score(Base):
+    """A lead's latest score; scoring it again replaces the row."""
+
+    __tablename__ = "scores"
+
+    lead_id: Mapped[int] = mapped_column(ForeignKey("leads.id"), primary_key=True)
+    score: Mapped[int] = mapped_column()
+    reason: Mapped[str] = mapped_column(String(300))
+    product: Mapped[str] = mapped_column(String(200))
+    scored_at: Mapped[datetime] = mapped_column(DateTime(), default=_utcnow)
+
+
 _APPEND_ONLY_TRIGGERS = tuple(
     f"CREATE TRIGGER IF NOT EXISTS state_changes_no_{action.lower()} "
     f"BEFORE {action} ON state_changes "
@@ -273,6 +286,26 @@ class EnrichmentRecord(SiteData):
 
     lead_id: int
     fetched_at: datetime
+
+
+class ScoreRecord(BaseModel):
+    """A lead's score as read from the store.
+
+    Attributes:
+        lead_id: The lead.
+        score: 0 to 100.
+        reason: Why, in one sentence.
+        product: Name of the product to demo; empty when the site names none.
+        scored_at: When it was scored (UTC).
+    """
+
+    model_config = ConfigDict(from_attributes=True, frozen=True)
+
+    lead_id: int
+    score: int
+    reason: str
+    product: str
+    scored_at: datetime
 
 
 class SuppressionRecord(BaseModel):
@@ -428,6 +461,10 @@ class LeadNotFoundError(LookupError):
 
 class InvalidTransitionError(ValueError):
     """The pipeline does not allow a lead to move between two states."""
+
+
+class WrongStateError(ValueError):
+    """The lead is not in the state that a change to its data needs."""
 
 
 class DuplicateLeadError(ValueError):
@@ -807,6 +844,46 @@ class LeadStore:
             _log_move(*move)
         return decisions
 
+    def save_score(self, lead_id: int, *, score: int, reason: str, product: str) -> ScoreRecord:
+        """Saves a qualified lead's score, replacing an earlier one; its state stays.
+
+        Args:
+            lead_id: The lead.
+            score: 0 to 100.
+            reason: Why, in one sentence.
+            product: Name of the product to demo, or empty.
+
+        Raises:
+            LeadNotFoundError: No lead has this id.
+            WrongStateError: The lead is not ``qualified``.
+        """
+        with self._transaction() as session:
+            lead = session.get(Lead, lead_id)
+            if lead is None:
+                raise LeadNotFoundError(f"No lead with id {lead_id}.")
+            if lead.state is not LeadState.QUALIFIED:
+                raise WrongStateError(f"Lead {lead_id} is {lead.state.value}, not qualified.")
+            row = session.merge(
+                Score(
+                    lead_id=lead_id,
+                    score=score,
+                    reason=reason,
+                    product=product,
+                    scored_at=_utcnow(),
+                )
+            )
+            record = ScoreRecord.model_validate(row)
+        logger.info("Lead %d scored %d", lead_id, score)
+        return record
+
+    def scores(self) -> dict[int, ScoreRecord]:
+        """Returns the latest score of every scored lead, by lead id."""
+        with self._transaction() as session:
+            return {
+                row.lead_id: ScoreRecord.model_validate(row)
+                for row in session.scalars(select(Score))
+            }
+
     def add_draft(
         self, lead_id: int, *, subject: str, body: str, demo_path: str | None = None
     ) -> DraftRecord:
@@ -1057,6 +1134,8 @@ __all__ = [
     "LeadRecord",
     "LeadStore",
     "Qualification",
+    "Score",
+    "ScoreRecord",
     "StateChange",
     "StoreBusyError",
     "SuppressedLeadError",
@@ -1065,5 +1144,6 @@ __all__ = [
     "SuppressionList",
     "SuppressionRecord",
     "UnsubscribeResult",
+    "WrongStateError",
     "suppression_key",
 ]

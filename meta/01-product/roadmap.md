@@ -40,7 +40,7 @@ Exit criterion: 100 leads taken through the pipeline; reply rate measured.
 ## Then: "run it every day"
 
 - Rate-limited email sending with unsubscribe (FR-A8)
-- Lead scoring (FR-A4). Website enrichment (FR-A2, `outreel-agent enrich`) and rule filters (FR-A3, `outreel-agent qualify`) are done
+- Done: website enrichment, rule filters and lead scoring (FR-A2, A3, A4: `outreel-agent enrich | qualify | score`)
 
 ## Later
 

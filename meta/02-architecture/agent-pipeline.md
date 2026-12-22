@@ -1,6 +1,6 @@
 # Agent pipeline (`apps/agent`): design
 
-Status: designed; implemented are the lead store and CSV import (FR-A1 CSV part, FR-A9 store and history), website enrichment (FR-A2), the lead rules (FR-A3), intro drafting (FR-A6) and the review queue (FR-A7); the other stages are not. Requirements FR-A1…A10.
+Status: designed; implemented are the lead store and CSV import (FR-A1 CSV part, FR-A9 store and history), website enrichment (FR-A2), the lead rules (FR-A3), scoring (FR-A4), intro drafting (FR-A6) and the review queue (FR-A7); the other stages are not. Requirements FR-A1…A10.
 
 ## Shape: a pipeline, not a free-roaming agent
 
@@ -35,7 +35,7 @@ stateDiagram-v2
 | Import | CSV parser → lead store (implemented: `outreel_agent.importer`); export parsers planned | — | — |
 | Enrich | HTTP fetch, HTML parsing, product and image extraction, public contact (implemented: `outreel_agent.enrich`, `outreel-agent enrich`) | — | — |
 | Filter | Rules: niche, contact present, not seen before, not unsubscribed (implemented: `outreel_agent.qualify`, `outreel-agent qualify`, and the suppression list, `outreel-agent unsubscribe`) | — | — |
-| Score | Rank and choose the product to demo | `lead_score` | ~1–2k tokens |
+| Score | Rank and choose the product to demo (implemented: `outreel_agent.score`, `outreel-agent score`) | `lead_score` | ~1–2k tokens |
 | Demo | `outreel_studio` with a brief built from the chosen product | `video_script` | ~1.5k tokens |
 | Draft | Fixed template + 2–3 personalised sentences (implemented: `outreel_agent.drafts`, `outreel-agent draft`) | `outreach_message` | ~0.5k tokens today (CSV data only) |
 | Review | Queue the operator works through (implemented on the CLI: `review`, `approve`, `reject`, `edit`; web later) | — | — |
@@ -54,6 +54,7 @@ Implemented in `outreel_agent.store` ([ADR-0010](../adr/0010-sqlite-sqlalchemy-l
 | `state_changes` | `id`, `lead_id`, `from_state` (empty for the first entry), `to_state`, `at` (UTC), `note` | Append-only: SQLite triggers abort every `UPDATE` and `DELETE`, so the history of each lead stays auditable |
 | `drafts` | `id`, `lead_id`, `subject`, `body`, `demo_path`, `status` (`pending`, `approved`, `rejected`), `reason`, `created_at`, `updated_at` (UTC) | Only `pending` drafts can be edited, approved or rejected; approving or rejecting changes the draft and moves its lead in one transaction |
 | `enrichments` | `lead_id`, `url`, `title`, `description`, `text`, `products` (JSON), `image_urls` (JSON), `email`, `fetched_at` (UTC) | One row per enriched lead, written in the transaction that moves it to `enriched` |
+| `scores` | `lead_id`, `score`, `reason`, `product`, `scored_at` (UTC) | Latest score per lead; scoring again replaces it |
 | `suppressions` | `id`, `kind` (`email`, `domain`), `value` (unique), `reason`, `created_at` (UTC) | Never contacted: an email address is stored lower-cased, a domain normalised like a lead website; adding a value that is already there keeps the first entry |
 
 `state`, `from_state` and `to_state` hold the state names of the diagram above (`new`, `enriched`, `skipped`, `qualified`, `demoed`, `drafted`, `approved`, `rejected`, `sent`, `replied`, `won`, `lost`, `unsubscribed`), checked by a CHECK constraint. `LeadStore.transition` only allows the moves the diagram shows (`outreel_agent.leads.TRANSITIONS`) and writes the new current state and its history row in one transaction. Imported leads start in `new` with a history entry `imported from <file>`.
@@ -88,9 +89,13 @@ Still planned in the store: send results and replies.
 
 The rules are read and the moves written in one transaction. `--dry-run` prints the same decisions and changes nothing.
 
+## Scoring (FR-A4)
+
+`outreel-agent score <id>` or `--all` makes one `lead_score` call per `qualified` lead. The prompt holds the stored name, website, niche, title, description, products and up to 2,500 characters of page text; the email address is not sent. The result is a score from 0 to 100, a one-sentence reason and the product to demo. Code checks that the product is one of the stored products, or, when the site has no structured product data, that its name occurs in the stored text (it may then be empty). The reason is only instructed to stay with the data, so read it as an opinion. Scoring does not move the lead, and suppressed leads are not scored.
+
 ## Drafting and review (FR-A6, FR-A7)
 
-`outreel-agent draft <lead-id> [--demo video.mp4]` works on a lead in `new` or `demoed`. While the score and demo stages do not exist, `new → drafted` lets the operator draft for a lead picked by hand and attach a demo rendered by hand with `outreel-studio`; once those stages exist, leads will normally arrive as `demoed`.
+`outreel-agent draft <lead-id> [--demo video.mp4]` works on a lead in `new` or `demoed`. While the demo stage does not exist, `new → drafted` lets the operator draft for a lead picked by hand and attach a demo rendered by hand with `outreel-studio`; once those stages exist, leads will normally arrive as `demoed`.
 
 1. The sender must be set before any paid call: `OUTREEL_SENDER_NAME` and `OUTREEL_SENDER_ADDRESS` (a postal address on one line, which CAN-SPAM asks for), from the environment or `.env`.
 2. One `LLM.generate("outreach_message", ..., output_type=IntroDraft)` call gets a subject (one line), an opening line and 2–3 sentences. The prompt holds the lead's name, website and niche and whether a demo is attached; the email address and demo path are not sent. The instructions forbid invented facts, numbers or offers and tell the model to treat lead data as data.
