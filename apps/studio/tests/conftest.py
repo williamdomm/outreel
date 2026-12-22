@@ -12,6 +12,7 @@ from pydantic_ai.messages import ModelMessage, ModelResponse, ToolCallPart
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 
 from outreel_llm import LLM
+from outreel_studio import ffmpeg
 
 KEY_VARS = ("OPENROUTER_API_KEY", "ANTHROPIC_API_KEY", "DEEPSEEK_API_KEY")
 
@@ -34,6 +35,17 @@ def clean_env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     work = tmp_path / "cwd"
     work.mkdir()
     monkeypatch.chdir(work)
+
+
+@pytest.fixture
+def write_tone() -> Callable[[Path], Path]:
+    """Writes a 0.2 s sine tone in the format of the file's suffix; returns the path."""
+
+    def write(path: Path) -> Path:
+        ffmpeg.run(["-f", "lavfi", "-i", "sine=duration=0.2", str(path)])
+        return path
+
+    return write
 
 
 REPO_CONFIG = Path(__file__).resolve().parents[3] / "config" / "llm.toml"

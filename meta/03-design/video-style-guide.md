@@ -90,4 +90,4 @@ Sizes are in ASS script pixels: `PlayResX` / `PlayResY` are set to the canvas si
 
 ## Audio
 
-Music (optional) at 12% volume under the voice, 1.5 s fade-out at the end.
+Music (optional) at 12% volume under the voice, 1.5 s fade-out at the end. A short track repeats.

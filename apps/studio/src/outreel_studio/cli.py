@@ -30,6 +30,7 @@ from .images import ImageCheckError, check_images
 from .layout import Aspect, LogoCorner, layout_for
 from .logo import Logo, LogoOptions, check_logo
 from .models import Product, Script
+from .music import MusicError, pick_music
 from .plan import plan_scenes
 from .platforms import Platform, length_warning, pick_aspect
 from .render import cover_path, render, srt_path
@@ -47,7 +48,13 @@ app = typer.Typer(
 
 BriefArg = Annotated[Path, typer.Argument(help="product.json", show_default=False)]
 MusicOpt = Annotated[
-    Path | None, typer.Option("--music", help="Background music you have the rights to.")
+    Path | None,
+    typer.Option(
+        "--music",
+        help="Background music you have the rights to: a file, or a folder from which each "
+        "product always gets the same track.",
+        show_default=False,
+    ),
 ]
 
 # The rate format Edge TTS accepts (edge_tts.config.TTSConfig): a sign, digits, a percent sign.
@@ -271,6 +278,19 @@ def _load_logo(product: Product, brief: Path, options: LogoOptions) -> Logo | No
     try:
         return _find_logo(product, brief, options)
     except ImageCheckError as e:
+        raise _fail(str(e)) from e
+
+
+def _load_music(music: Path | None, product: Product) -> Path | None:
+    """Picks the ``--music`` track for a product and checks it.
+
+    Raises:
+        typer.Exit: The file or folder is missing, the folder has no tracks, or the track
+            cannot be read (status 1).
+    """
+    try:
+        return pick_music(music, product.name) if music is not None else None
+    except MusicError as e:
         raise _fail(str(e)) from e
 
 
@@ -679,6 +699,7 @@ def render_cmd(
     _check_video_out(out)
     product, images = _load_product(brief)
     brand = _load_logo(product, brief, LogoOptions(logo, logo_corner, logo_opacity))
+    track = _load_music(music, product)
     try:
         loaded = Script.load(script)
     except UnicodeDecodeError as e:
@@ -694,7 +715,7 @@ def render_cmd(
         loaded,
         images,
         video,
-        music,
+        track,
         keep_work,
         pick_aspect(aspect, platform),
         use_cache=not no_cache,
@@ -909,6 +930,7 @@ def make(
     _check_video_out(out)
     product, images = _load_product(brief)
     brand = _load_logo(product, brief, LogoOptions(logo, logo_corner, logo_opacity))
+    track = _load_music(music, product)
     generated = _write_script(product, brief.with_name("script.json"))
     generated = _override_voice(generated, voice, rate)
     video = out or brief.with_name("video.mp4")
@@ -916,7 +938,7 @@ def make(
         generated,
         images,
         video,
-        music,
+        track,
         keep_work=False,
         aspect=pick_aspect(aspect, platform),
         use_cache=not no_cache,

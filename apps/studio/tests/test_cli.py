@@ -283,9 +283,11 @@ def test_make_with_invalid_config(brief: Path, tmp_path: Path) -> None:
     assert not brief.with_name("video.mp4").exists()
 
 
-def test_render(brief: Path, renders: list[dict[str, Any]]) -> None:
+def test_render(
+    brief: Path, renders: list[dict[str, Any]], write_tone: Callable[[Path], Path]
+) -> None:
     script = _script_file(brief.parent)
-    music = brief.parent / "track.mp3"
+    music = write_tone(brief.parent / "track.mp3")
     result = runner.invoke(
         cli.app,
         ["render", str(brief), str(script), "--music", str(music), "--keep-work"],
@@ -305,6 +307,50 @@ def test_render(brief: Path, renders: list[dict[str, Any]]) -> None:
     )
     caption = Script.load(DEMO / "script.json").caption
     assert post.read_text(encoding="utf-8") == f"{caption}\n\n#a #bc\n"
+
+
+def test_render_music_folder(
+    brief: Path,
+    tmp_path: Path,
+    renders: list[dict[str, Any]],
+    caplog: pytest.LogCaptureFixture,
+    write_tone: Callable[[Path], Path],
+) -> None:
+    script = _script_file(brief.parent)
+    folder = tmp_path / "music"
+    folder.mkdir()
+    tracks = [write_tone(folder / name) for name in ("a.wav", "b.wav", "c.wav")]
+    caplog.set_level("INFO", logger="outreel_studio.music")
+    for _ in range(2):
+        args = ["render", str(brief), str(script), "--music", str(folder)]
+        result = runner.invoke(cli.app, args)
+        assert result.exit_code == 0, result.output
+    first, second = (call["music"] for call in renders)
+    assert first == second
+    assert first in tracks
+    assert f"Music for Bottle: {first} (1 of 3 tracks)" in caplog.text
+
+
+@pytest.mark.parametrize("command", ["render", "dry-run", "make"])
+def test_unreadable_music_stops_before_any_work(
+    monkeypatch: pytest.MonkeyPatch, brief: Path, renders: list[dict[str, Any]], command: str
+) -> None:
+    def unreachable(product: Product) -> Script:
+        raise AssertionError("the LLM must not be called")
+
+    monkeypatch.setattr(cli, "generate_script", unreachable)
+    script = _script_file(brief.parent)
+    music = brief.parent / "track.mp3"
+    music.write_bytes(b"not music")
+    args = {
+        "render": ["render", str(brief), str(script)],
+        "dry-run": ["render", str(brief), str(script), "--dry-run"],
+        "make": ["make", str(brief)],
+    }[command]
+    result = runner.invoke(cli.app, [*args, "--music", str(music)])
+    assert result.exit_code == 1
+    assert result.stderr == f"Music {music} has no audio ffmpeg can read.\n"
+    assert not renders
 
 
 def test_render_out_option(brief: Path, tmp_path: Path, renders: list[dict[str, Any]]) -> None:
