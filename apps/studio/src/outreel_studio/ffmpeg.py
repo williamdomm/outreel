@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import subprocess
 from dataclasses import dataclass
+from fractions import Fraction
 from pathlib import Path
 
 import imageio_ffmpeg
@@ -68,7 +69,7 @@ class VideoInfo:
 
     Attributes:
         size: ``(width, height)``.
-        seconds: Length.
+        seconds: Length of the file: that of its longest stream, which may be the sound.
     """
 
     size: tuple[int, int]
@@ -103,6 +104,37 @@ def video_size(path: Path) -> tuple[int, int] | None:
     """The frame size of a video, or ``None`` when :func:`video_info` cannot read it."""
     info = video_info(path)
     return info.size if info is not None else None
+
+
+def video_stream_seconds(path: Path) -> float | None:
+    """Measures the video stream of a file, whose sound may be longer, without decoding it.
+
+    Args:
+        path: The video file; read to its end.
+
+    Returns:
+        The time from the first frame's start to the last frame's end, or ``None`` when
+        ffmpeg cannot read the file or it holds no frames.
+    """
+    cmd = [FFMPEG, "-hide_banner", "-loglevel", "error", "-i", str(path)]
+    cmd += ["-map", "0:v:0", "-c", "copy", "-f", "framecrc", "-"]
+    result = subprocess.run(
+        cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", check=False
+    )
+    if result.returncode != 0:
+        logger.debug("Cannot measure %s: %s", path, result.stderr.strip())
+        return None
+    base = Fraction(0)
+    spans: list[tuple[int, int]] = []
+    for line in result.stdout.splitlines():
+        if line.startswith("#tb 0:"):
+            base = Fraction(line.removeprefix("#tb 0:").strip())
+        elif not line.startswith("#"):
+            _stream, _dts, pts, length, *_rest = line.split(",")
+            spans.append((int(pts), int(pts) + int(length)))
+    if not spans:
+        return None
+    return float((max(end for _, end in spans) - min(start for start, _ in spans)) * base)
 
 
 def video_comment(path: Path) -> str | None:

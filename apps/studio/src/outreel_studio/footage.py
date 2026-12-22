@@ -95,9 +95,10 @@ def describe_clip(path: Path, seconds: float) -> str:
 
     Returns:
         E.g. ``"clip, 2.0 s, looped"`` or ``"clip, 9.5 s, trimmed"``; just ``"clip"``
-        when the file does not say how long it is.
+        when its length cannot be read. The length is that of the picture: a scene drops
+        the clip's sound, so longer sound does not count.
     """
-    info = ffmpeg.video_info(path)
-    if info is None or info.seconds <= 0:
+    length = ffmpeg.video_stream_seconds(path)
+    if not length:
         return "clip"
-    return f"clip, {info.seconds:.1f} s, {'looped' if info.seconds < seconds else 'trimmed'}"
+    return f"clip, {length:.1f} s, {'looped' if length < seconds else 'trimmed'}"

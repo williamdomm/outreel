@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - `outreel-studio render`, `make` and `batch` and `outreel-agent demo` refuse to render over one of their own source files: a client clip named `video.mp4` was replaced by the finished video.
+- `outreel-studio render --dry-run` states the length of a clip's picture, not of the file, so a clip whose sound is longer is no longer called trimmed when it loops.
 
 ## [0.5.0] - 2026-12-22
 

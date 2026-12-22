@@ -78,6 +78,21 @@ def test_describe_clip(tmp_path: Path, write_clip: WriteClip) -> None:
     assert describe_clip(tmp_path / "gone.mp4", 1.0) == "clip"
 
 
+@pytest.mark.parametrize("suffix", [".mp4", ".webm"])
+def test_describe_clip_ignores_longer_sound(
+    tmp_path: Path, write_clip: WriteClip, suffix: str
+) -> None:
+    """1 s of picture with 4 s of sound loops in a 3.6 s scene, as `make_footage_clip` does."""
+    clip = write_clip(tmp_path / f"a{suffix}")
+    long = tmp_path / f"long{suffix}"
+    sound = ["-f", "lavfi", "-i", "sine=duration=4"]
+    ffmpeg.run(["-i", str(clip), *sound, "-map", "0:v", "-map", "1:a", "-c:v", "copy", str(long)])
+    info = ffmpeg.video_info(long)
+    assert info is not None
+    assert info.seconds == pytest.approx(4, abs=0.1)
+    assert describe_clip(long, 3.6) == "clip, 1.0 s, looped"
+
+
 def test_still_is_upright(tmp_path: Path, write_clip: WriteClip) -> None:
     """A phone clip stored sideways with a rotation tag gives a portrait still."""
     clip = write_clip(tmp_path / "a.mp4", size="640x400")
