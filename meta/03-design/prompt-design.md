@@ -26,6 +26,10 @@ Rules that every prompt in Outreel follows. They serve three goals: truthful out
 
 `script --variants N` (FR-S9) makes one call, not N: the model sees every variant it writes, so it can make the hooks and angles differ, and the shared brief is paid for once. The instructions are `SYSTEM` with the variant rules appended (rule 1: the common prefix stays cacheable); the prompt is the usual brief followed by `Write N variants of the script, each with a different hook and angle.` The output model fixes the count in its JSON Schema, and a validator rejects two variants whose first scene is the same text (ignoring case and spacing); either error goes back to the model once, as for any invalid output. Each variant is then checked against the product images like a single script.
 
+## Video clips
+
+When the brief lists video clips (FR-S11), the prompt names their indexes (`These are short video clips, not photos: 1, 3.`). A brief with only photos gives the same prompt as before.
+
 ## Changing a prompt
 
 Change it in code, run it on a handful of real briefs, compare against the previous version, and note what changed in the pull request. Model swaps follow the same rule: same inputs, side-by-side outputs.

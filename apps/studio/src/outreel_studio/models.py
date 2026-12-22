@@ -28,7 +28,8 @@ class Product(BaseModel):
         tone: Voice of the script.
         language: Language the script is written in.
         target_seconds: Target video length.
-        images: Product photo paths, relative to the brief file.
+        images: Product photo and video clip (``.mp4``, ``.mov``, ``.webm``) paths, relative to
+            the brief file.
         logo: Optional brand logo (a PNG with transparency), relative to the brief file;
             empty for none.
         logo_corner: Corner of the video the logo is drawn in.

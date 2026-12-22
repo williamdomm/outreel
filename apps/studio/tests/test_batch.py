@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import threading
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -504,3 +505,26 @@ def test_batch_platform_picks_the_aspect_and_warns(
     assert result.exit_code == 0, result.output
     assert renders == []
     assert "limit set for feed" in caplog.text  # skipped videos are checked too
+
+
+def test_batch_with_client_footage(
+    tmp_path: Path, renders: list[dict[str, Any]], write_clip: Callable[..., Path]
+) -> None:
+    """A clip is checked like a photo, and editing it renders the video again."""
+    brief = _product(tmp_path / "p")
+    clip = write_clip(brief.parent / "use.mp4")
+    images = [*IMAGES[:3], clip.name]
+    brief.write_text(
+        json.dumps({"name": "Bottle", "description": "Cold.", "images": images}), encoding="utf-8"
+    )
+    for path in brief.parent.iterdir():
+        _age(path, 60)
+    command = ["batch", str(tmp_path)]
+    assert "Rendered 1, skipped 0" in runner.invoke(cli.app, command).stdout
+    assert "Rendered 0, skipped 1" in runner.invoke(cli.app, command).stdout
+    clip.write_bytes(b"not a video")
+    _age(brief.parent / "video.mp4", 30)
+    result = runner.invoke(cli.app, command)
+    assert result.exit_code == 1
+    assert "use.mp4: not a video ffmpeg can read" in result.stdout
+    assert len(renders) == 1

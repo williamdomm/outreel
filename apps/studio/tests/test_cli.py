@@ -22,7 +22,7 @@ from outreel_studio import cli, ffmpeg, tts
 from outreel_studio import render as render_module
 from outreel_studio.layout import Aspect, LogoCorner
 from outreel_studio.logo import Logo
-from outreel_studio.models import Product, Script
+from outreel_studio.models import Product, Scene, Script
 from outreel_studio.platforms import PRESETS, Platform
 from outreel_studio.scriptgen import generate_script, generate_variants
 from outreel_studio.tts import SceneAudio, Word
@@ -1034,3 +1034,36 @@ def test_unknown_platform_is_a_usage_error(brief: Path, renders: list[dict[str, 
     result = runner.invoke(cli.app, ["render", str(brief), str(script), "--platform", "fax"])
     assert result.exit_code == 2
     assert renders == []
+
+
+def test_dry_run_describes_video_clips(
+    monkeypatch: pytest.MonkeyPatch,
+    brief: Path,
+    renders: list[dict[str, Any]],
+    write_clip: Callable[..., Path],
+) -> None:
+    monkeypatch.setenv("COLUMNS", "200")
+    write_clip(brief.parent / "use.mp4")  # 1 s
+    _write_brief(brief, ["a.jpg", "use.mp4"])
+    path = brief.parent / "script.json"
+    scenes = [Scene(text="Cold drinks all day long", image=1), Scene(text="Go", image=0)]
+    Script(title="t", scenes=scenes).save(path)
+    result = runner.invoke(cli.app, ["render", str(brief), str(path), "--dry-run"])
+    assert result.exit_code == 0, result.output
+    assert "use.mp4 (clip, 1.0 s, looped)" in result.stdout
+    assert " a.jpg " in result.stdout
+    assert not renders
+
+
+def test_unreadable_clip_stops_make_before_the_llm(
+    monkeypatch: pytest.MonkeyPatch, brief: Path
+) -> None:
+    def unreachable(product: Product) -> Script:
+        raise AssertionError("the LLM must not be called")
+
+    monkeypatch.setattr(cli, "generate_script", unreachable)
+    (brief.parent / "use.mov").write_bytes(b"not a video")
+    _write_brief(brief, ["a.jpg", "use.mov"])
+    result = runner.invoke(cli.app, ["make", str(brief)])
+    assert result.exit_code == 1
+    assert "use.mov: not a video ffmpeg can read" in result.stderr

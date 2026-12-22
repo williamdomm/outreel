@@ -11,6 +11,9 @@ container, codecs, size and length of the output, never how the text looks.
 from __future__ import annotations
 
 import re
+import wave
+from array import array
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -225,3 +228,50 @@ def test_render_with_a_logo(
 
     render(script, images, out, settings=settings)
     assert ffmpeg.video_comment(out) is None
+
+
+def test_render_with_client_footage(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    images: list[Path],
+    write_clip: Callable[..., Path],
+) -> None:
+    """A 1 s clip is looped in one scene, cut off in another and never heard."""
+    monkeypatch.setattr(tts, "_speak", fake_speak)
+    fonts = tmp_path / "fonts"
+    fonts.mkdir()
+    clip = write_clip(tmp_path / "use.mp4")  # red, then blue from 0.5 s
+    script = Script(
+        title="Bottle",
+        scenes=[
+            Scene(text="Cold drinks all day long", image=1, headline="Ice"),  # 1.75 s
+            Scene(text="Easy", image=0),  # 0.55 s
+            Scene(text="Go", image=1),  # 0.55 s
+        ],
+    )
+    out = tmp_path / "video.mp4"
+
+    render(script, [images[1], clip], out, settings=StudioSettings(fonts_dir=fonts))
+
+    layout = layout_for(Aspect.PORTRAIT)
+    center = (layout.width // 2, layout.product_center_y)
+    assert ffmpeg.video_size(out) == layout.size
+    assert duration(probe(out)) == pytest.approx(2.85, abs=0.1)
+    photo = (0x2B, 0x6F, 0xD0)
+    red, blue = (254, 0, 0), (0, 0, 254)
+    shots = ((0.25, red), (0.75, blue), (1.25, red), (1.6, blue), (2.0, photo), (2.5, red))
+    for at, wanted in shots:
+        shot = tmp_path / "shot.png"
+        ffmpeg.run(["-ss", str(at), "-i", str(out), "-frames:v", "1", "-update", "1", str(shot)])
+        with Image.open(shot) as im:
+            pixel = im.convert("RGB").getpixel(center)
+        assert isinstance(pixel, tuple)
+        assert all(abs(a - b) < 16 for a, b in zip(pixel, wanted, strict=True)), (at, pixel)
+    with Image.open(tmp_path / "video.cover.jpg") as cover:
+        assert cover.size == layout.size
+    # The voice is a 440 Hz tone and the clip's sound a 3 kHz one: nothing is left above 2 kHz.
+    sound = tmp_path / "high.wav"
+    ffmpeg.run(["-i", str(out), "-af", "highpass=2000", "-c:a", "pcm_s16le", str(sound)])
+    with wave.open(str(sound)) as wav:
+        samples = array("h", wav.readframes(wav.getnframes()))
+    assert max(map(abs, samples)) < 1000

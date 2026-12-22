@@ -48,6 +48,22 @@ def write_tone() -> Callable[[Path], Path]:
     return write
 
 
+@pytest.fixture
+def write_clip() -> Callable[..., Path]:
+    """Writes a 1 s clip, red then blue from 0.5 s, with a loud tone as its sound."""
+
+    def write(path: Path, size: str = "640x480") -> Path:
+        args: list[str] = []
+        for source in (f"color=red:s={size}:r=30:d=0.5", f"color=blue:s={size}:r=30:d=0.5"):
+            args += ["-f", "lavfi", "-i", source]
+        args += ["-f", "lavfi", "-i", "sine=frequency=3000:duration=1", "-filter_complex"]
+        args += ["[0:v][1:v]concat[v]", "-map", "[v]", "-map", "2:a", str(path)]
+        ffmpeg.run(args)
+        return path
+
+    return write
+
+
 REPO_CONFIG = Path(__file__).resolve().parents[3] / "config" / "llm.toml"
 
 

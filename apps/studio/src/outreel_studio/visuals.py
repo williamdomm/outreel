@@ -1,8 +1,13 @@
-"""Turn product photos into moving clips (blurred backdrop + slow zoom) at any output aspect."""
+"""Turn product photos and client footage into scene clips at any output aspect.
+
+A photo gets a slow zoom; footage keeps its own motion and is laid over the same frame a
+photo would get, made from one of its own pictures.
+"""
 
 from __future__ import annotations
 
 import logging
+from dataclasses import dataclass
 from pathlib import Path
 
 from PIL import Image, ImageEnhance, ImageFilter, ImageOps
@@ -18,13 +23,30 @@ BACKDROP_RGB = (255, 255, 255)
 """Colour behind the transparent parts of a product photo."""
 
 
-def compose_frame(src: Path, out: Path, layout: Layout = DEFAULT_LAYOUT) -> None:
+STILL_MAX_SIDE = 1920
+"""Longest side of the still taken from a clip."""
+
+
+@dataclass(frozen=True)
+class Box:
+    """Where the product sits on a composed frame, in pixels."""
+
+    x: int
+    y: int
+    width: int
+    height: int
+
+
+def compose_frame(src: Path, out: Path, layout: Layout = DEFAULT_LAYOUT) -> Box:
     """Fits any product photo into a frame of the layout's size without cropping the product.
 
     Args:
         src: The product photo.
         out: Destination JPEG.
         layout: Canvas size and product box; 9:16 by default.
+
+    Returns:
+        The place of the product on the frame.
 
     A photo with transparency (RGBA, LA, PA, or a palette or other image with a
     `transparency` entry) is first placed on white, so its transparent parts show
@@ -47,6 +69,7 @@ def compose_frame(src: Path, out: Path, layout: Layout = DEFAULT_LAYOUT) -> None
     backdrop.paste(product, (x, y))
     backdrop.save(out, quality=95)
     logger.debug("Frame %s -> %s", src.name, out)
+    return Box(x, y, product.width, product.height)
 
 
 def _flatten(im: Image.Image) -> Image.Image:
@@ -101,6 +124,63 @@ def make_clip(
             str(out),
         ]
     )
+
+
+def extract_still(clip: Path, out: Path) -> None:
+    """Saves a picture that represents a clip, upright and with square pixels.
+
+    ffmpeg's ``thumbnail`` filter picks the most typical of the first 30 frames, so a
+    black or half-faded first frame is normally avoided.
+
+    Args:
+        clip: The footage.
+        out: Destination PNG.
+
+    Raises:
+        RuntimeError: ffmpeg failed.
+    """
+    side = STILL_MAX_SIDE
+    vf = (
+        "scale=iw*sar:ih,setsar=1,"
+        f"scale='min({side},iw)':'min({side},ih)':force_original_aspect_ratio=decrease,"
+        "thumbnail=30"
+    )
+    args = ["-i", str(clip), "-map", "0:v:0", "-vf", vf, "-frames:v", "1", "-pix_fmt", "rgb24"]
+    ffmpeg.run([*args, "-update", "1", str(out)])
+
+
+def make_footage_clip(footage: Path, frame: Path, box: Box, seconds: float, out: Path) -> None:
+    """Plays footage, muted, over its composed frame for exactly the scene's length.
+
+    Footage longer than the scene is cut off at the end; shorter footage starts again.
+
+    Args:
+        footage: The client's video clip.
+        frame: The frame `compose_frame` made from the clip's still.
+        box: The product's place on that frame, which the footage covers.
+        seconds: Clip length.
+        out: Destination MP4, encoded like the clips of `make_clip`.
+
+    Raises:
+        RuntimeError: ffmpeg failed.
+    """
+    frames = max(1, round(seconds * FPS))
+    # The colours are converted to what JPEG frames give, so every scene clip has the same
+    # colour matrix and the concatenated video does not change it halfway. The overlay runs
+    # in 4:4:4 because 4:2:0 cannot place a box at odd coordinates.
+    graph = (
+        "[0:v]scale=out_range=tv,format=yuv444p[back];"
+        f"[1:v:0]setpts=PTS-STARTPTS,fps={FPS},"
+        f"scale={box.width}:{box.height}:out_range=tv:out_color_matrix=bt470bg,"
+        "setsar=1,format=yuv444p[front];"
+        f"[back][front]overlay={box.x}:{box.y}:format=yuv444,format=yuv420p,"
+        "setparams=range=tv:colorspace=bt470bg:color_primaries=unknown:color_trc=unknown[v]"
+    )
+    args = ["-loop", "1", "-framerate", str(FPS), "-i", str(frame)]
+    args += ["-an", "-stream_loop", "-1", "-i", str(footage)]
+    args += ["-filter_complex", graph, "-map", "[v]", "-frames:v", str(frames)]
+    args += ["-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-r", str(FPS), str(out)]
+    ffmpeg.run(args)
 
 
 def make_cover(frame: Path, burn: str, out: Path, cwd: Path) -> None:

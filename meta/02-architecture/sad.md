@@ -142,7 +142,7 @@ sequenceDiagram
         CLI->>TTS: scene text
         TTS-->>CLI: audio + word timings
     end
-    CLI->>FF: photo → zoom clip (per scene)
+    CLI->>FF: photo → zoom clip, or footage → fitted clip (per scene)
     CLI->>CLI: write ASS subtitles from word timings
     CLI->>FF: concat clips + voice + subtitles (+ music)
     FF-->>Op: video.mp4 + video.txt

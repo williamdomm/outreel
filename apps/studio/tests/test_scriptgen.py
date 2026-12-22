@@ -148,3 +148,10 @@ def test_variants_schema_states_the_count() -> None:
 def test_logo_settings_are_not_sent_to_the_model() -> None:
     prompt = _brief(PRODUCT.model_copy(update={"logo": "brand.png"}))
     assert "logo" not in prompt
+
+
+def test_video_clips_are_named_to_the_model() -> None:
+    images = ["a.jpg", "use.MP4", "b.png", "c.webm"]
+    prompt = _brief(PRODUCT.model_copy(update={"images": images}))
+    assert "These are short video clips, not photos: 1, 3.\n" in prompt
+    assert "video clips" not in _brief(PRODUCT)

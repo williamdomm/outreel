@@ -30,7 +30,7 @@ AI product-video studio + outreach agent, built on a provider-agnostic LLM layer
 
 | Part | Status | What you get |
 |---|---|---|
-| **Studio** (`apps/studio`) | Working | Product brief + photos → vertical video with a hook-first script, AI voiceover, word-by-word TikTok-style subtitles, scene headlines, caption and hashtags. ~30 s to render a 25 s video on a laptop. |
+| **Studio** (`apps/studio`) | Working | Product brief + photos (and optional video clips) → vertical video with a hook-first script, AI voiceover, word-by-word TikTok-style subtitles, scene headlines, caption and hashtags. ~30 s to render a 25 s video on a laptop. |
 | **LLM gateway** (`packages/llm`) | Working | One call, many providers, with [Pydantic AI](https://ai.pydantic.dev/) underneath: `llm.generate(task, ..., output_type=MyModel)` returns a typed object validated by Pydantic (one corrective retry on invalid output), routes fall back through Pydantic AI's `FallbackModel`, and every call lands in a cost ledger (tokens, USD, seconds). |
 | **Agent** (`apps/agent`) | Early: lead store, drafts and review | Today: `outreel-agent leads import <csv>` loads leads into a SQLite lead store (deduplicated by website domain, append-only state history), and `leads list` / `leads show` print them; `outreel-agent draft <lead-id>` writes an intro (LLM sentences in a fixed template with a real sender and an unsubscribe placeholder) into a review queue that you work through with `review`, `approve`, `edit` and `reject`; `outreel-agent unsubscribe` puts an email address or domain on a suppression list that drafting, approval and import respect. Nothing is sent yet. Planned: finds leads, picks a product, renders a personalised demo, sends approved emails and sorts replies. |
 
@@ -68,7 +68,7 @@ uv run outreel-studio batch products --jobs 2   # renders every script under pro
 ```mermaid
 flowchart LR
     subgraph inputs[Inputs]
-        brief[product.json<br/>+ photos]
+        brief[product.json<br/>+ photos, clips]
         leads[lead list<br/>CSV / exports]
     end
 
@@ -84,7 +84,7 @@ flowchart LR
         script[write script]
         edit{{human review<br/>script.json}}
         tts[voiceover<br/>Edge TTS]
-        visuals[photo → motion clip<br/>Pillow + ffmpeg]
+        visuals[photo or footage → scene clip<br/>Pillow + ffmpeg]
         subs[word-by-word subtitles<br/>ASS / libass]
         render[final render<br/>1080×1920 H.264]
     end

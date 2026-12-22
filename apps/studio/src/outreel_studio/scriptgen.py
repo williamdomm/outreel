@@ -9,12 +9,14 @@ from __future__ import annotations
 
 import json
 import logging
+from pathlib import Path
 from typing import Annotated, Self
 
 from pydantic import BaseModel, Field, create_model, model_validator
 
 from outreel_llm import LLM
 
+from .footage import is_clip
 from .models import Product, Script
 
 logger = logging.getLogger(__name__)
@@ -130,9 +132,12 @@ def _brief(product: Product) -> str:
     fields = product.model_dump(exclude={"logo", "logo_corner", "logo_opacity"})
     brief_json = json.dumps(fields, ensure_ascii=False, indent=2)
     count = len(product.images)
+    clips = [str(i) for i, name in enumerate(product.images) if is_clip(Path(name))]
+    note = f"These are short video clips, not photos: {', '.join(clips)}.\n" if clips else ""
     return (
         f"Product brief (JSON):\n{brief_json}\n\n"
         f"There are {count} product images (indexes 0 to {count - 1}).\n"
+        f"{note}"
         f"Target length: about {product.target_seconds} seconds, "
         f"so roughly {words} spoken words in total, "
         f"split into 5-8 scenes. Language: {product.language}."

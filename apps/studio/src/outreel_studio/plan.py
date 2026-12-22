@@ -27,7 +27,7 @@ class ScenePlan:
 
     Attributes:
         index: Scene number, from 1.
-        image: The product photo the scene shows.
+        image: The product photo or video clip the scene shows.
         headline: Big on-screen text, or ``""``.
         words: Words the voice says.
         seconds: Estimated length, including the gap after the scene.
@@ -66,7 +66,7 @@ def plan_scenes(script: Script, images: Sequence[Path]) -> list[ScenePlan]:
 
     Args:
         script: The script, with any ``--voice`` / ``--rate`` overrides applied.
-        images: Product photos; scenes refer to them by index.
+        images: Product photos and clips; scenes refer to them by index.
 
     Returns:
         One entry per scene, in playback order.

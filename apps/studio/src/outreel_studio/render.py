@@ -1,4 +1,4 @@
-"""Assemble the final video: product clips + voiceover + subtitles (+ optional music)."""
+"""Assemble the final video: scene clips + voiceover + subtitles (+ optional music)."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ import shutil
 from pathlib import Path
 
 from . import ffmpeg, subtitles, tts, visuals
-from .images import check_images
+from .footage import check_media, is_clip
 from .layout import Aspect, layout_for
 from .logo import Logo, PlacedLogo, place_logo
 from .models import Script
@@ -72,7 +72,8 @@ def render(
 
     Args:
         script: The reviewed script.
-        images: Product photos; scenes refer to them by index.
+        images: Product photos and video clips (`footage.is_clip`); scenes refer to them by
+            index. A clip is shown muted, cut off or looped to the scene's length.
         out: Destination video file. ffmpeg writes ``<stem>.part<suffix>`` next to it,
             renamed to ``out`` only when the encode succeeds and deleted when it fails, so
             ``out`` is never a partial video. The file is always MP4, whatever its suffix.
@@ -100,7 +101,7 @@ def render(
         RuntimeError: ffmpeg failed.
     """
     script.check_images(len(images))
-    check_images(images)  # warnings for small images are the caller's to show
+    check_media(images)  # warnings for small images are the caller's to show
     settings = settings if settings is not None else StudioSettings()
     fonts_dir = settings.resolved_fonts_dir()
     check_font(fonts_dir, settings.subtitle_font)
@@ -118,17 +119,26 @@ def render(
 
         logger.info("2/4 Product clips…")
         frames: dict[int, Path] = {}
+        boxes: dict[int, visuals.Box] = {}
         for idx in sorted({s.image for s in script.scenes}):
             frames[idx] = work / f"frame_{idx:02d}.jpg"
-            visuals.compose_frame(images[idx], frames[idx], layout)
+            photo = images[idx]
+            if is_clip(photo):
+                photo = work / f"still_{idx:02d}.png"
+                visuals.extract_still(images[idx], photo)
+            boxes[idx] = visuals.compose_frame(photo, frames[idx], layout)
 
         clip_list = work / "clips.txt"
         with clip_list.open("w") as f:
             for i, (scene, audio) in enumerate(zip(script.scenes, scene_audio, strict=True)):
                 clip = work / f"clip_{i:02d}.mp4"
-                visuals.make_clip(
-                    frames[scene.image], audio.duration, clip, zoom_in=i % 2 == 0, layout=layout
-                )
+                source, frame = images[scene.image], frames[scene.image]
+                if is_clip(source):
+                    box = boxes[scene.image]
+                    visuals.make_footage_clip(source, frame, box, audio.duration, clip)
+                else:
+                    zoom_in = i % 2 == 0
+                    visuals.make_clip(frame, audio.duration, clip, zoom_in=zoom_in, layout=layout)
                 f.write(f"file '{clip.name}'\n")
 
         logger.info("3/4 Subtitles…")

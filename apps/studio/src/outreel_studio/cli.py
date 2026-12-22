@@ -26,7 +26,8 @@ from outreel_llm.settings import SettingsError, load_settings
 from . import ffmpeg, webpage
 from .batch import Job, is_up_to_date, scan
 from .briefgen import generate_brief
-from .images import ImageCheckError, check_images
+from .footage import check_media, describe_clip, is_clip
+from .images import ImageCheckError
 from .layout import Aspect, LogoCorner, layout_for
 from .logo import Logo, LogoOptions, check_logo
 from .models import Product, Script
@@ -216,7 +217,8 @@ def _not_utf8(path: Path) -> str:
 def _load_product(brief: Path) -> tuple[Product, list[Path]]:
     """Loads the brief, resolves its images relative to the brief file and checks them.
 
-    Every image is opened with Pillow; small images are logged as warnings.
+    Every photo is opened with Pillow and every video clip with ffmpeg; small ones are
+    logged as warnings.
 
     Args:
         brief: The ``product.json`` file.
@@ -236,7 +238,7 @@ def _load_product(brief: Path) -> tuple[Product, list[Path]]:
     paths = [(brief.parent / p).resolve() for p in product.images]
     logger.debug("Brief %s lists %d images", brief, len(paths))
     try:
-        warnings = check_images(paths)
+        warnings = check_media(paths)
     except ImageCheckError as e:
         raise _fail(str(e)) from e
     for warning in warnings:
@@ -351,7 +353,7 @@ def _render(
 
     Args:
         script: The script to render.
-        images: Product photos, by index.
+        images: Product photos and clips, by index.
         out: Destination video file.
         music: Optional background music.
         keep_work: Keep the intermediate files.
@@ -407,7 +409,7 @@ def _show_plan(
 
     Args:
         script: The script, with any overrides applied.
-        images: Product photos, by index.
+        images: Product photos and clips, by index.
         aspect: Output aspect ratio.
         platform: Platform whose length limit the estimate is compared with.
 
@@ -425,7 +427,11 @@ def _show_plan(
     for p in plans:
         table.add_row(
             str(p.index),
-            Text(p.image.name),
+            Text(
+                f"{p.image.name} ({describe_clip(p.image, p.seconds)})"
+                if is_clip(p.image)
+                else p.image.name
+            ),
             Text(p.headline or "-"),
             str(p.words),
             f"{p.seconds:.1f}",
@@ -788,7 +794,7 @@ def _render_job(job: Job, aspect: Aspect, use_cache: bool, options: LogoOptions)
     try:
         product = _load_for_job(Product.load, job.brief)
         images = [(job.brief.parent / p).resolve() for p in product.images]
-        for warning in check_images(images):
+        for warning in check_media(images):
             logger.warning("%s: %s", job.brief, warning)
         logo = _find_logo(product, job.brief, options)
         script = _load_for_job(Script.load, job.script)
