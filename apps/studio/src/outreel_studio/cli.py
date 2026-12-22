@@ -23,7 +23,7 @@ from rich.text import Text
 from outreel_llm import ConfigError, LLMError, LogLevel, configure_logging
 from outreel_llm.settings import SettingsError, load_settings
 
-from . import webpage
+from . import ffmpeg, webpage
 from .batch import Job, is_up_to_date, scan
 from .briefgen import generate_brief
 from .images import ImageCheckError, check_images
@@ -31,6 +31,7 @@ from .layout import Aspect, LogoCorner, layout_for
 from .logo import Logo, LogoOptions, check_logo
 from .models import Product, Script
 from .plan import plan_scenes
+from .platforms import Platform, length_warning, pick_aspect
 from .render import cover_path, render, srt_path
 from .scriptgen import MAX_VARIANTS, generate_script, generate_variants
 from .voices import Gender, VoiceListError, fetch_voices, filter_voices
@@ -109,10 +110,21 @@ RateOpt = Annotated[
     ),
 ]
 AspectOpt = Annotated[
-    Aspect,
+    Aspect | None,
     typer.Option(
         "--aspect",
-        help="Output aspect ratio: 9:16 is 1080x1920, 1:1 is 1080x1080, 16:9 is 1920x1080.",
+        help="Output aspect ratio: 9:16 is 1080x1920, 1:1 is 1080x1080, 16:9 is 1920x1080 "
+        "(default: the --platform's, else 9:16).",
+        show_default=False,
+    ),
+]
+PlatformOpt = Annotated[
+    Platform | None,
+    typer.Option(
+        "--platform",
+        help="Where the video will be posted: picks the aspect ratio (--aspect wins) and warns "
+        "when the video is longer than Outreel's editable default for it.",
+        show_default=False,
     ),
 ]
 NoCacheOpt = Annotated[
@@ -295,6 +307,16 @@ def _check_video_out(out: Path | None) -> None:
         raise _fail(f"-o {out}: the video is always MP4; use a .mp4 name or none.")
 
 
+def _warn_length(out: Path, platform: Platform | None) -> None:
+    """Logs a warning when a finished video is longer than its platform's limit."""
+    if platform is None:
+        return
+    info = ffmpeg.video_info(out)
+    warning = length_warning(info.seconds, platform) if info is not None else None
+    if warning:
+        logger.warning("%s: %s", out, warning)
+
+
 def _render(
     script: Script,
     images: list[Path],
@@ -358,13 +380,16 @@ def _write_post(script: Script, out: Path) -> Path:
     return post
 
 
-def _show_plan(script: Script, images: list[Path], aspect: Aspect) -> None:
+def _show_plan(
+    script: Script, images: list[Path], aspect: Aspect, platform: Platform | None
+) -> None:
     """Prints the scene table, the output size and the estimated length; nothing is rendered.
 
     Args:
         script: The script, with any overrides applied.
         images: Product photos, by index.
         aspect: Output aspect ratio.
+        platform: Platform whose length limit the estimate is compared with.
 
     Raises:
         typer.Exit: The script does not fit the images, or its rate cannot be read
@@ -392,6 +417,9 @@ def _show_plan(script: Script, images: list[Path], aspect: Aspect) -> None:
     typer.echo(
         f"Estimated total: {total:.1f} s ({len(plans)} scenes, {script.voice} at {script.rate})"
     )
+    warning = length_warning(total, platform) if platform is not None else None
+    if warning:
+        logger.warning("Estimated length: %s", warning)
     logger.info("Dry run: nothing was rendered.")
 
 
@@ -634,7 +662,8 @@ def render_cmd(
             "estimated length; no voiceover or video is made.",
         ),
     ] = False,
-    aspect: AspectOpt = Aspect.PORTRAIT,
+    aspect: AspectOpt = None,
+    platform: PlatformOpt = None,
     no_cache: NoCacheOpt = False,
     logo: LogoOpt = None,
     logo_corner: LogoCornerOpt = None,
@@ -658,18 +687,20 @@ def render_cmd(
         raise _fail(f"Invalid script {script}:\n{e}") from e
     loaded = _override_voice(loaded, voice, rate)
     if dry_run:
-        _show_plan(loaded, images, aspect)
+        _show_plan(loaded, images, pick_aspect(aspect, platform), platform)
         return
+    video = out or brief.with_name("video.mp4")
     _render(
         loaded,
         images,
-        out or brief.with_name("video.mp4"),
+        video,
         music,
         keep_work,
-        aspect,
+        pick_aspect(aspect, platform),
         use_cache=not no_cache,
         logo=brand,
     )
+    _warn_length(video, platform)
 
 
 @dataclass(frozen=True)
@@ -789,7 +820,8 @@ def batch(
             show_default=False,
         ),
     ],
-    aspect: AspectOpt = Aspect.PORTRAIT,
+    aspect: AspectOpt = None,
+    platform: PlatformOpt = None,
     jobs: Annotated[
         int, typer.Option("--jobs", "-j", min=1, help="How many videos to render at once.")
     ] = 1,
@@ -819,6 +851,7 @@ def batch(
             check_logo(logo)
         except ImageCheckError as e:
             raise _fail(str(e)) from e
+    wanted = pick_aspect(aspect, platform)
     scanned = scan(folder)
     if not scanned.order:
         raise _fail(f"No product.json with a script.json or script.vN.json under {folder}.")
@@ -828,8 +861,9 @@ def batch(
     found = scanned.jobs
     todo: list[Job] = []
     for job in found:
-        if not force and is_up_to_date(job, aspect, options):
+        if not force and is_up_to_date(job, wanted, options):
             logger.info("Up to date: %s", job.out)
+            _warn_length(job.out, platform)
             outcomes[job] = _Outcome(job, "skipped", "up to date")
         else:
             todo.append(job)
@@ -838,11 +872,12 @@ def batch(
     )
     if todo:
         with ThreadPoolExecutor(max_workers=jobs) as pool:
-            done = pool.map(lambda job: _render_job(job, aspect, not no_cache, options), todo)
+            done = pool.map(lambda job: _render_job(job, wanted, not no_cache, options), todo)
             for outcome in done:
                 outcomes[outcome.job] = outcome
                 if outcome.status == "rendered":
                     typer.echo(f"Video: {outcome.job.out}")
+                    _warn_length(outcome.job.out, platform)
     ordered = [outcomes[job] for job in scanned.order]
     _show_summary(ordered, folder)
     if any(o.status == "failed" for o in ordered):
@@ -859,7 +894,8 @@ def make(
     music: MusicOpt = None,
     voice: VoiceOpt = None,
     rate: RateOpt = None,
-    aspect: AspectOpt = Aspect.PORTRAIT,
+    aspect: AspectOpt = None,
+    platform: PlatformOpt = None,
     no_cache: NoCacheOpt = False,
     logo: LogoOpt = None,
     logo_corner: LogoCornerOpt = None,
@@ -875,16 +911,18 @@ def make(
     brand = _load_logo(product, brief, LogoOptions(logo, logo_corner, logo_opacity))
     generated = _write_script(product, brief.with_name("script.json"))
     generated = _override_voice(generated, voice, rate)
+    video = out or brief.with_name("video.mp4")
     _render(
         generated,
         images,
-        out or brief.with_name("video.mp4"),
+        video,
         music,
         keep_work=False,
-        aspect=aspect,
+        aspect=pick_aspect(aspect, platform),
         use_cache=not no_cache,
         logo=brand,
     )
+    _warn_length(video, platform)
 
 
 @app.command()

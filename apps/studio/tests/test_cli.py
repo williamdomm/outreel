@@ -23,6 +23,7 @@ from outreel_studio import render as render_module
 from outreel_studio.layout import Aspect, LogoCorner
 from outreel_studio.logo import Logo
 from outreel_studio.models import Product, Script
+from outreel_studio.platforms import PRESETS, Platform
 from outreel_studio.scriptgen import generate_script, generate_variants
 from outreel_studio.tts import SceneAudio, Word
 from outreel_studio.voicecache import VoiceCache
@@ -934,5 +935,56 @@ def test_bad_logo_stops_make_before_the_llm(monkeypatch: pytest.MonkeyPatch, bri
 def test_logo_usage_errors(brief: Path, renders: list[dict[str, Any]], args: list[str]) -> None:
     script = _script_file(brief.parent)
     result = runner.invoke(cli.app, ["render", str(brief), str(script), *args])
+    assert result.exit_code == 2
+    assert renders == []
+
+
+def _length(monkeypatch: pytest.MonkeyPatch, seconds: float) -> None:
+    """Every video looks ``seconds`` long."""
+    info = ffmpeg.VideoInfo((1080, 1920), seconds)
+    monkeypatch.setattr(ffmpeg, "video_info", lambda path: info)
+
+
+def test_platform_picks_the_aspect_and_warns_about_length(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    brief: Path,
+    renders: list[dict[str, Any]],
+    fake_llm: None,
+) -> None:
+    script = _script_file(brief.parent)
+    limit = PRESETS[Platform.FEED].max_seconds
+    render = ["render", str(brief), str(script), "--platform", "feed"]
+
+    _length(monkeypatch, limit)
+    assert runner.invoke(cli.app, render).exit_code == 0
+    assert "limit" not in caplog.text
+    _length(monkeypatch, limit + 1)
+    assert runner.invoke(cli.app, [*render, "--aspect", "16:9"]).exit_code == 0
+    assert "limit set for feed" in caplog.text
+    caplog.clear()
+    assert runner.invoke(cli.app, ["make", str(brief), "--platform", "youtube"]).exit_code == 0
+
+    aspects = [c["aspect"] for c in renders]
+    assert aspects == [Aspect.SQUARE, Aspect.LANDSCAPE, Aspect.LANDSCAPE]
+
+
+def test_platform_dry_run_warns_from_the_estimate(
+    brief: Path, no_rendering: None, caplog: pytest.LogCaptureFixture
+) -> None:
+    script = _script_file(brief.parent)
+    loaded = Script.load(script)
+    scene = loaded.scenes[0].model_copy(update={"text": "word " * 400})
+    loaded.model_copy(update={"scenes": [scene]}).save(script)
+    args = ["render", str(brief), str(script), "--dry-run", "--platform", "shorts"]
+    result = runner.invoke(cli.app, args)
+    assert result.exit_code == 0, result.output
+    assert "Output: 9:16, 1080x1920" in result.stdout
+    assert "limit set for shorts" in caplog.text
+
+
+def test_unknown_platform_is_a_usage_error(brief: Path, renders: list[dict[str, Any]]) -> None:
+    script = _script_file(brief.parent)
+    result = runner.invoke(cli.app, ["render", str(brief), str(script), "--platform", "fax"])
     assert result.exit_code == 2
     assert renders == []

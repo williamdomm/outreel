@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import subprocess
+from dataclasses import dataclass
 from pathlib import Path
 
 import imageio_ffmpeg
@@ -61,15 +62,28 @@ def run(args: list[str], cwd: Path | None = None) -> None:
         raise RuntimeError(f"ffmpeg failed ({result.returncode}):\n{result.stderr.strip()}")
 
 
-def video_size(path: Path) -> tuple[int, int] | None:
-    """Reads the frame size of a video from its header, without decoding frames.
+@dataclass(frozen=True)
+class VideoInfo:
+    """What a video's header says.
+
+    Attributes:
+        size: ``(width, height)``.
+        seconds: Length.
+    """
+
+    size: tuple[int, int]
+    seconds: float
+
+
+def video_info(path: Path) -> VideoInfo | None:
+    """Reads the frame size and length of a video from its header, without decoding frames.
 
     Args:
         path: The video file.
 
     Returns:
-        ``(width, height)``, or ``None`` when ffmpeg cannot read the file (missing,
-        empty, truncated or not a video).
+        The header values, or ``None`` when ffmpeg cannot read the file (missing, empty,
+        truncated or not a video).
     """
     try:
         frames = imageio_ffmpeg.read_frames(str(path))
@@ -78,10 +92,17 @@ def video_size(path: Path) -> tuple[int, int] | None:
         finally:
             frames.close()
         width, height = meta["source_size"]
+        seconds = float(meta["duration"])
     except (OSError, RuntimeError, StopIteration, KeyError, TypeError, ValueError) as e:
-        logger.debug("Cannot read the size of %s: %s", path, e)
+        logger.debug("Cannot read the header of %s: %s", path, e)
         return None
-    return int(width), int(height)
+    return VideoInfo((int(width), int(height)), seconds)
+
+
+def video_size(path: Path) -> tuple[int, int] | None:
+    """The frame size of a video, or ``None`` when :func:`video_info` cannot read it."""
+    info = video_info(path)
+    return info.size if info is not None else None
 
 
 def video_comment(path: Path) -> str | None:

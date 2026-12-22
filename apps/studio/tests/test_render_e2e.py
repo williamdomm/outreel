@@ -130,7 +130,10 @@ def test_render_two_scenes_end_to_end(
     assert not (tmp_path / "video_work").exists()
     assert not (tmp_path / "video.part.mp4").exists()
     assert ffmpeg.video_size(out) == layout_for(aspect).size
+    header = ffmpeg.video_info(out)
+    assert header is not None
     info = probe(out)
+    assert header.seconds == pytest.approx(duration(info), abs=0.02)
     width, height = layout_for(aspect).size
     video = re.search(r"Video: (\w+).*?, (\d+)x(\d+)", info)
     assert video is not None, info

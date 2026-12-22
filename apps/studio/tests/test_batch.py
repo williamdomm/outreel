@@ -16,6 +16,7 @@ from outreel_studio import batch, cli, ffmpeg
 from outreel_studio.layout import Aspect, LogoCorner, layout_for
 from outreel_studio.logo import Logo
 from outreel_studio.models import Script
+from outreel_studio.platforms import PRESETS, Platform
 
 DEMO = Path(__file__).resolve().parents[1] / "examples" / "demo"
 IMAGES = ["a.jpg", "b.jpg", "c.jpg", "d.jpg"]
@@ -478,3 +479,28 @@ def test_batch_logo_errors(tmp_path: Path, renders: list[dict[str, Any]]) -> Non
     assert result.exit_code == 1
     assert "Logo cannot be used:" in result.stdout
     assert renders == []
+
+
+def test_batch_platform_picks_the_aspect_and_warns(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    tmp_path: Path,
+    renders: list[dict[str, Any]],
+) -> None:
+    brief = _product(tmp_path / "p")
+    info = ffmpeg.VideoInfo((1080, 1080), PRESETS[Platform.FEED].max_seconds + 5)
+    monkeypatch.setattr(ffmpeg, "video_info", lambda path: info)
+
+    result = runner.invoke(cli.app, ["batch", str(tmp_path), "--platform", "feed"])
+    assert result.exit_code == 0, result.output
+    assert [c["aspect"] for c in renders] == [Aspect.SQUARE]
+    assert "limit set for feed" in caplog.text
+
+    for path in [brief, brief.parent / "script.json", *(brief.parent / n for n in IMAGES)]:
+        _age(path, 60)
+    renders.clear()
+    caplog.clear()
+    result = runner.invoke(cli.app, ["batch", str(tmp_path), "--platform", "feed"])
+    assert result.exit_code == 0, result.output
+    assert renders == []
+    assert "limit set for feed" in caplog.text  # skipped videos are checked too

@@ -4,7 +4,7 @@ The default look of a studio video. Values are the ones in code; change both tog
 
 ## Canvas and layout
 
-30 fps. Three canvases, picked with `--aspect` on `render` and `make` (geometry in `apps/studio/src/outreel_studio/layout.py`):
+30 fps. Three canvases, picked with `--aspect` or `--platform` on `render`, `make` and `batch` (geometry in `apps/studio/src/outreel_studio/layout.py`):
 
 | Aspect | Canvas | Use |
 |---|---|---|
