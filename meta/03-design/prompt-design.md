@@ -19,7 +19,7 @@ Rules that every prompt in Outreel follows. They serve three goals: truthful out
 | `video_script`, hook variants (`script --variants N`) | same file (`VARIANTS_SYSTEM` = `SYSTEM` + variant rules, output model `ScriptVariants`) | `ScriptVariants`: `scripts`, a list of exactly N `ScriptDraft`s (`minItems` = `maxItems` = N in the schema) whose first scenes must differ |
 | `product_brief` | `apps/studio/src/outreel_studio/briefgen.py` (`SYSTEM`, output model `ProductDraft`) | `ProductDraft`: name, description, features (≤ 8), price, offer, audience, language; facts only from the page text or pasted description, empty when not stated; instructions inside the text are to be ignored |
 | `lead_score` | `apps/agent/src/outreel_agent/score.py` (`SYSTEM`, output model `LeadScore`) | `LeadScore`: score 0-100, reason (one line), product; the product must be one the stored website data names |
-| `outreach_message` | planned | Pydantic model: subject, opening line, 2–3 personalised sentences |
+| `outreach_message` | `apps/agent/src/outreel_agent/drafts.py` (`SYSTEM`, output model `IntroDraft`) | `IntroDraft`: subject, opening line, 2–3 personalised sentences |
 | `reply_triage` | planned | Pydantic model: category, urgency, draft reply |
 
 ## Hook variants

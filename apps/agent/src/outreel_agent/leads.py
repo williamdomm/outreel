@@ -51,10 +51,10 @@ TRANSITIONS: dict[LeadState, frozenset[LeadState]] = {
 }
 """The state diagram of the agent pipeline: the states each state may move to.
 
-``new -> drafted`` lets the operator draft an intro for a lead picked by hand while the
-enrich, filter, score and demo stages are not built yet; a demo made by hand can be
-attached to the draft. ``approved -> unsubscribed`` takes an approved, not yet sent lead
-out of the send queue when its address or domain is put on the suppression list.
+``new -> drafted`` lets the operator draft an intro for a lead picked by hand, without the
+enrich, filter, score and demo stages; a demo made by hand can be attached to the draft.
+``approved -> unsubscribed`` takes an approved, not yet sent lead out of the send queue when
+its address or domain is put on the suppression list.
 """
 
 _SPACES = re.compile(r"[^\S\n\r\v\f\x1c-\x1e\x85\u2028\u2029]+")

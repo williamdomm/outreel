@@ -25,3 +25,7 @@ Short-video platforms penalise unoriginal and re-uploaded content and ban automa
 
 - The operator spends a little time each day approving; in exchange the channel stays healthy.
 - Automation can expand later (e.g. auto-answering FAQs) once approval data shows it is safe.
+
+### Amendment (2026-12-22): demos from a lead's own public photos
+
+`outreel-agent demo` uses product photos and facts from the lead's own public website, which the lead has not provided. This is the one exception to "assets the operator or client provides", under these limits: `robots.txt` is honoured; the video is a sample of that lead's own product, for that lead only, never published or shown to others; a person reviews the script and photos before it is rendered and the message before it goes out. Once the lead is a client, videos are made from assets it provides. The operator remains responsible for whether using the photos this way is allowed.

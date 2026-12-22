@@ -83,7 +83,7 @@ flowchart LR
             scli[CLI: script · render · make]
         end
 
-        subgraph agent[apps/agent · outreel-agent · lead store, drafts and review implemented]
+        subgraph agent[apps/agent · outreel-agent · implemented up to the reviewed draft]
             src[sources]
             enr[enrich + filter]
             sc[score]
@@ -112,7 +112,7 @@ flowchart LR
 |---|---|---|---|
 | **outreel-llm** | Load config, route a task to a model chain, call providers, validate structured output, record usage | `config` · `settings` · `models` · `gateway` · `ledger` · `log` · `cli` ([details](llm-gateway.md)) | Pydantic AI (`pydantic-ai-slim[anthropic,openai]`), Pydantic, pydantic-settings, python-dotenv, Rich, Typer |
 | **outreel-studio** | Brief → script → audio → clips → subtitles → MP4 | `models` · `settings` · `webpage` · `robots` · `briefgen` · `scriptgen` · `tts` · `voicecache` · `visuals` · `subtitles` · `ffmpeg` · `render` · `cli` ([details](studio-pipeline.md)) | outreel-llm, Pydantic, pydantic-settings, `edge-tts`, platformdirs, Pillow, `imageio-ffmpeg`, httpx2, Beautiful Soup, Typer |
-| **outreel-agent** | Lead lifecycle from import to reply. Implemented: CSV import into a SQLite lead store with append-only state history, website enrichment, lead rules, scoring (`lead_score`), intro drafts (`outreach_message`, Jinja2 template) and the review queue; the other stages are planned | `leads` · `store` · `importer` · `enrich` · `qualify` · `score` · `drafts` · `settings` · `cli` ([design](agent-pipeline.md)) | outreel-llm, outreel-studio, SQLAlchemy 2 (SQLite), Pydantic, pydantic-settings, email-validator, httpx2, Jinja2, Click (`click.edit`), Rich, Typer |
+| **outreel-agent** | Lead lifecycle from import to reply. Implemented: CSV import into a SQLite lead store with append-only state history, website enrichment, lead rules, scoring (`lead_score`), sample videos rendered with the studio, intro drafts (`outreach_message`, Jinja2 template) and the review queue; the other stages are planned | `leads` · `store` · `importer` · `enrich` · `qualify` · `score` · `demo` · `drafts` · `settings` · `cli` ([design](agent-pipeline.md)) | outreel-llm, outreel-studio, SQLAlchemy 2 (SQLite), Pydantic, pydantic-settings, email-validator, httpx2, Jinja2, Click (`click.edit`), Rich, Typer |
 
 Dependency rule: `agent → studio → llm`. Lower layers never import higher ones. Only `outreel-llm` talks to LLM providers.
 
@@ -148,7 +148,7 @@ sequenceDiagram
     FF-->>Op: video.mp4 + video.txt
 ```
 
-### 5.2 One lead through the agent (planned)
+### 5.2 One lead through the agent (sending and triage planned)
 
 ```mermaid
 sequenceDiagram
@@ -165,14 +165,16 @@ sequenceDiagram
     E->>E: fetch public site, extract products & contact, apply rules
     E->>SC: trimmed summary
     SC->>D: product to demo
-    D->>M: demo video link
+    D->>Op: brief + script for review
+    Op->>D: reviewed script, render
+    D->>M: demo video
     M->>Op: draft in review queue
     Op->>TX: approve / edit / reject
     TX-->>T: replies
     T->>Op: buying signals escalated
 ```
 
-Lead states: `new → enriched → qualified → demoed → drafted → approved → sent → replied → won | lost | unsubscribed`, with `rejected` and `skipped` as exits. While the demo stage is not built, `outreel-agent draft` may also move a lead straight from `new` to `drafted`. An `approved` lead whose address or domain is suppressed before sending moves to `unsubscribed`.
+Lead states: `new → enriched → qualified → demoed → drafted → approved → sent → replied → won | lost | unsubscribed`, with `rejected` and `skipped` as exits. `outreel-agent draft` may also move a lead picked by hand straight from `new` to `drafted`. An `approved` lead whose address or domain is suppressed before sending moves to `unsubscribed`.
 
 ### 5.3 Provider failure
 

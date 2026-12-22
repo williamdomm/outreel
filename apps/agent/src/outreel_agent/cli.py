@@ -1,7 +1,7 @@
 """Command line: ``outreel-agent leads``, the draft review queue and the suppression list.
 
 ``enrich`` reads the public website of new leads and ``qualify`` applies the lead rules;
-``score`` ranks the qualified ones with the LLM.
+``score`` ranks the qualified ones with the LLM and ``demo`` makes a sample video for one.
 ``draft``, ``review``, ``approve``, ``reject`` and ``edit`` write intro messages and let the
 operator decide on each one; ``unsubscribe`` and ``suppressions list`` keep the addresses and
 domains that are never contacted. Nothing is sent from here.
@@ -28,6 +28,7 @@ from outreel_llm import ConfigError, LLMError, LogLevel, configure_logging
 from outreel_llm.settings import SettingsError, load_settings
 from outreel_studio.webpage import FetchError, TemporaryFetchError, open_client
 
+from .demo import DemoError, demo_folder, prepare_demo, render_demo
 from .drafts import Message, Sender, draft_intro, from_editable, to_editable
 from .enrich import read_site
 from .importer import CsvFormatError, import_csv
@@ -251,6 +252,7 @@ def show_cmd(
             history = store.history(lead_id)
             site = store.enrichment(lead_id)
             score = store.scores().get(lead_id)
+            demo = store.demo(lead_id)
         except (LeadNotFoundError, StoreBusyError) as exc:
             raise _fail(str(exc)) from exc
     typer.echo(f"Lead {lead.id}: {lead.name}")
@@ -264,6 +266,8 @@ def show_cmd(
     if score is not None:
         typer.echo(f"Score: {score.score} ({score.reason})")
         typer.echo(f"Product to demo: {score.product or '-'}")
+    if demo is not None:
+        typer.echo(f"Demo: {demo.video_path} ({demo.product})")
     table = Table("When (UTC)", "From", "To", "Note")
     for entry in history:
         table.add_row(
@@ -491,6 +495,113 @@ def _sender() -> Sender:
         raise _fail(f"Invalid sender settings: {exc}") from exc
 
 
+def _refuse_suppressed(store: LeadStore, lead: LeadRecord) -> None:
+    """Checks a lead against the suppression list before any work is done for it.
+
+    Raises:
+        SuppressedLeadError: The lead must not be contacted.
+    """
+    match = store.suppressions().reason(lead.email, lead.domain)
+    if match is not None:
+        raise SuppressedLeadError(
+            f"Lead {lead.id} is suppressed ({match} is on the suppression list); "
+            "it must not be contacted."
+        )
+
+
+def _stored_demo(store: LeadStore, lead: LeadRecord) -> Path | None:
+    """The video that ``demo --render`` made for a lead, or ``None``.
+
+    Raises:
+        typer.Exit: The video no longer exists (status 1).
+    """
+    record = store.demo(lead.id)
+    if record is None:
+        return None
+    path = Path(record.video_path)
+    if not path.is_file():
+        raise _fail(
+            f"The demo of lead {lead.id} is missing ({path}); render it again with "
+            f"`outreel-agent demo {lead.id} --render` or pass --demo."
+        )
+    return path
+
+
+@app.command("demo")
+def demo_cmd(
+    ctx: typer.Context,
+    lead_id: Annotated[int, typer.Argument(help="Lead id from `leads list`.", show_default=False)],
+    product: Annotated[
+        str | None,
+        typer.Option(
+            "--product",
+            help="Product to show, as named on the lead's site (default: the one `score` picked).",
+            show_default=False,
+        ),
+    ] = None,
+    force: Annotated[
+        bool,
+        typer.Option("--force", help="Start over: replace the brief, photos and script."),
+    ] = False,
+    render: Annotated[
+        bool,
+        typer.Option("--render", help="Render the script you have reviewed; lead -> demoed."),
+    ] = False,
+) -> None:
+    """Make a sample video of a lead's own product, for that lead only.
+
+    The first run writes product.json, photos and script.json (LLM task video_script) to
+    demos/<domain>/ next to the lead store and stops: review and edit them. Then --render
+    renders them and moves the lead from qualified to demoed. Nothing is published or sent.
+    """
+    if render and (product is not None or force):
+        raise typer.BadParameter("cannot be used with --product or --force.", param_hint="--render")
+    with _store(ctx) as store:
+        try:
+            lead = store.get(lead_id)
+            allowed = {LeadState.QUALIFIED, LeadState.DEMOED} if render else {LeadState.QUALIFIED}
+            if lead.state not in allowed:
+                raise _fail(
+                    f"Lead {lead_id} is {lead.state.value}; only qualified leads get a demo."
+                )
+            _refuse_suppressed(store, lead)
+            folder = demo_folder(store.path.resolve(), lead)
+            if render:
+                video, name = render_demo(folder)
+                store.save_demo(lead_id, product=name, video_path=str(video))
+                typer.echo(f"Video: {video}")
+                typer.echo(f"Lead {lead_id} is demoed. Next: outreel-agent draft {lead_id}")
+                return
+            site = store.enrichment(lead_id)
+            if site is None:
+                raise _fail(f"Lead {lead_id} has no website data to build a demo from.")
+            score = store.scores().get(lead_id)
+            if product is None and score is None:
+                raise _fail(
+                    f"Lead {lead_id} has no score; run `outreel-agent score {lead_id}` "
+                    "or name a product with --product."
+                )
+            if product is None:
+                product = score.product if score is not None else ""
+            elif not force and (folder / "product.json").exists():
+                raise _fail(f"{folder} already has a product.json; use --force with --product.")
+            with open_client(honour_robots=True) as client:
+                brief, script = prepare_demo(lead, site, product, folder, client, force=force)
+        except (
+            ConfigError,
+            DemoError,
+            InvalidTransitionError,
+            LLMError,
+            LeadNotFoundError,
+            StoreBusyError,
+            SuppressedLeadError,
+        ) as exc:
+            raise _fail(str(exc)) from exc
+    typer.echo(f"Brief: {brief}")
+    typer.echo(f"Script: {script}")
+    typer.echo(f"Review both files, then: outreel-agent demo {lead_id} --render")
+
+
 @app.command("draft")
 def draft_cmd(
     ctx: typer.Context,
@@ -499,7 +610,8 @@ def draft_cmd(
         Path | None,
         typer.Option(
             "--demo",
-            help="Demo video made for this lead, to attach when the draft is sent.",
+            help="Demo video made for this lead, to attach when the draft is sent "
+            "(default: the one made by `demo`, if any).",
             exists=True,
             dir_okay=False,
             show_default=False,
@@ -521,16 +633,10 @@ def draft_cmd(
                 f"Lead {lead_id} is {lead.state.value}; only new or demoed leads can be drafted."
             )
         try:
-            suppressions = store.suppressions()
-        except StoreBusyError as exc:
+            _refuse_suppressed(store, lead)
+            demo_path = demo.resolve() if demo is not None else _stored_demo(store, lead)
+        except (StoreBusyError, SuppressedLeadError) as exc:
             raise _fail(str(exc)) from exc
-        match = suppressions.reason(lead.email, lead.domain)
-        if match is not None:
-            raise _fail(
-                f"Lead {lead_id} is suppressed ({match} is on the suppression list); "
-                "it must not be contacted."
-            )
-        demo_path = demo.resolve() if demo is not None else None
         try:
             message = draft_intro(lead, sender, demo_path)
         except (ConfigError, LLMError) as exc:

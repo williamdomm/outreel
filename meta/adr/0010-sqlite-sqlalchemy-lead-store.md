@@ -39,6 +39,6 @@ The `sqlite3` driver opens a transaction only before the first write, so two com
 
 ### Amendment (2026-12-22): website data
 
-Enriched leads also keep public product data from their website (title, description, text excerpt, products, photo URLs) and a business mailbox, in a new `enrichments` table; addresses that look personal are not stored. `create_all` adds the table to existing files, so no migration was needed.
+Enriched leads also keep public product data from their website (title, description, text excerpt, products, photo URLs) and a business mailbox, in a new `enrichments` table, and their score and demo in `scores` and `demos`; addresses that look personal are not stored. `create_all` adds the tables to existing files, so no migration was needed.
 
 - A schema change to an existing table will need an Alembic migration; until then new data goes into new tables.

@@ -32,7 +32,7 @@ Ordered by what most improves the chance of landing the first paying clients.
 ## Next: "demo in every first message"
 
 1. **Hook variants, rendering** (FR-S9, FR-S19): one product, several hooks, doubling as an A/B-testing offer. Scripts are done (0.2.0); done (0.3.0): `outreel-studio batch <folder>` renders every variant (and every product) in one command.
-2. **Agent, first slice** (FR-A1, A5, A6, A7, A9): lead list in, personalised demo and drafted intro out, review queue, lead tracker. Sending stays manual. Done (0.3.0): SQLite lead store with append-only state history and `outreel-agent leads import | list | show` (CSV part of FR-A1, store of FR-A9); `outreel-agent draft <lead-id> [--demo video.mp4]` and the review queue `review | approve | reject | edit` (FR-A6, FR-A7). Remaining: rendering the demo from the agent (FR-A5).
+2. **Agent, first slice** (FR-A1, A5, A6, A7, A9): lead list in, personalised demo and drafted intro out, review queue, lead tracker. Sending stays manual. Done (0.3.0): SQLite lead store with append-only state history and `outreel-agent leads import | list | show` (CSV part of FR-A1, store of FR-A9); `outreel-agent draft <lead-id> [--demo video.mp4]` and the review queue `review | approve | reject | edit` (FR-A6, FR-A7). Done since: rendering the demo from the agent (`outreel-agent demo`, FR-A5).
 3. **Brief from URL or pasted text** (FR-S10): cut preparation time per lead to minutes. Done (0.3.0): `outreel-studio brief <URL or text file> -o folder`.
 
 Exit criterion: 100 leads taken through the pipeline; reply rate measured.

@@ -1,6 +1,6 @@
 """The lead store: a SQLite file read and written through the SQLAlchemy 2 ORM.
 
-Six tables:
+Seven tables:
 
 - ``leads``: one row per lead (public business contact data only) with its current state.
 - ``state_changes``: every state a lead has entered, with a UTC timestamp and a note. Rows
@@ -11,6 +11,7 @@ Six tables:
   example after an unsubscribe request. A suppressed lead cannot be drafted or approved.
 - ``enrichments``: what each lead's public website says (FR-A2), one row per lead.
 - ``scores``: each lead's latest score and the product to demo (FR-A4).
+- ``demos``: the sample video rendered for a lead (FR-A5), one row per lead.
 
 Missing tables are added when a store is opened, so a file from an older version is upgraded in
 place; existing tables have not changed since 0.4.0.
@@ -188,6 +189,17 @@ class Score(Base):
     scored_at: Mapped[datetime] = mapped_column(DateTime(), default=_utcnow)
 
 
+class Demo(Base):
+    """The sample video rendered for a lead; rendering it again replaces the row."""
+
+    __tablename__ = "demos"
+
+    lead_id: Mapped[int] = mapped_column(ForeignKey("leads.id"), primary_key=True)
+    product: Mapped[str] = mapped_column(Text())
+    video_path: Mapped[str] = mapped_column(String(2000))
+    rendered_at: Mapped[datetime] = mapped_column(DateTime(), default=_utcnow)
+
+
 _APPEND_ONLY_TRIGGERS = tuple(
     f"CREATE TRIGGER IF NOT EXISTS state_changes_no_{action.lower()} "
     f"BEFORE {action} ON state_changes "
@@ -306,6 +318,24 @@ class ScoreRecord(BaseModel):
     reason: str
     product: str
     scored_at: datetime
+
+
+class DemoRecord(BaseModel):
+    """A lead's demo as read from the store.
+
+    Attributes:
+        lead_id: The lead it was made for, and the only one it may be shown to.
+        product: Name of the product shown.
+        video_path: Absolute path of the video.
+        rendered_at: When it was rendered (UTC).
+    """
+
+    model_config = ConfigDict(from_attributes=True, frozen=True)
+
+    lead_id: int
+    product: str
+    video_path: str
+    rendered_at: datetime
 
 
 class SuppressionRecord(BaseModel):
@@ -884,6 +914,39 @@ class LeadStore:
                 for row in session.scalars(select(Score))
             }
 
+    def save_demo(self, lead_id: int, *, product: str, video_path: str) -> DemoRecord:
+        """Saves a lead's rendered demo and moves it to ``demoed``, in one transaction.
+
+        A lead that is ``demoed`` already keeps its state and gets the new demo.
+
+        Raises:
+            LeadNotFoundError: No lead has this id.
+            InvalidTransitionError: The lead is neither ``qualified`` nor ``demoed``.
+            SuppressedLeadError: The lead is on the suppression list.
+        """
+        note = f"demo rendered: {product}"
+        from_state: LeadState | None = None
+        with self._transaction() as session:
+            lead = session.get(Lead, lead_id)
+            if lead is None:
+                raise LeadNotFoundError(f"No lead with id {lead_id}.")
+            _refuse_suppressed(session, lead)
+            if lead.state is not LeadState.DEMOED:
+                from_state = _move(session, lead, LeadState.DEMOED, note)
+            row = session.merge(
+                Demo(lead_id=lead_id, product=product, video_path=video_path, rendered_at=_utcnow())
+            )
+            record = DemoRecord.model_validate(row)
+        if from_state is not None:
+            _log_move(lead_id, from_state, LeadState.DEMOED, note)
+        return record
+
+    def demo(self, lead_id: int) -> DemoRecord | None:
+        """Returns the demo rendered for a lead, or ``None``."""
+        with self._transaction() as session:
+            row = session.get(Demo, lead_id)
+            return DemoRecord.model_validate(row) if row is not None else None
+
     def add_draft(
         self, lead_id: int, *, subject: str, body: str, demo_path: str | None = None
     ) -> DraftRecord:
@@ -1119,6 +1182,8 @@ class LeadStore:
 __all__ = [
     "UNSUBSCRIBE_FROM",
     "Base",
+    "Demo",
+    "DemoRecord",
     "Draft",
     "DraftNotFoundError",
     "DraftNotPendingError",
