@@ -113,7 +113,7 @@ flowchart LR
 
 **Design principles**
 
-- **Code first, LLM second.** Scraping, filtering, rendering and sending are plain code; the LLM only reads short, pre-trimmed text. This keeps the cost per lead around a cent.
+- **Code first, LLM second.** Scraping, filtering and rendering are plain code; the LLM only reads short, pre-trimmed text. This keeps the cost per lead around a cent.
 - **Swap providers in config, never in code.** `config/llm.toml` maps each task to an ordered list of models. The first one with a key runs; failures fall through to the next.
 - **A human approves what leaves the building.** Scripts are reviewed before rendering; outreach messages are approved before sending. No bot DMs on social platforms.
 - **Runs on a laptop.** No GPU, no system ffmpeg, free voiceover.
@@ -132,8 +132,8 @@ outreel/
 │   ├── src/outreel_studio/      models · webpage · robots · briefgen · scriptgen · tts · visuals · subtitles · ffmpeg · render · plan · voices · cli
 │   ├── tests/                   models, subtitles, frames, script generation, CLI
 │   └── examples/demo/           sample brief, script and image generator
-├── apps/agent/                  outreel-agent: outreach pipeline (from CSV import to reviewed draft so far)
-│   ├── src/outreel_agent/       leads · store · importer · enrich · qualify · score · demo · drafts · settings · cli
+├── apps/agent/                  outreel-agent: outreach pipeline (from CSV import to sorted reply; sending is by hand)
+│   ├── src/outreel_agent/       leads · store · importer · enrich · qualify · score · demo · drafts · outbox · triage · stats · exporter · settings · cli
 │   └── tests/                   tmp SQLite store, CSV import, CLI
 ├── meta/                        product, requirements, architecture (SAD), design, ADRs
 ├── .github/                     CI workflow, Dependabot, issue and PR templates, CODEOWNERS
@@ -211,6 +211,7 @@ Why these: [ADR-0008](meta/adr/0008-pydantic-ai-gateway.md) (Pydantic AI gateway
 - [x] Hook variants: one product → N scripts with different hooks for A/B testing (`script --variants N`)
 - [x] Render every hook variant (and every product) in one command (`outreel-studio batch`)
 - [x] Brief from a public product URL or pasted text (`outreel-studio brief`)
+- [x] Client footage in scenes, brand logo, cover image, platform presets (`--platform`) and music from a folder
 - [x] Agent: lead store with state history and CSV import (`outreel-agent leads`)
 - [x] Agent: intro drafting and review queue (`outreel-agent draft | review | approve | reject | edit`)
 - [x] Agent: suppression list (`outreel-agent unsubscribe`, `suppressions list`)

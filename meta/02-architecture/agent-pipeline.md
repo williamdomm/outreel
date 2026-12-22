@@ -1,6 +1,6 @@
 # Agent pipeline (`apps/agent`): design
 
-Status: designed; implemented are the lead store and CSV import (FR-A1 CSV part, FR-A9 store and history), website enrichment (FR-A2), the lead rules (FR-A3), scoring (FR-A4), demos (FR-A5), intro drafting (FR-A6), the review queue (FR-A7) message files for sending by hand (part of FR-A8), recording what happened then (FR-A9) and sorting pasted replies (FR-A10). Not implemented: import from analytics tools and sending from outreel. Requirements FR-A1…A10.
+Status (0.5.0): implemented are the lead store and CSV import (FR-A1 CSV part, FR-A9 store and history), website enrichment (FR-A2), the lead rules (FR-A3), scoring (FR-A4), demos (FR-A5), intro drafting (FR-A6), the review queue (FR-A7), message files for sending by hand (part of FR-A8), recording what happened then (FR-A9) and sorting pasted replies (FR-A10). Not implemented: import from analytics tools and sending from outreel. Requirements FR-A1…A10.
 
 ## Shape: a pipeline, not a free-roaming agent
 
@@ -42,7 +42,7 @@ stateDiagram-v2
 | Send | By hand from the operator's mail client, with the files of `outreel-agent export` (implemented: `outreel_agent.outbox`); DMs copied by hand. Rate-limited sending from outreel is planned | — | — |
 | Triage | Classify pasted replies, draft answers, escalate buying signals (implemented: `outreel_agent.triage`, `outreel-agent triage`) | `reply_triage` | ~1k tokens |
 
-Each LLM stage will be one call to `outreel_llm.LLM.generate(task, instructions=..., prompt=..., output_type=...)` with a Pydantic model as `output_type` (for example a score with a reason and the product to demo), so the stage receives a validated object; routes, fallbacks and cost recording stay in the gateway ([LLM gateway](llm-gateway.md)).
+Each LLM stage is one call to `outreel_llm.LLM.generate(task, instructions=..., prompt=..., output_type=...)` with a Pydantic model as `output_type` (for example a score with a reason and the product to demo), so the stage receives a validated object; routes, fallbacks and cost recording stay in the gateway ([LLM gateway](llm-gateway.md)).
 
 ## Lead store
 

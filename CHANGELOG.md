@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-22
+
 ### Added
 
 - `outreel-studio render`, `make` and `batch` write a cover image `<name>.cover.jpg` next to every video, for use as the platform thumbnail (FR-S21): the first scene's photo with its headline, at the video's full size and in the same layout and font. `render` and `make` print `Cover: <path>`; `batch` renders a video again when its cover is missing (so videos made before this change are rendered once more).
@@ -131,7 +133,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - First version of the uv workspace: `outreel-llm` (one call interface for every task, per-task routes with fallbacks across providers, a JSONL cost ledger and the `outreel-llm check` / `usage` commands), `outreel-studio` (product brief to script, Edge TTS voiceover, word-by-word subtitles and a 1080×1920 H.264/AAC video with the bundled ffmpeg; `script`, `render` and `make` commands) and a README-only `apps/agent` skeleton.
 
-[Unreleased]: https://github.com/williamdomm/outreel/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/williamdomm/outreel/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/williamdomm/outreel/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/williamdomm/outreel/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/williamdomm/outreel/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/williamdomm/outreel/compare/v0.1.0...v0.2.0

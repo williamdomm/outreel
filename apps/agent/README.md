@@ -1,6 +1,6 @@
 # Outreel Agent
 
-The outreach pipeline. **The lead store, CSV import, website enrichment, lead rules, scoring, sample videos, intro drafts, the review queue and message files for sending by hand, recorded outcomes and reply triage run today.** Leads are imported from a CSV file into a SQLite lead store with an append-only state history; listing and inspecting them works from the command line, and an intro can be drafted for a lead and approved, edited or rejected. Email addresses and domains that must never be contacted go on a suppression list. Outreel sends nothing itself: you send approved messages from your mail client, record the outcome and paste replies to have them sorted. The design is in [meta/02-architecture/agent-pipeline.md](../../meta/02-architecture/agent-pipeline.md) and the requirements are FR-A1…A10 in [meta/01-product/requirements.md](../../meta/01-product/requirements.md).
+The outreach pipeline. **The lead store, CSV import, website enrichment, lead rules, scoring, sample videos, intro drafts, the review queue, message files for sending by hand, recorded outcomes, reply triage and funnel numbers run today.** Leads are imported from a CSV file into a SQLite lead store with an append-only state history; listing and inspecting them works from the command line, and an intro can be drafted for a lead and approved, edited or rejected. Email addresses and domains that must never be contacted go on a suppression list. Outreel sends nothing itself: you send approved messages from your mail client, record the outcome and paste replies to have them sorted. The design is in [meta/02-architecture/agent-pipeline.md](../../meta/02-architecture/agent-pipeline.md) and the requirements are FR-A1…A10 in [meta/01-product/requirements.md](../../meta/01-product/requirements.md).
 
 ## Lead store and CSV import
 
@@ -12,7 +12,7 @@ uv run outreel-agent leads list --sort score        # best score first
 uv run outreel-agent leads show 3                  # one lead and its full state history
 uv run outreel-agent leads export leads-out.csv     # every lead with state and score, for a spreadsheet
 uv run outreel-agent --db other.db leads list      # another store (or set OUTREEL_AGENT_DB)
-uv run outreel-agent --version                     # prints e.g. "outreel-agent 0.4.0" and exits
+uv run outreel-agent --version                     # prints e.g. "outreel-agent 0.5.0" and exits
 ```
 
 - **CSV format:** a header row with `name` and `website`; `email` and `niche` are optional. Header names ignore case and spaces; a UTF-8 byte order mark (Excel) is fine. Cells may be separated by commas, semicolons or tabs (as Excel saves in locales with a decimal comma, or as tab-separated text); the delimiter is detected from the first 8 KB of the file, and commas are assumed when it cannot be told. Other columns are not stored (a warning names them).
@@ -143,11 +143,11 @@ Tests live in `apps/agent/tests/` and use a SQLite file in a temporary folder an
 
 ## How it will be built
 
-- Every LLM step will call the gateway's one public method, `outreel_llm.LLM.generate(task, instructions=..., prompt=..., output_type=...)`, with a Pydantic model as `output_type` (for example a lead score with a reason, or a drafted intro), so each reply arrives validated and typed. Which model serves each task stays in `config/llm.toml`.
+- Every LLM step calls the gateway's one public method, `outreel_llm.LLM.generate(task, instructions=..., prompt=..., output_type=...)`, with a Pydantic model as `output_type` (for example a lead score with a reason, or a drafted intro), so each reply arrives validated and typed. Which model serves each task stays in `config/llm.toml`.
 - The command line is a [Typer](https://typer.tiangolo.com/) app, following the same conventions as `outreel-studio` ([CLI conventions](../../meta/03-design/cli.md)).
 - Videos are rendered by calling `outreel_studio`; the agent never talks to an LLM provider directly.
 
-## Planned pipeline
+## Pipeline
 
 | Step | How | LLM task in `config/llm.toml` |
 |---|---|---|
@@ -162,7 +162,7 @@ Tests live in `apps/agent/tests/` and use a SQLite file in a temporary folder an
 
 ## Cost rules
 
-- Code does the scraping, filtering, rendering and sending; the LLM only reads short, pre-trimmed text.
+- Code does the scraping, filtering and rendering; the LLM only reads short, pre-trimmed text.
 - No free-roaming browsing loops.
 - Stable instructions go first in every prompt so provider-side prompt caching applies.
 - Every call is written to the cost ledger: `uv run outreel-llm usage`.
