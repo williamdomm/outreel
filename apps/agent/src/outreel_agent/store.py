@@ -27,7 +27,7 @@ sees what the first committed, instead of both reading a pending draft and decid
 from __future__ import annotations
 
 import logging
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -409,6 +409,19 @@ class UnsubscribeResult:
     untouched: list[LeadRecord]
 
 
+@dataclass(frozen=True)
+class Qualification:
+    """Whether an enriched lead passes the rules of `outreel_agent.qualify`.
+
+    Attributes:
+        lead: The lead as it was when the rules were applied.
+        problems: One short reason per broken rule; empty when it qualifies.
+    """
+
+    lead: LeadRecord
+    problems: tuple[str, ...] = ()
+
+
 class LeadNotFoundError(LookupError):
     """No lead has the requested id."""
 
@@ -760,6 +773,40 @@ class LeadStore:
             row = session.get(Enrichment, lead_id)
             return EnrichmentRecord.model_validate(row) if row is not None else None
 
+    def qualify(
+        self,
+        rules: Callable[[Sequence[LeadRecord], SuppressionList], list[Qualification]],
+        *,
+        dry_run: bool = False,
+    ) -> list[Qualification]:
+        """Moves enriched leads to ``qualified`` or ``skipped`` as ``rules`` decide.
+
+        The rules read the leads and the suppression list, and the moves are written, in one
+        transaction, so two runs cannot qualify the same business twice.
+
+        Args:
+            rules: Gets every lead and the suppression list; returns a decision per enriched
+                lead (see `outreel_agent.qualify.qualify`).
+            dry_run: Only return the decisions; nothing is changed.
+
+        Returns:
+            The decisions.
+        """
+        moves: list[tuple[int, LeadState, LeadState, str]] = []
+        with self._transaction() as session:
+            rows = {row.id: row for row in session.scalars(select(Lead).order_by(Lead.id))}
+            leads = [LeadRecord.model_validate(row) for row in rows.values()]
+            decisions = rules(leads, _suppression_list(session))
+            for decision in [] if dry_run else decisions:
+                failed = bool(decision.problems)
+                to_state = LeadState.SKIPPED if failed else LeadState.QUALIFIED
+                note = f"rules: {'; '.join(decision.problems)}" if failed else "rules passed"
+                from_state = _move(session, rows[decision.lead.id], to_state, note)
+                moves.append((decision.lead.id, from_state, to_state, note))
+        for move in moves:
+            _log_move(*move)
+        return decisions
+
     def add_draft(
         self, lead_id: int, *, subject: str, body: str, demo_path: str | None = None
     ) -> DraftRecord:
@@ -1009,6 +1056,7 @@ __all__ = [
     "LeadNotFoundError",
     "LeadRecord",
     "LeadStore",
+    "Qualification",
     "StateChange",
     "StoreBusyError",
     "SuppressedLeadError",

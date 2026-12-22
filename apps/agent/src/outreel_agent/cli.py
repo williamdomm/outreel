@@ -1,6 +1,6 @@
 """Command line: ``outreel-agent leads``, the draft review queue and the suppression list.
 
-``enrich`` reads the public website of new leads.
+``enrich`` reads the public website of new leads and ``qualify`` applies the lead rules.
 ``draft``, ``review``, ``approve``, ``reject`` and ``edit`` write intro messages and let the
 operator decide on each one; ``unsubscribe`` and ``suppressions list`` keep the addresses and
 domains that are never contacted. Nothing is sent from here.
@@ -30,6 +30,7 @@ from .drafts import Message, Sender, draft_intro, from_editable, to_editable
 from .enrich import read_site
 from .importer import CsvFormatError, import_csv
 from .leads import TRANSITIONS, LeadState
+from .qualify import parse_niches, qualify
 from .settings import AgentSettings
 from .store import (
     DraftNotFoundError,
@@ -328,6 +329,48 @@ def enrich_cmd(
     )
     if counts["unreachable"]:
         raise typer.Exit(code=1)
+
+
+@app.command("qualify")
+def qualify_cmd(
+    ctx: typer.Context,
+    niche: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--niche",
+            help="Allowed niche; repeat it or separate several with commas "
+            "(default: $OUTREEL_ALLOWED_NICHES, else any niche).",
+            show_default=False,
+        ),
+    ] = None,
+    dry_run: Annotated[
+        bool, typer.Option("--dry-run", help="Print the decisions without changing any lead.")
+    ] = False,
+) -> None:
+    """Apply the lead rules to every enriched lead.
+
+    A lead needs an email address and an allowed niche, must not be on the suppression list,
+    and its business must not have been contacted, chosen or rejected as another lead. It
+    moves to qualified, or to skipped with the reasons. No LLM is called.
+    """
+    niches = parse_niches(niche if niche is not None else [AgentSettings().allowed_niches])
+    if niche is not None and not niches:
+        raise typer.BadParameter("must name a niche.", param_hint="--niche")
+    with _store(ctx) as store:
+        try:
+            decisions = store.qualify(
+                lambda leads, suppressions: qualify(leads, suppressions, niches), dry_run=dry_run
+            )
+        except StoreBusyError as exc:
+            raise _fail(str(exc)) from exc
+    for decision in decisions:
+        outcome = f"skipped: {'; '.join(decision.problems)}" if decision.problems else "qualified"
+        typer.echo(f"Lead {decision.lead.id} ({decision.lead.name}) {outcome}")
+    skipped = sum(bool(decision.problems) for decision in decisions)
+    typer.echo(
+        f"Qualified {len(decisions) - skipped}, skipped {skipped}."
+        + (" Dry run: nothing was changed." if dry_run else "")
+    )
 
 
 DraftId = Annotated[int, typer.Argument(help="Draft id from `review`.", show_default=False)]

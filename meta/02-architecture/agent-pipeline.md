@@ -1,6 +1,6 @@
 # Agent pipeline (`apps/agent`): design
 
-Status: designed; implemented are the lead store and CSV import (FR-A1 CSV part, FR-A9 store and history), website enrichment (FR-A2), intro drafting (FR-A6) and the review queue (FR-A7); the other stages are not. Requirements FR-A1…A10.
+Status: designed; implemented are the lead store and CSV import (FR-A1 CSV part, FR-A9 store and history), website enrichment (FR-A2), the lead rules (FR-A3), intro drafting (FR-A6) and the review queue (FR-A7); the other stages are not. Requirements FR-A1…A10.
 
 ## Shape: a pipeline, not a free-roaming agent
 
@@ -34,7 +34,7 @@ stateDiagram-v2
 |---|---|---|---|
 | Import | CSV parser → lead store (implemented: `outreel_agent.importer`); export parsers planned | — | — |
 | Enrich | HTTP fetch, HTML parsing, product and image extraction, public contact (implemented: `outreel_agent.enrich`, `outreel-agent enrich`) | — | — |
-| Filter | Rules: niche, contact present, not seen before, not unsubscribed (the suppression list is implemented: `LeadStore.suppress`, `is_suppressed`, `outreel-agent unsubscribe`) | — | — |
+| Filter | Rules: niche, contact present, not seen before, not unsubscribed (implemented: `outreel_agent.qualify`, `outreel-agent qualify`, and the suppression list, `outreel-agent unsubscribe`) | — | — |
 | Score | Rank and choose the product to demo | `lead_score` | ~1–2k tokens |
 | Demo | `outreel_studio` with a brief built from the chosen product | `video_script` | ~1.5k tokens |
 | Draft | Fixed template + 2–3 personalised sentences (implemented: `outreel_agent.drafts`, `outreel-agent draft`) | `outreach_message` | ~0.5k tokens today (CSV data only) |
@@ -77,9 +77,20 @@ Still planned in the store: send results and replies.
 3. Stored are the title, meta description, the first 4,000 characters of text, JSON-LD products (name, description, brand, price, photos), photo URLs and a business mailbox. Control characters and email addresses are removed from the text. Only a role mailbox at the lead's domain, or a mailbox named after the business, is kept; other addresses may be a person's. The mailbox becomes the lead's email if it had none.
 4. The lead moves to `enriched`, or to `skipped` with the reason. `skipped` is final, so a site that cannot be reached now (DNS, connection, timeout, HTTP 429 or 5xx) leaves the lead `new`: being offline must not discard a list. `--skip-unreachable` skips those too.
 
+## Lead rules (FR-A3)
+
+`outreel-agent qualify` checks every `enriched` lead, oldest first, and moves it to `qualified`, or to `skipped` with every broken rule in the history note:
+
+- the niche is allowed (`--niche`, else `OUTREEL_ALLOWED_NICHES`, ignoring letter case); with no list any lead passes, with a list a lead without a niche does not;
+- it has an email address;
+- it is not suppressed;
+- no other lead with the same email address, or whose domain is a parent or sub domain, is in a state other than `new`, `enriched` or `skipped`. So a business that was contacted, rejected or is already being worked on is not picked twice, also within one run.
+
+The rules are read and the moves written in one transaction. `--dry-run` prints the same decisions and changes nothing.
+
 ## Drafting and review (FR-A6, FR-A7)
 
-`outreel-agent draft <lead-id> [--demo video.mp4]` works on a lead in `new` or `demoed`. While the filter, score and demo stages do not exist, `new → drafted` lets the operator draft for a lead picked by hand and attach a demo rendered by hand with `outreel-studio`; once those stages exist, leads will normally arrive as `demoed`.
+`outreel-agent draft <lead-id> [--demo video.mp4]` works on a lead in `new` or `demoed`. While the score and demo stages do not exist, `new → drafted` lets the operator draft for a lead picked by hand and attach a demo rendered by hand with `outreel-studio`; once those stages exist, leads will normally arrive as `demoed`.
 
 1. The sender must be set before any paid call: `OUTREEL_SENDER_NAME` and `OUTREEL_SENDER_ADDRESS` (a postal address on one line, which CAN-SPAM asks for), from the environment or `.env`.
 2. One `LLM.generate("outreach_message", ..., output_type=IntroDraft)` call gets a subject (one line), an opening line and 2–3 sentences. The prompt holds the lead's name, website and niche and whether a demo is attached; the email address and demo path are not sent. The instructions forbid invented facts, numbers or offers and tell the model to treat lead data as data.

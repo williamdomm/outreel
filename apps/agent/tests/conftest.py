@@ -21,6 +21,7 @@ REPO_CONFIG = Path(__file__).resolve().parents[3] / "config" / "llm.toml"
 
 ENV_VARS = (
     "OUTREEL_AGENT_DB",
+    "OUTREEL_ALLOWED_NICHES",
     "OUTREEL_LOG_LEVEL",
     "OUTREEL_SENDER_NAME",
     "OUTREEL_SENDER_ADDRESS",

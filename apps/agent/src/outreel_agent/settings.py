@@ -16,6 +16,8 @@ class AgentSettings(BaseSettings):
     Attributes:
         agent_db: The SQLite lead store (``OUTREEL_AGENT_DB``); a relative path is taken
             from the working directory.
+        allowed_niches: Niches that ``qualify`` accepts, separated by commas
+            (``OUTREEL_ALLOWED_NICHES``); any niche when unset.
         sender_name: Who signs intro messages, e.g. a person or business name
             (``OUTREEL_SENDER_NAME``); required to draft.
         sender_address: The sender's postal address on one line, as CAN-SPAM asks
@@ -27,5 +29,6 @@ class AgentSettings(BaseSettings):
     )
 
     agent_db: Path = DEFAULT_DB
+    allowed_niches: str = ""
     sender_name: str | None = None
     sender_address: str | None = None

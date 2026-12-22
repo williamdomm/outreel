@@ -2,7 +2,7 @@
 
 Implemented so far, behind the ``outreel-agent`` command line: the SQLite lead store with
 append-only state history (`outreel_agent.store`), CSV import (`outreel_agent.importer`),
-website enrichment (`outreel_agent.enrich`) and intro drafts with a review queue
-(`outreel_agent.drafts`). Nothing is sent yet. See apps/agent/README.md for the planned
-pipeline.
+website enrichment (`outreel_agent.enrich`), the lead rules (`outreel_agent.qualify`) and
+intro drafts with a review queue (`outreel_agent.drafts`). Nothing is sent yet. See
+apps/agent/README.md for the planned pipeline.
 """
