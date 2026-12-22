@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `outreel-studio render`, `make` and `batch` and `outreel-agent demo` refuse to render over one of their own source files: a client clip named `video.mp4` was replaced by the finished video.
 - `outreel-studio render --dry-run` states the length of a clip's picture, not of the file, so a clip whose sound is longer is no longer called trimmed when it loops.
 - `outreel-agent`: international domains use IDNA 2008, so a message to `info@straße.example` is no longer addressed to `strasse.example`, and an opt-out matches whether the address is written `info@bücher.example` or `info@xn--bcher-kva.example`. Existing stores are corrected when opened, and entries already on the suppression list keep matching.
+- `outreel-agent triage` recognises more English opt-outs without an LLM, such as "I can't unsubscribe", "stop these emails", "we don't want any more emails" and "do not ever contact me again".
 
 ## [0.5.0] - 2026-12-22
 

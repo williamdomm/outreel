@@ -114,10 +114,14 @@ _OWN_OPT_OUT = re.compile(
 
 _ME = r"(?:me|us)"
 _MAIL = r"(?:e-?mails?|messages?|mails?)"
+_NOT = r"(?:do not|don't|dont)"
+_UNLESS_KEEP = "".join(rf"(?<!(?<!\bi )(?<!\bwe )\b{no} )" for no in ("do not", "don't", "dont"))
+"""Not after an imperative "don't"; "I can't", "I did not" and "I don't" are no such request."""
+
 _OPT_OUT = re.compile(
     "|".join(
         (
-            r"(?<!not )(?<!n't )(?<!dont )\bunsubscribed?\b(?! rates?\b)",
+            rf"{_UNLESS_KEEP}\bun[- ]?subscribed?\b(?! rates?\b)",
             r"\bopt(?:ing)?[ -](?:me |us )?out\b",
             r"\b(?:remove|delete|take) (?:me|us|my|our|this)\b[^.!?]{0,60}"
             r"\b(?:lists?|mailing|database|contacts|records)\b",
@@ -127,7 +131,11 @@ _OPT_OUT = re.compile(
             r"\b(?:stop|quit|cease) (?:e-?mailing|mailing|contacting|messaging|spamming)\b",
             rf"\bstop writing (?:to )?{_ME}\b",
             rf"\bstop (?:sending|getting|receiving) (?:{_ME}|these|this|your|any|{_MAIL})\b",
-            r"\b(?:do not|don't|dont|never) (?:e-?mail|contact|write(?: to)?|message|spam) "
+            rf"{_UNLESS_KEEP}\b(?:stop|quit|cease) (?:with )?"
+            rf"(?:(?:all|any|these|those|this|your|the|such) (?:\w+ )?)?{_MAIL}\b",
+            rf"\b(?:{_NOT}|no longer) (?:want|wish)(?: to (?:get|receive|see))? "
+            rf"(?:(?:any|more|further|of|your|these|those|such) )+(?:\w+ )?{_MAIL}\b",
+            rf"\b(?:{_NOT}|never)(?: ever)? (?:e-?mail|contact|write(?: to)?|message|spam) "
             rf"(?:{_ME}|this|again)\b(?! (?:by|on|via) (?:phone|sms|text|whatsapp)\b)",
             rf"\bno (?:more|further) (?:{_MAIL}|contact)\b",
         )
