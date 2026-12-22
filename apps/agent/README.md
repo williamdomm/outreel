@@ -1,6 +1,6 @@
 # Outreel Agent
 
-The outreach pipeline. **Early: the lead store, CSV import, website enrichment, lead rules, scoring, sample videos, intro drafts, the review queue and message files for sending by hand run today.** Leads are imported from a CSV file into a SQLite lead store with an append-only state history; listing and inspecting them works from the command line, and an intro can be drafted for a lead and approved, edited or rejected. Email addresses and domains that must never be contacted go on a suppression list. Outreel sends nothing itself, and reply triage is not built yet. The design is in [meta/02-architecture/agent-pipeline.md](../../meta/02-architecture/agent-pipeline.md) and the requirements are FR-A1…A10 in [meta/01-product/requirements.md](../../meta/01-product/requirements.md).
+The outreach pipeline. **Early: the lead store, CSV import, website enrichment, lead rules, scoring, sample videos, intro drafts, the review queue and message files for sending by hand and recording their outcome run today.** Leads are imported from a CSV file into a SQLite lead store with an append-only state history; listing and inspecting them works from the command line, and an intro can be drafted for a lead and approved, edited or rejected. Email addresses and domains that must never be contacted go on a suppression list. Outreel sends nothing itself, and reply triage is not built yet. The design is in [meta/02-architecture/agent-pipeline.md](../../meta/02-architecture/agent-pipeline.md) and the requirements are FR-A1…A10 in [meta/01-product/requirements.md](../../meta/01-product/requirements.md).
 
 ## Lead store and CSV import
 
@@ -92,6 +92,16 @@ uv run outreel-agent export data/outbox              # one .eml file per approve
 ```
 
 Open each file in your mail client, check it and send it. The file carries your sender line, the opt-out line, a `List-Unsubscribe` header and the demo video. Opt-outs arrive in your mailbox: answer each one with `unsubscribe`. Leads that are suppressed or have no email address are not exported, and files you should no longer send are listed as `Delete …`. Existing files are kept unless `--force`.
+
+Then record what happened, so the history, the daily cap and later leads stay right:
+
+```bash
+uv run outreel-agent mark-sent 3                          # approved -> sent
+uv run outreel-agent mark-replied 3 --note "wants a call"  # sent -> replied
+uv run outreel-agent won 3                                # or: lost 3 (also from sent)
+```
+
+`OUTREEL_DAILY_SEND_CAP` (default 20) is the most leads you can mark as sent per UTC day; `export` writes no more messages than are left today. A move the pipeline does not allow exits 1 and lists the possible ones.
 
 ## Suppression list and unsubscribes
 

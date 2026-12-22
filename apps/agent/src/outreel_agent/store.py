@@ -50,6 +50,7 @@ from sqlalchemy import (
     Text,
     create_engine,
     event,
+    func,
     select,
 )
 from sqlalchemy.exc import IntegrityError, OperationalError
@@ -528,6 +529,10 @@ class SuppressedLeadError(ValueError):
     """The lead's email address or domain is on the suppression list, so it is not contacted."""
 
 
+class SendCapError(ValueError):
+    """As many messages as allowed per day are marked as sent already."""
+
+
 class StoreBusyError(RuntimeError):
     """Another connection held the store's write lock for longer than the busy timeout."""
 
@@ -543,8 +548,10 @@ def _move(session: Session, row: Lead, to_state: LeadState, note: str | None) ->
     """
     from_state = row.state
     if to_state not in TRANSITIONS[from_state]:
+        possible = ", ".join(sorted(state.value for state in TRANSITIONS[from_state]))
+        options = f"possible: {possible}" if possible else f"{from_state.value} is final"
         raise InvalidTransitionError(
-            f"Lead {row.id} cannot move from {from_state.value} to {to_state.value}."
+            f"Lead {row.id} cannot move from {from_state.value} to {to_state.value} ({options})."
         )
     session.add(
         StateChange(
@@ -609,6 +616,15 @@ def _refuse_suppressed(session: Session, lead: Lead) -> None:
             f"Lead {lead.id} is suppressed ({match} is on the suppression list); "
             "it must not be contacted."
         )
+
+
+def _sent_today(session: Session) -> int:
+    """Counts the leads that entered ``sent`` since midnight UTC."""
+    midnight = _utcnow().replace(hour=0, minute=0, second=0, microsecond=0)
+    query = select(func.count(StateChange.id)).where(
+        StateChange.to_state == LeadState.SENT, StateChange.at >= midnight
+    )
+    return session.scalar(query) or 0
 
 
 UNSUBSCRIBE_FROM = frozenset({LeadState.APPROVED, LeadState.SENT, LeadState.REPLIED})
@@ -817,6 +833,48 @@ class LeadStore:
             from_state = _move(session, row, to_state, note)
             record = LeadRecord.model_validate(row)
         _log_move(lead_id, from_state, to_state, note)
+        return record
+
+    def sent_today(self) -> int:
+        """Returns how many leads were marked as sent since midnight UTC."""
+        with self._transaction() as session:
+            return _sent_today(session)
+
+    def mark_sent(self, lead_id: int, *, cap: int, note: str | None = None) -> LeadRecord:
+        """Records that the operator sent a lead's approved message.
+
+        The day's count is read in the same transaction, so parallel commands cannot pass
+        the cap together.
+
+        Args:
+            lead_id: The lead, in state ``approved``.
+            cap: Most leads marked as sent per UTC day.
+            note: Kept in the lead's history.
+
+        Returns:
+            The lead in its new state.
+
+        Raises:
+            LeadNotFoundError: No lead has this id.
+            InvalidTransitionError: The lead is not ``approved``.
+            SuppressedLeadError: The lead is on the suppression list.
+            SendCapError: ``cap`` leads were marked as sent today already.
+        """
+        note = note or "sent by hand"
+        with self._transaction() as session:
+            row = session.get(Lead, lead_id)
+            if row is None:
+                raise LeadNotFoundError(f"No lead with id {lead_id}.")
+            from_state = _move(session, row, LeadState.SENT, note)
+            _refuse_suppressed(session, row)
+            session.flush()
+            if _sent_today(session) > cap:
+                raise SendCapError(
+                    f"Lead {lead_id} not marked as sent: the daily cap of {cap} is reached. "
+                    "Go on after midnight UTC, or raise OUTREEL_DAILY_SEND_CAP."
+                )
+            record = LeadRecord.model_validate(row)
+        _log_move(lead_id, from_state, LeadState.SENT, note)
         return record
 
     def enrich(self, lead_id: int, site: SiteData) -> LeadRecord:
@@ -1239,6 +1297,7 @@ __all__ = [
     "Qualification",
     "Score",
     "ScoreRecord",
+    "SendCapError",
     "StateChange",
     "StoreBusyError",
     "SuppressedLeadError",

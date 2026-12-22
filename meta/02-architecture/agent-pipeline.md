@@ -1,6 +1,6 @@
 # Agent pipeline (`apps/agent`): design
 
-Status: designed; implemented are the lead store and CSV import (FR-A1 CSV part, FR-A9 store and history), website enrichment (FR-A2), the lead rules (FR-A3), scoring (FR-A4), demos (FR-A5), intro drafting (FR-A6), the review queue (FR-A7) and message files for sending by hand (part of FR-A8); the other stages are not. Requirements FR-A1…A10.
+Status: designed; implemented are the lead store and CSV import (FR-A1 CSV part, FR-A9 store and history), website enrichment (FR-A2), the lead rules (FR-A3), scoring (FR-A4), demos (FR-A5), intro drafting (FR-A6), the review queue (FR-A7) message files for sending by hand (part of FR-A8) and recording what happened then (FR-A9); the other stages are not. Requirements FR-A1…A10.
 
 ## Shape: a pipeline, not a free-roaming agent
 
@@ -66,7 +66,7 @@ Leads are identified by their website's domain: scheme, `www.`, port, path, quer
 
 **Suppression list (FR-A3, unsubscribed part).** `LeadStore.suppress(value, reason)` stores a value with `@` as an email address (lower-cased) and anything else as a domain (`normalise_domain`, so `https://www.Shop.example/` is `shop.example`). A lead is suppressed when its email address is on the list, or when its website domain or its email's domain is a listed domain or a subdomain of one (`is_suppressed`; listing `acme.example` also covers `shop.acme.example` and `a@mail.acme.example`, while listing `shop.acme.example` does not cover `acme.example`). `add_draft` and `approve_draft` raise `SuppressedLeadError` for a suppressed lead inside their transaction, so a draft cannot be written or approved for it; rejecting is still allowed. `import_csv` skips suppressed rows and reports them. `LeadStore.unsubscribe` adds the entry and, in the same transaction, moves every matching lead in `approved` (an approved draft not sent yet, which so leaves the send queue), `sent` or `replied` to `unsubscribed` with the history note `unsubscribed: <value> (<reason>)`; matching leads in other states keep their state (the CLI logs each one). On the CLI: `outreel-agent unsubscribe <email|domain> [--reason TEXT]` and `outreel-agent suppressions list`. Nothing is sent.
 
-Still planned in the store: send results and replies.
+The text of replies is not stored.
 
 **Upgrades.** New data goes into new tables. Opening a store creates the tables it lacks, so a file from 0.4.0 keeps working without a migration (tested with a dump of a 0.4.0 store).
 
@@ -125,9 +125,15 @@ The operator then works through `outreel-agent review`, which prints every pendi
 - **Header injection.** A line break or control character in a subject, name, address or attachment name refuses the message. The `To` header holds the address only.
 - **Opening a file.** `X-Unsent: 1` asks clients that know it (Outlook) to open the file as a draft; others may show it as a received message, to be resent or copied.
 
+## After sending (FR-A9)
+
+The operator records what happened: `mark-sent <lead-id>` after sending, `mark-replied`, then `won` or `lost`. Each is one `LeadStore` transition with an optional note, so a move the diagram does not show is refused with the possible ones.
+
+**Daily cap.** `OUTREEL_DAILY_SEND_CAP` (default 20, 0 pauses) counts the leads that entered `sent` since midnight UTC, from `state_changes`. `mark-sent` checks it in its own transaction and refuses beyond it. `export` writes at most what is left today, oldest first; messages exported earlier but not marked yet count, so running it again does not add more. The cap only works if sent messages are marked.
+
 ## Guardrails
 
 - Unsubscribed or rejected leads are never contacted again.
-- Daily send cap and per-domain spacing.
+- Daily send cap (implemented); per-domain spacing (planned).
 - Only public business contact data is stored.
 - Social platforms: drafts only, the operator sends by hand.

@@ -39,7 +39,7 @@ Exit criterion: 100 leads taken through the pipeline; reply rate measured.
 
 ## Then: "run it every day"
 
-- Rate-limited email sending with unsubscribe (FR-A8). Done: approved drafts exported as `.eml` files that the operator sends by hand (`outreel-agent export`)
+- Rate-limited email sending with unsubscribe (FR-A8). Done: approved drafts exported as `.eml` files that the operator sends by hand (`outreel-agent export`) under a daily cap, and their outcome recorded (`mark-sent | mark-replied | won | lost`, FR-A9)
 - Done: website enrichment, rule filters and lead scoring (FR-A2, A3, A4: `outreel-agent enrich | qualify | score`)
 
 ## Later

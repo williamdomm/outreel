@@ -4,7 +4,8 @@
 ``score`` ranks the qualified ones with the LLM and ``demo`` makes a sample video for one.
 ``draft``, ``review``, ``approve``, ``reject`` and ``edit`` write intro messages and let the
 operator decide on each one; ``export`` writes the approved ones as ``.eml`` files for the
-operator to send. ``unsubscribe`` and ``suppressions list`` keep the addresses and
+operator to send, and ``mark-sent``, ``mark-replied``, ``won`` and ``lost`` record what
+happened then. ``unsubscribe`` and ``suppressions list`` keep the addresses and
 domains that are never contacted. Nothing is sent from here.
 
 Results go to stdout; progress and diagnostics are log records on stderr.
@@ -37,7 +38,7 @@ from .leads import TRANSITIONS, LeadState
 from .outbox import ExportError, MailSender, build_message, file_name, write_message
 from .qualify import parse_niches, qualify
 from .score import score_lead
-from .settings import AgentSettings
+from .settings import load_agent_settings
 from .store import (
     DraftNotFoundError,
     DraftNotPendingError,
@@ -50,6 +51,7 @@ from .store import (
     LeadRecord,
     LeadStore,
     ScoreRecord,
+    SendCapError,
     StoreBusyError,
     SuppressedLeadError,
     WrongStateError,
@@ -126,11 +128,12 @@ def _main(
     """Outreach pipeline: lead store, intro drafts and their review queue."""
     try:
         settings = load_settings()
+        agent_settings = load_agent_settings()
     except SettingsError as e:
         typer.echo(str(e), err=True)
         raise typer.Exit(code=1) from e
     configure_logging(log_level or settings.log_level)
-    ctx.obj = db if db is not None else AgentSettings().agent_db
+    ctx.obj = db if db is not None else agent_settings.agent_db
 
 
 def _fail(message: str) -> typer.Exit:
@@ -386,7 +389,7 @@ def qualify_cmd(
     and its business must not have been contacted, chosen or rejected as another lead. It
     moves to qualified, or to skipped with the reasons. No LLM is called.
     """
-    niches = parse_niches(niche if niche is not None else [AgentSettings().allowed_niches])
+    niches = parse_niches(niche if niche is not None else [load_agent_settings().allowed_niches])
     if niche is not None and not niches:
         raise typer.BadParameter("must name a niche.", param_hint="--niche")
     with _store(ctx) as store:
@@ -485,7 +488,7 @@ def _sender() -> Sender:
         typer.Exit: ``OUTREEL_SENDER_NAME`` or ``OUTREEL_SENDER_ADDRESS`` is missing or
             invalid (status 1).
     """
-    settings = AgentSettings()
+    settings = load_agent_settings()
     if not settings.sender_name or not settings.sender_address:
         raise _fail(
             "Set OUTREEL_SENDER_NAME and OUTREEL_SENDER_ADDRESS (postal address, one line) "
@@ -779,7 +782,7 @@ def _mail_sender() -> MailSender:
             ``OUTREEL_SENDER_EMAIL`` is missing or invalid (status 1).
     """
     sender = _sender()
-    email = AgentSettings().sender_email
+    email = load_agent_settings().sender_email
     if not email:
         raise _fail(
             "Set OUTREEL_SENDER_EMAIL (the address you send from, which also receives "
@@ -821,15 +824,30 @@ def export_cmd(
     """Write every approved draft as an .eml file to open and send from your mail client.
 
     Needs OUTREEL_SENDER_NAME, OUTREEL_SENDER_ADDRESS and OUTREEL_SENDER_EMAIL. The
-    suppression list is checked again. Leads stay approved. Nothing is sent.
+    suppression list is checked again. Leads stay approved. Nothing is sent. At most as many
+    messages as OUTREEL_DAILY_SEND_CAP still allows today are written, oldest first.
     """
     sender = _mail_sender()
+    cap = load_agent_settings().daily_send_cap
     written = kept = skipped = 0
     with _store(ctx) as store:
         try:
             folder.mkdir(parents=True, exist_ok=True)
             _warn_stale(store, folder)
-            for item in store.approved_drafts():
+            items = store.approved_drafts()
+            left = cap - store.sent_today()
+            if items and left <= 0:
+                raise _fail(
+                    f"Nothing exported: the daily cap of {cap} is reached. "
+                    "Go on after midnight UTC, or raise OUTREEL_DAILY_SEND_CAP."
+                )
+            for index, item in enumerate(items):
+                if written + kept >= left:
+                    typer.echo(
+                        f"Held back {_count(len(items) - index, 'approved draft')}: "
+                        f"the daily cap of {cap} allows {left} more today."
+                    )
+                    break
                 lead = item.lead
                 path = folder / file_name(lead)
                 try:
@@ -850,6 +868,66 @@ def export_cmd(
         except OSError as exc:
             raise _fail(f"Cannot write to {folder}: {exc.strerror or exc}.") from exc
     typer.echo(f"Exported {written}, already there {kept}, not exported {skipped}. Nothing sent.")
+
+
+LeadId = Annotated[int, typer.Argument(help="Lead id from `leads list`.", show_default=False)]
+Note = Annotated[
+    str | None,
+    typer.Option("--note", help="Kept in the lead's history.", show_default=False),
+]
+
+
+def _record(ctx: typer.Context, lead_id: int, to_state: LeadState, note: str | None) -> None:
+    """Moves a lead to ``to_state`` as the operator reports, and says so.
+
+    Raises:
+        typer.Exit: The lead is unknown, suppressed or in another state, or the daily cap is
+            reached (status 1).
+    """
+    note = note.strip() if note and note.strip() else None
+    with _store(ctx) as store:
+        try:
+            if to_state is LeadState.SENT:
+                cap = load_agent_settings().daily_send_cap
+                lead = store.mark_sent(lead_id, cap=cap, note=note)
+            else:
+                lead = store.transition(lead_id, to_state, note)
+        except (
+            InvalidTransitionError,
+            LeadNotFoundError,
+            SendCapError,
+            StoreBusyError,
+            SuppressedLeadError,
+        ) as exc:
+            raise _fail(str(exc)) from exc
+    typer.echo(f"Lead {lead.id} ({lead.name}) is now {lead.state.value}.")
+
+
+@app.command("mark-sent")
+def mark_sent_cmd(ctx: typer.Context, lead_id: LeadId, note: Note = None) -> None:
+    """Record that you sent a lead's approved message; approved -> sent.
+
+    Refused once OUTREEL_DAILY_SEND_CAP leads (default 20) were marked today (UTC).
+    """
+    _record(ctx, lead_id, LeadState.SENT, note)
+
+
+@app.command("mark-replied")
+def mark_replied_cmd(ctx: typer.Context, lead_id: LeadId, note: Note = None) -> None:
+    """Record that a lead answered; sent -> replied."""
+    _record(ctx, lead_id, LeadState.REPLIED, note)
+
+
+@app.command("won")
+def won_cmd(ctx: typer.Context, lead_id: LeadId, note: Note = None) -> None:
+    """Record that a lead became a client; replied -> won."""
+    _record(ctx, lead_id, LeadState.WON, note)
+
+
+@app.command("lost")
+def lost_cmd(ctx: typer.Context, lead_id: LeadId, note: Note = None) -> None:
+    """Record that a lead did not answer or said no; sent or replied -> lost."""
+    _record(ctx, lead_id, LeadState.LOST, note)
 
 
 @app.command("unsubscribe")
