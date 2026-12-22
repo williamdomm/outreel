@@ -13,6 +13,7 @@ import unicodedata
 from enum import StrEnum
 from urllib.parse import urlsplit
 
+import idna
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
 
@@ -90,12 +91,54 @@ def single_line(value: str) -> str:
 _LABEL = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
 
 
+def ascii_domain(host: str) -> str:
+    """Returns a host name in lower case, international labels in their IDNA 2008 form.
+
+    This is the form browsers and mail servers look up. Python's own ``idna`` codec follows
+    the older IDNA 2003, which turns ``straße`` into ``strasse``, another owner's domain. It
+    is only used for names IDNA 2008 has no form for (such as emoji), and only when it
+    changes nothing.
+
+    Args:
+        host: The host name; an ASCII one is only lower-cased, not checked.
+
+    Raises:
+        ValueError: The name has no such form.
+    """
+    if host.isascii():
+        return host.lower()
+    try:
+        return idna.encode(host, uts46=True).decode("ascii")
+    except idna.IDNAError:
+        plain = idna.uts46_remap(host)
+        encoded = plain.encode("idna")
+        if encoded.decode("idna") != plain:
+            raise
+        return encoded.decode("ascii")
+
+
+def legacy_domain(domain: str) -> str:
+    """The form in which outreel up to 0.5.0 stored a domain (IDNA 2003).
+
+    Args:
+        domain: A domain from `ascii_domain`.
+
+    Returns:
+        ``strasse.example`` for the ASCII form of ``straße.example``; nearly always
+        ``domain`` itself.
+    """
+    try:
+        return idna.decode(domain).encode("idna").decode("ascii")
+    except UnicodeError:
+        return domain
+
+
 def normalise_domain(website: str) -> str:
     """Returns the domain that identifies a lead's website.
 
     The scheme, ``www.``, port, path, query, letter case and a trailing dot are dropped, and
-    international names are converted to their ASCII (IDNA) form, so different spellings of
-    one website give one domain.
+    international names are converted to their ASCII form (`ascii_domain`), so different
+    spellings of one website give one domain.
 
     Args:
         website: A URL (``https://www.shop.example/about``) or a bare host (``shop.example``).
@@ -120,7 +163,7 @@ def normalise_domain(website: str) -> str:
         raise ValueError("website must not contain a user name or password")
     host = (parts.hostname or "").rstrip(".")
     try:
-        host = host.encode("idna").decode("ascii")
+        host = ascii_domain(host)
     except UnicodeError as exc:
         raise ValueError(f"{website.strip()!r} has no valid domain name") from exc
     host = host.removeprefix("www.")

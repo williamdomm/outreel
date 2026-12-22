@@ -22,6 +22,7 @@ from urllib.parse import quote
 from pydantic import EmailStr, field_validator
 
 from .drafts import UNSUBSCRIBE_PLACEHOLDER, Sender, compliance_problems
+from .leads import ascii_domain
 from .store import ApprovedDraft, LeadRecord
 
 logger = logging.getLogger(__name__)
@@ -35,7 +36,7 @@ class ExportError(ValueError):
 
 
 def ascii_address(email: str) -> str:
-    """Returns an email address that needs no SMTPUTF8 support, its domain in IDNA form.
+    """Returns an email address that needs no SMTPUTF8 support, its domain in ASCII form.
 
     Raises:
         ValueError: The part before the ``@`` is not ASCII, or the domain is not valid.
@@ -44,7 +45,7 @@ def ascii_address(email: str) -> str:
     if not mailbox.isascii():
         raise ValueError(f"the mailbox name of {email} is not ASCII")
     try:
-        return f"{mailbox}@{domain.encode('idna').decode('ascii')}"
+        return f"{mailbox}@{ascii_domain(domain)}"
     except UnicodeError as exc:
         raise ValueError(f"{email} has no valid domain") from exc
 

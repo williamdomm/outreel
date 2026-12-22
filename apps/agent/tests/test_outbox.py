@@ -167,10 +167,30 @@ def test_long_addresses_stay_readable(store: LeadStore) -> None:
     assert b"\n" not in raw.replace(b"\r\n", b"")
 
 
-def test_international_domain(store: LeadStore) -> None:
-    approve(store, email="info@bücher.example")
+@pytest.mark.parametrize(
+    ("domain", "wanted"),
+    [
+        ("bücher.example", "xn--bcher-kva.example"),
+        ("straße.example", "xn--strae-oqa.example"),  # strasse.example has another owner
+        ("βόλος.example", "xn--nxasmm1c.example"),
+    ],
+)
+def test_international_domain(store: LeadStore, domain: str, wanted: str) -> None:
+    approve(store, email=f"info@{domain}")
     message = build_message(store.approved_drafts()[0], SENDER)
-    assert message["To"] == "info@xn--bcher-kva.example"
+    assert message["To"] == f"info@{wanted}"
+
+
+@pytest.mark.parametrize("spelling", ["info@xn--bcher-kva.example", "Info@Bücher.example"])
+def test_opt_out_in_either_spelling_stops_the_export(
+    store: LeadStore, tmp_path: Path, spelling: str
+) -> None:
+    approve(store, email="info@bücher.example")
+    result = store.unsubscribe(spelling)
+    assert result.suppression.value == "info@xn--bcher-kva.example"
+    assert [lead.id for lead in result.moved] == [1]
+    assert store.is_suppressed(store.get(1))
+    assert "Exported 0," in _run(store, "export", str(tmp_path / "out")).stdout
 
 
 @pytest.mark.parametrize("value", [None, "not an address"])

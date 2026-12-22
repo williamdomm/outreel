@@ -14,7 +14,8 @@ Seven tables:
 - ``demos``: the sample video rendered for a lead (FR-A5), one row per lead.
 
 Missing tables are added when a store is opened, so a file from an older version is upgraded in
-place; existing tables have not changed since 0.4.0.
+place; existing tables have not changed since 0.4.0. Domains that 0.5.0 and older stored in
+their IDNA 2003 form (``strasse.example`` for ``straße.example``) are corrected then too.
 
 The current state in ``leads.state`` and the new ``state_changes`` row are always written in
 the same transaction, together with the draft change that caused them.
@@ -34,6 +35,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import StrEnum
+from functools import cached_property
 from pathlib import Path
 from types import TracebackType
 from typing import Any
@@ -56,7 +58,15 @@ from sqlalchemy import (
 from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
 
-from .leads import TRANSITIONS, LeadInput, LeadState, SiteData, normalise_domain
+from .leads import (
+    TRANSITIONS,
+    LeadInput,
+    LeadState,
+    SiteData,
+    ascii_domain,
+    legacy_domain,
+    normalise_domain,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -345,7 +355,8 @@ class SuppressionRecord(BaseModel):
     Attributes:
         id: Store id.
         kind: Whether ``value`` is an email address or a domain.
-        value: The lower-cased email address, or the normalised domain.
+        value: The email address or domain, as `suppression_key` returns it (an address
+            added by 0.5.0 or older may have its domain in Unicode).
         reason: Why it was added, if given.
         created_at: When it was added (UTC).
     """
@@ -362,7 +373,8 @@ class SuppressionRecord(BaseModel):
 def suppression_key(value: str) -> tuple[SuppressionKind, str]:
     """Returns the kind and stored form of an email address or domain to suppress.
 
-    A value containing ``@`` is an email address and is lower-cased; anything else is a
+    A value containing ``@`` is an email address; it is lower-cased and its domain put in
+    ASCII form, so both spellings of an international address give one. Anything else is a
     website or domain and is normalised with `outreel_agent.leads.normalise_domain` (the
     importer's normaliser), so ``https://www.Shop.example/`` gives ``shop.example``.
 
@@ -381,8 +393,19 @@ def suppression_key(value: str) -> tuple[SuppressionKind, str]:
         local, _, domain = text.rpartition("@")
         if not local or not domain or "@" in local or any(char.isspace() for char in text):
             raise ValueError(f"{text!r} is not an email address")
-        return SuppressionKind.EMAIL, text.lower()
+        try:
+            return SuppressionKind.EMAIL, f"{local.lower()}@{ascii_domain(domain)}"
+        except ValueError as exc:
+            raise ValueError(f"{text!r} is not an email address") from exc
     return SuppressionKind.DOMAIN, normalise_domain(text)
+
+
+def _ascii_email(email: str) -> str:
+    """An email address as `suppression_key` returns it, or lower-cased if it has no such form."""
+    try:
+        return suppression_key(email)[1]
+    except ValueError:
+        return email.strip().lower()
 
 
 def _email_domain(email: str) -> str | None:
@@ -398,19 +421,26 @@ class SuppressionList:
     """A snapshot of the suppressed email addresses and domains.
 
     Attributes:
-        emails: Suppressed email addresses, lower-cased.
+        emails: Suppressed email addresses, as stored.
         domains: Suppressed domains, normalised.
     """
 
     emails: frozenset[str]
     domains: frozenset[str]
 
+    @cached_property
+    def _stored_emails(self) -> dict[str, str]:
+        """The stored spelling of every suppressed address, by its ASCII form."""
+        return {_ascii_email(email): email for email in self.emails}
+
     def reason(self, email: str | None, domain: str) -> str | None:
         """Says which entry a lead matches, or ``None`` if it matches none.
 
         A lead matches when its email address is suppressed, or when its website domain or
         its email's domain is a suppressed domain or a subdomain of one (suppressing
-        ``acme.example`` also covers ``shop.acme.example``).
+        ``acme.example`` also covers ``shop.acme.example``). An entry for the older IDNA
+        2003 form of the lead's domain matches as well, because an opt-out may have been
+        stored in it.
 
         Args:
             email: The lead's email address, if any.
@@ -420,9 +450,11 @@ class SuppressionList:
             The matching email address or domain, or ``None``.
         """
         if email is not None:
-            address = email.strip().lower()
-            if address in self.emails:
-                return address
+            mailbox, _, host = _ascii_email(email).rpartition("@")
+            for form in (host, legacy_domain(host)):
+                stored = self._stored_emails.get(f"{mailbox}@{form}")
+                if stored is not None:
+                    return stored
         match = self._domain_match(domain)
         if match is not None:
             return match
@@ -443,11 +475,12 @@ class SuppressionList:
             then ``"acme.example"``), or ``None``. Single labels such as ``"example"`` are not
             checked; a domain is never stored as one.
         """
-        labels = domain.split(".")
-        for start in range(len(labels) - 1):
-            candidate = ".".join(labels[start:])
-            if candidate in self.domains:
-                return candidate
+        for form in (domain, legacy_domain(domain)):
+            labels = form.split(".")
+            for start in range(len(labels) - 1):
+                candidate = ".".join(labels[start:])
+                if candidate in self.domains:
+                    return candidate
         return None
 
     def matches(self, email: str | None, domain: str) -> bool:
@@ -636,6 +669,27 @@ def _taken_domains(session: Session) -> set[str]:
     return set(session.scalars(select(Lead.domain)))
 
 
+def _correct_domains(session: Session) -> None:
+    """Gives leads stored by 0.5.0 or older the domain their website has now.
+
+    Only an international website can differ (see `outreel_agent.leads.ascii_domain`). A lead
+    keeps its old domain when another lead already has the right one.
+    """
+    taken: set[str] | None = None
+    for lead in session.scalars(select(Lead).where(Lead.website.op("GLOB")("*[^ -~]*"))):
+        try:
+            domain = normalise_domain(lead.website)
+        except ValueError:
+            continue
+        if domain == lead.domain:
+            continue
+        taken = _taken_domains(session) if taken is None else taken
+        if domain not in taken:
+            logger.info("Lead %d: domain %s corrected to %s", lead.id, lead.domain, domain)
+            taken.add(domain)
+            lead.domain = domain
+
+
 class LeadStore:
     """Reads and writes leads and their history in a SQLite file.
 
@@ -666,6 +720,8 @@ class LeadStore:
         self._sessions = sessionmaker(self._engine, expire_on_commit=False)
         try:
             Base.metadata.create_all(self._engine)
+            with self._sessions.begin() as session:
+                _correct_domains(session)
         except OperationalError as exc:
             self._engine.dispose()
             if _is_locked(exc):
@@ -1217,7 +1273,10 @@ class LeadStore:
     ) -> tuple[SuppressionRecord, bool]:
         """`suppress` inside ``session``; also says whether the entry is new."""
         kind, key = suppression_key(value)
-        row = session.scalars(select(Suppression).where(Suppression.value == key)).first()
+        # The second spelling is how 0.5.0 and older stored an international email address.
+        spellings = {key, value.strip().lower()}
+        query = select(Suppression).where(Suppression.value.in_(spellings))
+        row = session.scalars(query.order_by(Suppression.id)).first()
         created = row is None
         if row is None:
             row = Suppression(kind=kind, value=key, reason=reason, created_at=_utcnow())

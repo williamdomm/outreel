@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sqlite3
 from pathlib import Path
 
 import pytest
@@ -262,3 +263,34 @@ def test_import_skips_suppressed_rows(tmp_path: Path, caplog: pytest.LogCaptureF
     assert "Line 2 suppressed: acme.example is on the suppression list" in caplog.text
     with LeadStore(path) as store:
         assert [lead.domain for lead in store.leads()] == ["cup.example"]
+
+
+def test_entries_stored_by_older_versions_still_match(tmp_path: Path) -> None:
+    """0.5.0 kept Unicode in addresses and stored straße.example as strasse.example."""
+    path = tmp_path / "agent.db"
+    with LeadStore(path) as store:
+        store.suppress("placeholder.example")
+        store.suppress("a@placeholder.example")
+    with sqlite3.connect(path) as db:
+        db.execute("UPDATE suppressions SET value = 'strasse.example' WHERE id = 1")
+        db.execute("UPDATE suppressions SET value = 'info@bücher.example' WHERE id = 2")
+    db.close()
+    with LeadStore(path) as store:
+        found = store.suppressions()
+        assert found.reason("info@bücher.example", "a.example") == "info@bücher.example"
+        assert found.reason("info@xn--bcher-kva.example", "a.example") == "info@bücher.example"
+        assert found.reason("hi@bücher.example", "a.example") is None
+        assert found.reason(None, "shop.xn--strae-oqa.example") == "strasse.example"
+        assert store.suppress("info@bücher.example").id == 2
+
+
+def test_opt_out_does_not_cover_the_lookalike_domain(store: LeadStore) -> None:
+    store.add_many(
+        [
+            LeadInput(name="A", website="straße.example", email="a@straße.example"),
+            LeadInput(name="B", website="strasse.example", email="a@strasse.example"),
+        ]
+    )
+    store.suppress("straße.example")
+    store.suppress("a@straße.example")
+    assert [store.is_suppressed(lead) for lead in store.leads()] == [True, False]

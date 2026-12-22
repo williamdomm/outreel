@@ -15,6 +15,9 @@ from outreel_agent.leads import TRANSITIONS, LeadInput, LeadState, normalise_dom
         ("  WWW.shop.example.  ", "shop.example"),
         ("store.shop.example", "store.shop.example"),
         ("Bücher.example", "xn--bcher-kva.example"),
+        ("straße.example", "xn--strae-oqa.example"),
+        ("XN--Strae-oqa.example", "xn--strae-oqa.example"),
+        ("☃.example", "xn--n3h.example"),
     ],
 )
 def test_normalise_domain(website: str, domain: str) -> None:

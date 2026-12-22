@@ -145,6 +145,8 @@ def test_unknown_lead_exits_1(db: Path, web: FakeWeb) -> None:
         (["info@agency.example"], "acme.example", None),
         (["acme.shop@mail.example"], "acme.example", "acme.shop@mail.example"),
         (["hello@acme.example"], "shop.acme.example", "hello@acme.example"),
+        (["info@bücher.example"], "xn--bcher-kva.example", "info@bücher.example"),
+        (["info@strasse.example"], "xn--strae-oqa.example", None),
         (["logo@2x.png", "info@@acme.example"], "acme.example", None),
     ],
 )
@@ -186,3 +188,31 @@ def test_store_from_0_4_0_is_upgraded_in_place(tmp_path: Path) -> None:
         assert store.suppressions().emails == {"stop@other.example"}
         store.enrich(2, SiteData(url="https://bottle.example/", email="info@bottle.example"))
         assert store.get(2).email == "info@bottle.example"
+
+
+def test_store_corrects_domains_of_older_versions(tmp_path: Path) -> None:
+    """Up to 0.5.0, straße.example was stored under the domain strasse.example."""
+    path = tmp_path / "agent.db"
+    with sqlite3.connect(path) as old:
+        old.executescript((Path(__file__).parent / "agent_0_4_0.sql").read_text(encoding="utf-8"))
+        old.executemany(
+            "INSERT INTO leads VALUES (?, 'S', ?, ?, NULL, NULL, 'new', '2026-12-22 11:00:00')",
+            [
+                (3, "https://straße.example/", "strasse.example"),
+                (4, "βόλος.example", "xn--nxasmq6b.example"),
+                (5, "https://xn--nxasmm1c.example/", "xn--nxasmm1c.example"),
+                (6, "bücher.example", "xn--bcher-kva.example"),
+            ],
+        )
+    old.close()
+    for _ in range(2):
+        with LeadStore(path) as store:
+            assert [lead.domain for lead in store.leads()] == [
+                "acme.example",
+                "bottle.example",
+                "xn--strae-oqa.example",
+                "xn--nxasmq6b.example",  # lead 5 has the right one already
+                "xn--nxasmm1c.example",
+                "xn--bcher-kva.example",
+            ]
+            assert [entry.note for entry in store.history(1)] == ["imported", "draft 1 written"]

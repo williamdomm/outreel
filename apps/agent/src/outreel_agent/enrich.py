@@ -15,11 +15,11 @@ import unicodedata
 from collections.abc import Iterable
 
 import httpx2
-from pydantic import EmailStr, TypeAdapter, ValidationError
+from pydantic import EmailStr, TypeAdapter
 
 from outreel_studio.webpage import MAX_CANDIDATES, PageProduct, TemporaryFetchError, fetch_page
 
-from .leads import SiteData, SiteProduct
+from .leads import SiteData, SiteProduct, ascii_domain
 
 logger = logging.getLogger(__name__)
 
@@ -100,9 +100,10 @@ def pick_email(emails: Iterable[str], domain: str) -> str | None:
     for candidate in emails:
         try:
             email = _EMAIL_ADAPTER.validate_python(candidate).lower()
-        except ValidationError:
+            mailbox, _, host = email.rpartition("@")
+            host = ascii_domain(host)
+        except ValueError:
             continue
-        mailbox, _, host = email.rpartition("@")
         own = host == home or host.endswith(f".{home}")
         if own and mailbox.split("+")[0] in ROLE_MAILBOXES:
             return email
