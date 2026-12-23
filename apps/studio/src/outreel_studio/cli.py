@@ -787,6 +787,8 @@ def preview_cmd(
         raise _fail(str(e)) from e
     except RuntimeError as e:
         raise _fail(f"Preview failed: {_reason(e)}") from e
+    except OSError as e:
+        raise _fail(f"Cannot write {sheet}: {e.strerror or e}.") from e
     typer.echo(f"Preview: {sheet}")
 
 

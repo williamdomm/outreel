@@ -139,6 +139,32 @@ def test_preview_never_replaces_a_source(product: tuple[Path, Path], name: str) 
     assert {path: path.read_bytes() for path in folder.iterdir()} == before
 
 
+def test_preview_into_a_folder_is_refused_before_the_work(
+    monkeypatch: pytest.MonkeyPatch, product: tuple[Path, Path], tmp_path: Path
+) -> None:
+    def unexpected(*_args: object) -> None:
+        raise AssertionError("no frame may be made")
+
+    monkeypatch.setattr("outreel_studio.preview.compose_frames", unexpected)
+    folder = tmp_path / "sheets"
+    folder.mkdir()
+    result = runner.invoke(cli.app, ["preview", *map(str, product), "-o", str(folder)])
+    assert result.exit_code == 1
+    assert result.stderr == f"the preview {folder} is a folder; name a .jpg file in it\n"
+
+
+def test_preview_that_cannot_be_written_is_one_line(
+    product: tuple[Path, Path], tmp_path: Path
+) -> None:
+    (tmp_path / "file").write_text("mine", encoding="utf-8")
+    out = tmp_path / "file" / "sheet.jpg"
+    result = runner.invoke(cli.app, ["preview", *map(str, product), "-o", str(out)])
+    assert result.exit_code == 1
+    assert result.stderr.startswith(f"Cannot write {out}: ")
+    assert result.stderr.count("\n") == 1
+    assert (tmp_path / "file").read_text(encoding="utf-8") == "mine"
+
+
 def test_preview_checks_the_script(product: tuple[Path, Path]) -> None:
     brief, script = product
     Script(title="t", scenes=[Scene(text="x", image=7)]).save(script)

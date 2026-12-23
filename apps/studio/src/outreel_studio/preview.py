@@ -34,15 +34,17 @@ TEXT_RGB = (235, 235, 235)
 
 
 def check_preview_output(out: Path, sources: Iterable[Path]) -> None:
-    """Refuses an output name that is one of the files the preview is made from.
+    """Refuses an output that is a folder or one of the files the preview is made from.
 
     Args:
         out: Destination JPEG.
         sources: The brief, the script, the photos, clips and the logo.
 
     Raises:
-        ValueError: A source is the output itself, also through a link.
+        ValueError: The output is an existing folder, or a source itself, also through a link.
     """
+    if out.is_dir():
+        raise ValueError(f"the preview {out} is a folder; name a .jpg file in it")
     for source in sources:
         if same_file(source, out):
             raise ValueError(
@@ -104,8 +106,9 @@ def preview(
 
     Raises:
         ValueError: The script does not fit the images, the preview would overwrite one of
-            them, or an image or the logo cannot be used.
+            them or a folder, or an image or the logo cannot be used.
         RuntimeError: ffmpeg failed.
+        OSError: The preview cannot be written.
     """
     script.check_images(len(images))
     label = check_ai_label(label)
