@@ -1095,3 +1095,30 @@ def test_output_must_not_replace_client_footage(
             assert result.exit_code == 1
             assert "would overwrite its own source" in result.stderr
     assert clip.read_bytes() == before
+
+
+def test_no_logo_leaves_out_the_logo_of_the_brief(
+    brief: Path, renders: list[dict[str, Any]], fake_llm: None
+) -> None:
+    """The brief's logo is not even opened, so a missing file does not matter."""
+    script = _script_file(brief.parent)
+    data = json.loads(brief.read_text(encoding="utf-8")) | {"logo": "missing.png"}
+    brief.write_text(json.dumps(data), encoding="utf-8")
+    for command in (["render", str(brief), str(script)], ["make", str(brief)]):
+        assert runner.invoke(cli.app, command).exit_code == 1
+        result = runner.invoke(cli.app, [*command, "--no-logo"])
+        assert result.exit_code == 0, result.output
+    assert [c["logo"] for c in renders] == [None, None]
+
+
+@pytest.mark.parametrize("command", ["render", "make", "batch"])
+def test_no_logo_with_a_logo_is_a_usage_error(
+    brief: Path, renders: list[dict[str, Any]], command: str
+) -> None:
+    script = _script_file(brief.parent)
+    logo = _brand(brief.parent / "own.png")
+    args = {"render": [str(brief), str(script)], "make": [str(brief)], "batch": [str(brief.parent)]}
+    result = runner.invoke(cli.app, [command, *args[command], "--logo", str(logo), "--no-logo"])
+    assert result.exit_code == 2
+    assert "--no-logo" in result.stderr
+    assert renders == []

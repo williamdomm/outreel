@@ -467,6 +467,13 @@ def test_batch_renders_again_when_the_logo_changes(
     assert corner == [Logo(logo.resolve(), LogoCorner.BOTTOM_LEFT)]
     assert run() == [None]
 
+    data = json.loads(brief.read_text(encoding="utf-8")) | {"logo": str(logo)}
+    brief.write_text(json.dumps(data), encoding="utf-8")
+    _age(brief, 60)
+    assert run("--no-logo") == []  # the video without a logo is what is wanted
+    assert run() == [Logo(logo.resolve())]
+    assert run("--no-logo") == [None]
+
 
 def test_batch_logo_errors(tmp_path: Path, renders: list[dict[str, Any]]) -> None:
     brief = _product(tmp_path / "p")

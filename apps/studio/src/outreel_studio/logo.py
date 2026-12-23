@@ -52,11 +52,19 @@ class Logo:
 
 @dataclass(frozen=True)
 class LogoOptions:
-    """The ``--logo*`` options of one run; ``None`` keeps the brief's value."""
+    """The logo options of one run; ``None`` keeps the brief's value.
+
+    Attributes:
+        path: ``--logo``, instead of the brief's logo.
+        corner: ``--logo-corner``.
+        opacity: ``--logo-opacity``.
+        off: ``--no-logo``: use no logo, whatever the brief names.
+    """
 
     path: Path | None = None
     corner: LogoCorner | None = None
     opacity: float | None = None
+    off: bool = False
 
     def resolve(self, product: Product, folder: Path) -> Logo | None:
         """The logo to use for a product.
@@ -66,8 +74,11 @@ class LogoOptions:
             folder: The brief's folder; the brief's ``logo`` path is relative to it.
 
         Returns:
-            The logo, or ``None`` when neither the options nor the brief name one.
+            The logo, or ``None`` when it is turned off or neither the options nor the
+            brief name one.
         """
+        if self.off:
+            return None
         if self.path is not None:
             path = self.path.resolve()
         elif product.logo:

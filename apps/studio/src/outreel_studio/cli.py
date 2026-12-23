@@ -185,6 +185,25 @@ LogoOpacityOpt = Annotated[
 ]
 
 
+NoLogoOpt = Annotated[
+    bool,
+    typer.Option("--no-logo", help="Leave out the brief's logo for this run."),
+]
+
+
+def _logo_options(
+    path: Path | None, corner: LogoCorner | None, opacity: float | None, off: bool
+) -> LogoOptions:
+    """Collects the logo options of one run.
+
+    Raises:
+        typer.BadParameter: ``--logo`` and ``--no-logo`` are both given (status 2).
+    """
+    if off and path is not None:
+        raise typer.BadParameter("cannot be combined with --logo.", param_hint="--no-logo")
+    return LogoOptions(path, corner, opacity, off)
+
+
 def _override_voice(script: Script, voice: str | None, rate: str | None) -> Script:
     """Applies ``--voice`` and ``--rate`` to a script for this run only.
 
@@ -252,7 +271,7 @@ def _find_logo(product: Product, brief: Path, options: LogoOptions) -> Logo | No
     Args:
         product: The brief.
         brief: The ``product.json`` file.
-        options: The ``--logo*`` options.
+        options: The logo options.
 
     Returns:
         The logo, or ``None`` when there is none.
@@ -262,8 +281,8 @@ def _find_logo(product: Product, brief: Path, options: LogoOptions) -> Logo | No
     """
     logo = options.resolve(product, brief.parent)
     if logo is None:
-        if options != LogoOptions():
-            logger.warning("%s has no logo; the logo corner and opacity have no effect.", brief)
+        if options.corner is not None or options.opacity is not None:
+            logger.warning("No logo for %s; the logo corner and opacity have no effect.", brief)
         return None
     for warning in check_logo(logo.path):
         logger.warning(warning)
@@ -709,6 +728,7 @@ def render_cmd(
     logo: LogoOpt = None,
     logo_corner: LogoCornerOpt = None,
     logo_opacity: LogoOpacityOpt = None,
+    no_logo: NoLogoOpt = False,
 ) -> None:
     """Render a video from a brief and a (reviewed) script.
 
@@ -717,9 +737,10 @@ def render_cmd(
     the rate, plus the pause after each scene. Each scene's voiceover is cached, so a
     re-render only speaks scenes whose text, voice or rate changed (--no-cache skips it).
     """
+    options = _logo_options(logo, logo_corner, logo_opacity, no_logo)
     _check_video_out(out)
     product, images = _load_product(brief)
-    brand = _load_logo(product, brief, LogoOptions(logo, logo_corner, logo_opacity))
+    brand = _load_logo(product, brief, options)
     track = _load_music(music, product)
     video = out or brief.with_name("video.mp4")
     _check_sources(video, images, track, brand)
@@ -804,7 +825,7 @@ def _render_job(
         job: The brief, script and output video.
         aspect: Output aspect ratio.
         use_cache: Reuse and store per-scene voiceovers.
-        options: The ``--logo*`` options.
+        options: The logo options.
         music: The ``--music`` file or folder, if given.
 
     Returns:
@@ -881,6 +902,7 @@ def batch(
     logo: LogoOpt = None,
     logo_corner: LogoCornerOpt = None,
     logo_opacity: LogoOpacityOpt = None,
+    no_logo: NoLogoOpt = False,
 ) -> None:
     """Render every reviewed script under a folder, each next to its brief.
 
@@ -893,7 +915,7 @@ def batch(
     Scripts that would write the same video (script.v1.json and script.v01.json) are not
     rendered and are reported as failed.
     """
-    options = LogoOptions(logo, logo_corner, logo_opacity)
+    options = _logo_options(logo, logo_corner, logo_opacity, no_logo)
     if logo is not None:
         try:
             check_logo(logo)
@@ -961,15 +983,17 @@ def make(
     logo: LogoOpt = None,
     logo_corner: LogoCornerOpt = None,
     logo_opacity: LogoOpacityOpt = None,
+    no_logo: NoLogoOpt = False,
 ) -> None:
     """Script + render in one go (no review step).
 
     --voice and --rate replace the script's voice settings for this run; the saved
     script.json keeps the generated values.
     """
+    options = _logo_options(logo, logo_corner, logo_opacity, no_logo)
     _check_video_out(out)
     product, images = _load_product(brief)
-    brand = _load_logo(product, brief, LogoOptions(logo, logo_corner, logo_opacity))
+    brand = _load_logo(product, brief, options)
     track = _load_music(music, product)
     video = out or brief.with_name("video.mp4")
     _check_sources(video, images, track, brand)
