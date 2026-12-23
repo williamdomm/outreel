@@ -126,7 +126,7 @@ def make_clip(
     )
 
 
-def extract_still(clip: Path, out: Path) -> None:
+def extract_still(clip: Path, out: Path, tone_map: str = "") -> None:
     """Saves a picture that represents a clip, upright and with square pixels.
 
     ffmpeg's ``thumbnail`` filter picks the most typical of the first 30 frames, so a
@@ -135,6 +135,7 @@ def extract_still(clip: Path, out: Path) -> None:
     Args:
         clip: The footage.
         out: Destination PNG.
+        tone_map: Filters from `footage.tone_map`, empty for an SDR clip.
 
     Raises:
         RuntimeError: ffmpeg failed.
@@ -145,11 +146,15 @@ def extract_still(clip: Path, out: Path) -> None:
         f"scale='min({side},iw)':'min({side},ih)':force_original_aspect_ratio=decrease,"
         "thumbnail=30"
     )
+    if tone_map:
+        vf += f",{tone_map}"
     args = ["-i", str(clip), "-map", "0:v:0", "-vf", vf, "-frames:v", "1", "-pix_fmt", "rgb24"]
     ffmpeg.run([*args, "-update", "1", str(out)])
 
 
-def make_footage_clip(footage: Path, frame: Path, box: Box, seconds: float, out: Path) -> None:
+def make_footage_clip(
+    footage: Path, frame: Path, box: Box, seconds: float, out: Path, tone_map: str = ""
+) -> None:
     """Plays footage, muted, over its composed frame for exactly the scene's length.
 
     Footage longer than the scene is cut off at the end; shorter footage starts again.
@@ -160,6 +165,7 @@ def make_footage_clip(footage: Path, frame: Path, box: Box, seconds: float, out:
         box: The product's place on that frame, which the footage covers.
         seconds: Clip length.
         out: Destination MP4, encoded like the clips of `make_clip`.
+        tone_map: Filters from `footage.tone_map`, empty for an SDR clip.
 
     Raises:
         RuntimeError: ffmpeg failed.
@@ -168,10 +174,12 @@ def make_footage_clip(footage: Path, frame: Path, box: Box, seconds: float, out:
     # The colours are converted to what JPEG frames give, so every scene clip has the same
     # colour matrix and the concatenated video does not change it halfway. The overlay runs
     # in 4:4:4 because 4:2:0 cannot place a box at odd coordinates.
+    size = f"{box.width}:{box.height}"
+    to_sdr = f"scale={size},{tone_map}," if tone_map else ""  # scaled first: less to convert
     graph = (
         "[0:v]scale=out_range=tv,format=yuv444p[back];"
-        f"[1:v:0]setpts=PTS-STARTPTS,fps={FPS},"
-        f"scale={box.width}:{box.height}:out_range=tv:out_color_matrix=bt470bg,"
+        f"[1:v:0]setpts=PTS-STARTPTS,fps={FPS},{to_sdr}"
+        f"scale={size}:out_range=tv:out_color_matrix=bt470bg,"
         "setsar=1,format=yuv444p[front];"
         f"[back][front]overlay={box.x}:{box.y}:format=yuv444,format=yuv420p,"
         "setparams=range=tv:colorspace=bt470bg:color_primaries=unknown:color_trc=unknown[v]"

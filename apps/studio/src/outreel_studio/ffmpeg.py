@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import logging
+import re
 import subprocess
 from dataclasses import dataclass
 from fractions import Fraction
+from functools import cache
 from pathlib import Path
 
 import imageio_ffmpeg
@@ -156,6 +158,50 @@ def video_stream_seconds(path: Path) -> float | None:
     if not spans:
         return None
     return float((max(end for _, end in spans) - min(start for start, _ in spans)) * base)
+
+
+@cache
+def has_filters(*names: str) -> bool:
+    """Whether the bundled ffmpeg was built with every one of the named filters."""
+    result = subprocess.run(
+        [FFMPEG, "-hide_banner", "-filters"],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        check=False,
+    )
+    lines = (line.split() for line in result.stdout.splitlines())
+    known = {fields[1] for fields in lines if len(fields) > 1}
+    return known.issuperset(names)
+
+
+_COLOURS = re.compile(
+    r"^ *Stream #0:\d+.*?: Video: .*?([\w-]+)/([\w-]+)/([\w-]+)[,)]", re.MULTILINE
+)
+
+
+def video_colours(path: Path) -> tuple[str, str, str] | None:
+    """Reads the colour tags of a video's first picture stream.
+
+    Args:
+        path: The video file.
+
+    Returns:
+        ffmpeg's names of the matrix, primaries and transfer function, such as
+        ``("bt2020nc", "bt2020", "arib-std-b67")``, each ``"unknown"`` when not tagged;
+        ``None`` when ffmpeg prints no such triple (it shortens it when all are the same)
+        or cannot read the file.
+    """
+    try:
+        text = report(
+            ["-i", str(path), "-map", "0:v:0", "-c", "copy", "-t", "0", "-f", "null", "-"]
+        )
+    except RuntimeError as e:
+        logger.debug("Cannot read the colours of %s: %s", path, e)
+        return None
+    match = _COLOURS.search(text.partition("\nOutput #0")[0])
+    return (match.group(1), match.group(2), match.group(3)) if match else None
 
 
 def video_comment(path: Path) -> str | None:

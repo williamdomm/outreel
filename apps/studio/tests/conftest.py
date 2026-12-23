@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from PIL import Image
 from pydantic_ai.messages import ModelMessage, ModelResponse, ToolCallPart
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 
@@ -60,6 +61,33 @@ def write_clip() -> Callable[..., Path]:
         args += ["-f", "lavfi", "-i", "sine=frequency=3000:duration=1", "-filter_complex"]
         args += ["[0:v][1:v]concat[v]", "-map", "[v]", "-map", "2:a", str(path)]
         ffmpeg.run(args)
+        return path
+
+    return write
+
+
+@pytest.fixture
+def write_hdr_clip() -> Callable[..., Path]:
+    """Writes a 0.4 s 10-bit BT.2020 clip, (200, 60, 40) on the left and 119 grey on the right.
+
+    ``transfer`` is ``arib-std-b67`` (HLG) or ``smpte2084`` (PQ); white is at 203 nits.
+    Without ``tagged``, the clip names only its transfer function.
+    """
+
+    def write(path: Path, transfer: str = "arib-std-b67", tagged: bool = True) -> Path:
+        picture = path.with_suffix(".png")
+        image = Image.new("RGB", (640, 480), (200, 60, 40))
+        image.paste((119, 119, 119), (320, 0, 640, 480))
+        image.save(picture)
+        vf = (
+            "format=gbrp,setparams=range=pc:colorspace=gbr:color_primaries=bt709:color_trc=bt709,"
+            "zscale=t=linear:npl=203,format=gbrpf32le,"
+            f"zscale=t={transfer}:p=bt2020:m=bt2020nc:r=tv:npl=203,format=yuv420p10le"
+        )
+        if not tagged:
+            vf += ",setparams=colorspace=unknown:color_primaries=unknown"
+        args = ["-loop", "1", "-i", str(picture), "-t", "0.4", "-r", "30", "-vf", vf]
+        ffmpeg.run([*args, "-c:v", "libx265", "-x265-params", "log-level=error", str(path)])
         return path
 
     return write

@@ -9,7 +9,7 @@ import pytest
 from PIL import Image
 
 from outreel_studio import ffmpeg, visuals
-from outreel_studio.footage import check_media, describe_clip, is_clip
+from outreel_studio.footage import check_media, describe_clip, is_clip, tone_map
 from outreel_studio.images import ImageCheckError
 from outreel_studio.layout import Aspect, layout_for
 
@@ -158,3 +158,65 @@ def test_footage_keeps_the_colours_and_format_of_photo_scenes(tmp_path: Path) ->
     assert streams[0] == streams[1]
     # Rounding differs per CPU (4 on arm64, 5 on x86-64); a wrong matrix or range gives 12+.
     assert all(abs(a - b) <= 8 for a, b in zip(*pixels, strict=True)), pixels
+
+
+RED, GREY = (200, 60, 40), (119, 119, 119)
+"""The left and right half of `write_hdr_clip`'s picture."""
+
+needs_tone_mapping = pytest.mark.skipif(
+    not ffmpeg.has_filters("zscale", "tonemap"), reason="this ffmpeg cannot tone-map"
+)
+
+
+@needs_tone_mapping
+@pytest.mark.parametrize(
+    ("transfer", "tagged"), [("arib-std-b67", True), ("smpte2084", True), ("arib-std-b67", False)]
+)
+def test_hdr_footage_keeps_its_colours(
+    tmp_path: Path, write_hdr_clip: WriteClip, transfer: str, tagged: bool
+) -> None:
+    """HLG and PQ clips look like the SDR picture they were made from, still and moving."""
+    clip = write_hdr_clip(tmp_path / "hdr.mp4", transfer, tagged)
+    colours = ffmpeg.video_colours(clip)
+    assert colours is not None
+    assert colours[2] == transfer
+    assert (colours[1] == "bt2020") is tagged
+
+    def worst(tone: str) -> int:
+        """The largest channel error of either patch, in the still and in the scene clip."""
+        still, frame, out = tmp_path / "s.png", tmp_path / "f.jpg", tmp_path / "o.mp4"
+        visuals.extract_still(clip, still, tone)
+        box = visuals.compose_frame(still, frame)
+        visuals.make_footage_clip(clip, frame, box, 0.2, out, tone)
+        shot = _frame(out, 2, tmp_path / "shot.png")
+        middle = box.y + box.height // 2
+        spots = [(still, (160, 240)), (still, (480, 240))]
+        spots += [(shot, (box.x + box.width * n // 4, middle)) for n in (1, 3)]
+        return max(
+            abs(a - b)
+            for (path, at), wanted in zip(spots, (RED, GREY, RED, GREY), strict=True)
+            for a, b in zip(_pixel(path, at), wanted, strict=True)
+        )
+
+    # 12 when converted; 56 (HLG) to 81 (PQ) when not.
+    assert worst(tone_map(clip)) < 25
+    assert worst("") > 40
+
+
+def test_sdr_footage_is_not_converted(tmp_path: Path, write_clip: WriteClip) -> None:
+    assert tone_map(write_clip(tmp_path / "a.mp4")) == ""
+    assert tone_map(tmp_path / "gone.mp4") == ""
+
+
+def test_hdr_footage_without_the_filters_is_a_warning(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    monkeypatch.setattr(ffmpeg, "video_colours", lambda path: ("bt2020nc", "bt2020", "smpte2084"))
+    monkeypatch.setattr(ffmpeg, "has_filters", lambda *names: False)
+    assert tone_map(Path("phone.mov")) == ""
+    assert "phone.mov is HDR" in caplog.text
+
+
+def test_has_filters() -> None:
+    assert ffmpeg.has_filters("scale", "overlay")
+    assert not ffmpeg.has_filters("scale", "no-such-filter")

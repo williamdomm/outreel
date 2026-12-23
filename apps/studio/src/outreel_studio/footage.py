@@ -86,6 +86,51 @@ def check_media(paths: Sequence[Path]) -> list[str]:
     return warnings
 
 
+HDR_TRANSFERS = frozenset({"arib-std-b67", "smpte2084"})
+"""ffmpeg's names for the HLG and PQ transfer functions."""
+
+SDR_WHITE_NITS = 203
+"""Brightness of white paper in an HDR picture (ITU-R BT.2408); it becomes near-white."""
+
+HDR_PEAK_NITS = 1000
+"""Brightness mapped to full white: the nominal peak of HLG and a common one for PQ."""
+
+
+def tone_map(path: Path) -> str:
+    """The ffmpeg filters that turn an HDR clip into SDR BT.709.
+
+    Mid-tones keep the brightness they would have in an SDR video and only highlights are
+    compressed (the ``mobius`` curve).
+
+    Args:
+        path: The clip.
+
+    Returns:
+        Filters for pictures that still have the clip's own colours; ``""`` for an SDR
+        clip, and, with a warning, when this ffmpeg cannot tone-map.
+    """
+    matrix, primaries, transfer = ffmpeg.video_colours(path) or ("", "", "")
+    if transfer not in HDR_TRANSFERS:
+        return ""
+    if not ffmpeg.has_filters("zscale", "tonemap"):
+        logger.warning(
+            "%s is HDR, but this ffmpeg has no zscale and tonemap filters; it is used as it is "
+            "and may look flat. Export it as SDR.",
+            path,
+        )
+        return ""
+    logger.info("%s is HDR (%s); converting it to SDR", path, transfer)
+    # zscale refuses a clip that leaves its matrix or primaries open; HDR means BT.2020.
+    tags = f"color_trc={transfer}"
+    tags += ":colorspace=bt2020nc" if matrix == "unknown" else ""
+    tags += ":color_primaries=bt2020" if primaries == "unknown" else ""
+    return (
+        f"setparams={tags},zscale=t=linear:npl={SDR_WHITE_NITS},format=gbrpf32le,zscale=p=bt709,"
+        f"tonemap=mobius:desat=0:peak={HDR_PEAK_NITS / SDR_WHITE_NITS:.3f},"
+        "zscale=t=bt709:m=bt709:r=tv,format=yuv444p"
+    )
+
+
 def describe_clip(path: Path, seconds: float) -> str:
     """How a clip fills a scene, for the dry-run table.
 

@@ -8,7 +8,7 @@ from collections.abc import Iterable
 from pathlib import Path
 
 from . import ffmpeg, loudness, subtitles, tts, visuals
-from .footage import check_media, is_clip
+from .footage import check_media, is_clip, tone_map
 from .layout import Aspect, layout_for
 from .logo import Logo, PlacedLogo, place_logo
 from .models import Script
@@ -135,7 +135,8 @@ def render(
     Args:
         script: The reviewed script.
         images: Product photos and video clips (`footage.is_clip`); scenes refer to them by
-            index. A clip is shown muted, cut off or looped to the scene's length.
+            index. A clip is shown muted, cut off or looped to the scene's length, and
+            converted to SDR when it is HDR.
         out: Destination video file. ffmpeg writes ``<stem>.part<suffix>`` next to it,
             renamed to ``out`` only when the encode succeeds and deleted when it fails, so
             ``out`` is never a partial video. The file is always MP4, whatever its suffix.
@@ -188,12 +189,14 @@ def render(
         logger.info("2/4 Product clips…")
         frames: dict[int, Path] = {}
         boxes: dict[int, visuals.Box] = {}
+        tone_maps: dict[int, str] = {}
         for idx in sorted({s.image for s in script.scenes}):
             frames[idx] = work / f"frame_{idx:02d}.jpg"
             photo = images[idx]
             if is_clip(photo):
                 photo = work / f"still_{idx:02d}.png"
-                visuals.extract_still(images[idx], photo)
+                tone_maps[idx] = tone_map(images[idx])
+                visuals.extract_still(images[idx], photo, tone_maps[idx])
             boxes[idx] = visuals.compose_frame(photo, frames[idx], layout)
 
         clip_list = work / "clips.txt"
@@ -203,7 +206,8 @@ def render(
                 source, frame = images[scene.image], frames[scene.image]
                 if is_clip(source):
                     box = boxes[scene.image]
-                    visuals.make_footage_clip(source, frame, box, audio.duration, clip)
+                    to_sdr = tone_maps[scene.image]
+                    visuals.make_footage_clip(source, frame, box, audio.duration, clip, to_sdr)
                 else:
                     zoom_in = i % 2 == 0
                     visuals.make_clip(frame, audio.duration, clip, zoom_in=zoom_in, layout=layout)

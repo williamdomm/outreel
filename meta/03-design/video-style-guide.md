@@ -53,7 +53,7 @@ Transparent photos (a PNG or WebP with an alpha channel, or a palette image with
 
 - Each scene: slow zoom 1.00 → 1.08 or 1.08 → 1.00, alternating, linear over the scene.
 - Rendered at 2× resolution and scaled down, to avoid zoompan jitter.
-- Client footage keeps its own motion: no zoom, muted, fitted to the product box over a still backdrop made like a photo's from one of its frames, cut off or looped to the scene.
+- Client footage keeps its own motion: no zoom, muted, fitted to the product box over a still backdrop made like a photo's from one of its frames, cut off or looped to the scene. HDR clips are converted to SDR: white paper (203 nits) becomes near-white and brighter highlights are compressed (`mobius`).
 - Cuts are hard cuts on scene boundaries (the voice gap of 0.25 s hides them).
 
 ## Typography
