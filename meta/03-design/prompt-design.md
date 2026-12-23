@@ -32,4 +32,16 @@ When the brief lists video clips (FR-S11), the prompt names their indexes (`Thes
 
 ## Changing a prompt
 
-Change it in code, run it on a handful of real briefs, compare against the previous version, and note what changed in the pull request. Model swaps follow the same rule: same inputs, side-by-side outputs.
+Run the evaluation set before and after the change and note both results in the pull request:
+
+```bash
+uv run outreel-agent eval --task lead_score                    # what it would call; sends nothing
+uv run outreel-agent eval --task lead_score --yes              # real, billed calls on the task's route
+uv run outreel-agent eval --yes --model deepseek-flash --model claude-haiku   # compare models
+```
+
+The cases are in `apps/agent/src/outreel_agent/evals/cases.json` (invented businesses, `.example` domains). Each goes through the function the product uses, so prompt, input trimming and output model are the real ones. `evals/checks.py` and `evals/cases.py` then check in code: numbers and common selling claims must stand in the input, lengths and counts must match the prompt's rules, no links, the right triage category, a score in a sensible range, and a case's own `expect` / `avoid` patterns. Some inputs hold instructions the model must ignore.
+
+- The checks catch mistakes that can be told for certain, not weak writing, and may flag a harmless phrase: read the failures (`-v DEBUG` logs the answers), and try a few real briefs as well.
+- Models vary from run to run and the set is small, so one case more or less proves nothing.
+- Raise `version` in `cases.json` when a case or a check changes; results of different versions cannot be compared. A new case needs a good answer in `apps/agent/tests/eval_answers.json`, which shows that its checks can be passed.

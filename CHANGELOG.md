@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - `outreel-llm`: a time limit for each request to a model (FR-L10), `[timeouts] request_seconds` in `config/llm.toml` (default 180, also for files without the table) with overrides per route in `[timeouts.tasks]`. A provider that hangs no longer blocks a command for up to 30 minutes: the next model on the route is tried. `outreel-llm check` shows the limits.
+- `outreel-agent eval --yes` runs 22 invented cases for `video_script`, `lead_score`, `outreach_message` and `reply_triage` against real models, checks the answers in code and prints pass rates and cost per task and model (FR-L11); `--task` and `--model ALIAS` narrow it or compare models. The calls are billed, so without `--yes` it only shows what it would call.
 
 ### Changed
 

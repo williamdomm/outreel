@@ -35,6 +35,7 @@ from outreel_studio.webpage import FetchError, TemporaryFetchError, open_client
 from .demo import DemoError, demo_folder, prepare_demo, render_demo
 from .drafts import Message, Sender, draft_intro, from_editable, to_editable
 from .enrich import read_site
+from .evals.command import eval_cmd
 from .exporter import export_csv
 from .importer import CsvFormatError, import_csv
 from .leads import TRANSITIONS, LeadState
@@ -81,6 +82,7 @@ suppressions_app = typer.Typer(
     help="Inspect the suppression list.", no_args_is_help=True, add_completion=False
 )
 app.add_typer(suppressions_app, name="suppressions")
+app.command("eval")(eval_cmd)
 
 _TIME = "%Y-%m-%d %H:%M"
 

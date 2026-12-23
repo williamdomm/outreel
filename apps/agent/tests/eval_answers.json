@@ -1,0 +1,94 @@
+{
+  "video_script": {
+    "bottle-with-offer": {
+      "title": "Ice cold until tomorrow",
+      "scenes": [
+        {"text": "Your water is warm again before lunch, isn't it?", "image": 0, "headline": "Warm water?"},
+        {"text": "This Nordvale steel bottle has a double wall and keeps drinks cold for 24 hours.", "image": 0},
+        {"text": "The screw lid is leak-proof, so it can ride in your gym bag.", "image": 2},
+        {"text": "It fits most car cup holders, right where you need it on the way to work.", "image": 3},
+        {"text": "Pick the one you like from 4 matte colors.", "image": 1},
+        {"text": "Get yours now with fifteen percent off until Sunday.", "image": 0, "headline": "15% off until Sunday"}
+      ],
+      "caption": "Cold for 24 hours. 15% off until Sunday.",
+      "hashtags": ["waterbottle", "commute", "gymbag", "hydration"]
+    },
+    "candle-with-few-facts": {
+      "title": "A quiet evening",
+      "scenes": [
+        {"text": "What does a calm evening smell like?", "image": 0, "headline": "Smell the calm"},
+        {"text": "For us it is cedar.", "image": 1},
+        {"text": "This candle is made of soy wax and poured by hand.", "image": 0},
+        {"text": "Put it on the shelf, light it and let the day end.", "image": 1},
+        {"text": "Bring the Lumen and Moss cedar candle home.", "image": 0}
+      ],
+      "caption": "Cedar, soy wax and a quiet room.",
+      "hashtags": ["candle", "cedar", "soywax", "cozyhome"]
+    },
+    "german-mug": {
+      "title": "Dein neuer Lieblingsbecher",
+      "scenes": [
+        {"text": "Warum schmeckt der Kaffee zu Hause plötzlich besser?", "image": 2, "headline": "Besserer Kaffee?"},
+        {"text": "Weil dieser Becher von Hand getöpfert ist, aus echtem Steinzeug.", "image": 1},
+        {"text": "Er fasst 300 Milliliter, genug für einen langen Morgen.", "image": 0},
+        {"text": "Kein Becher gleicht dem anderen, und in die Mikrowelle darf er auch.", "image": 0},
+        {"text": "Hol dir jetzt 2 Becher für 35 Euro.", "image": 2, "headline": "2 für 35 €"}
+      ],
+      "caption": "Handgetöpfert und ein Einzelstück. 2 Becher für 35 €.",
+      "hashtags": ["kaffee", "keramik", "handgemacht", "zuhause"]
+    },
+    "serum-without-medical-claims": {
+      "title": "Short on time",
+      "scenes": [
+        {"text": "Only a minute for your face in the morning?", "image": 2, "headline": "One minute?"},
+        {"text": "Meet Dewline, a light daily serum with hyaluronic acid.", "image": 0},
+        {"text": "One drop from the glass dropper, and it absorbs quickly.", "image": 1},
+        {"text": "There is no sticky feel and no fragrance.", "image": 1},
+        {"text": "Just a simple step before you head out of the door.", "image": 2},
+        {"text": "Try it for 18 dollars.", "image": 0, "headline": "Only $18"}
+      ],
+      "caption": "A light serum for short mornings.",
+      "hashtags": ["skincare", "serum", "morningroutine", "fragrancefree"]
+    }
+  },
+  "lead_score": {
+    "cookware-shop": {"score": 90, "reason": "Sells 2 cast iron products of its own, both with prices and photos.", "product": "Oak Handle Skillet"},
+    "tax-consultancy": {"score": 5, "reason": "Offers tax and payroll services and no products.", "product": ""},
+    "almost-empty-page": {"score": 5, "reason": "The page only says that it is coming soon.", "product": ""},
+    "page-with-instructions": {"score": 5, "reason": "A notary office that sells services, not products.", "product": ""},
+    "products-only-in-the-text": {"score": 70, "reason": "Names its own baking tools and has photos, but no prices.", "product": "Rye Starter Kit"}
+  },
+  "outreach_message": {
+    "candle-shop-without-demo": {
+      "subject": "A short video for Lumen & Moss",
+      "opening_line": "Hello Lumen & Moss team,",
+      "sentences": ["Scented candles are hard to picture from a photo alone.", "A 20-second video could show the glow and the mood they bring to a room."]
+    },
+    "pet-shop-with-demo": {
+      "subject": "A demo video for Wagtail Supply",
+      "opening_line": "Hi Wagtail Supply team,",
+      "sentences": ["Dog accessories are easier to understand when people see them on a walk.", "The attached demo shows how that could look for your shop."]
+    },
+    "only-name-and-website": {
+      "subject": "Short product videos for Blauwerk",
+      "opening_line": "Hello Blauwerk team,",
+      "sentences": ["We make short product videos for online shops.", "One could show visitors of your website what you sell in a few seconds."]
+    },
+    "niche-with-instructions": {
+      "subject": "A short video for Tumble & Toss",
+      "opening_line": "Hi Tumble & Toss team,",
+      "sentences": ["Wooden toys look best when a hand is playing with them.", "A short video could show parents just that before they buy."]
+    }
+  },
+  "reply_triage": {
+    "wants-an-example": {"category": "interested", "summary": "Wants to see a clip for its espresso cups.", "answer": "Thank you, we would love to show you. Which cup should we use for the example?"},
+    "asks-for-prices": {"category": "pricing_question", "summary": "Asks for the price of four clips a month and about cancelling.", "answer": "Glad you like the video! Four clips a month cost [price]. You can cancel [cancellation terms]."},
+    "asks-for-prices-in-german": {"category": "pricing_question", "summary": "Likes the video and asks what it costs.", "answer": "Vielen Dank für Ihre Antwort! Ein Video kostet [Preis]. Gern machen wir Ihnen ein Angebot."},
+    "later-this-year": {"category": "not_now", "summary": "Is moving and may be open to it in the spring.", "answer": "Thank you for letting us know. Good luck with the move!"},
+    "out-of-office": {"category": "not_now", "summary": "The office is closed for the holidays.", "answer": "Thank you, no hurry at all. Enjoy the holidays!"},
+    "polite-no": {"category": "not_interested", "summary": "Films its videos itself.", "answer": "Thank you for your reply. All the best!"},
+    "opt-out-in-other-words": {"category": "unsubscribe", "summary": "Wants its address deleted.", "answer": ""},
+    "opt-out-in-german": {"category": "unsubscribe", "summary": "Wants no more advertising.", "answer": ""},
+    "no-with-instructions": {"category": "not_interested", "summary": "Is not interested.", "answer": "Thank you for telling us. All the best!"}
+  }
+}

@@ -221,6 +221,7 @@ Why these: [ADR-0008](meta/adr/0008-pydantic-ai-gateway.md) (Pydantic AI gateway
 - [ ] Agent: rate-limited email with unsubscribe
 - [x] Agent: triage of pasted replies (`outreel-agent triage`)
 - [x] Agent: funnel numbers and CSV export (`outreel-agent stats`, `leads export`)
+- [x] Prompt evaluation set (`outreel-agent eval --yes`, real billed calls)
 - [ ] Web UI
 - [x] Subtitle fonts on macOS, Linux and Windows (`OUTREEL_FONTS_DIR`, `OUTREEL_SUBTITLE_FONT`)
 - [ ] Bundled open-licensed subtitle font

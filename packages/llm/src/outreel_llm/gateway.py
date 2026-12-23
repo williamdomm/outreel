@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 import time
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TypeVar
@@ -26,7 +26,14 @@ from pydantic_ai.output import OutputSpec
 from pydantic_ai.settings import ModelSettings
 
 from . import ledger
-from .config import DEFAULT_ROUTE, LLMConfig, ModelConfig, ProviderConfig, find_config
+from .config import (
+    DEFAULT_ROUTE,
+    ConfigError,
+    LLMConfig,
+    ModelConfig,
+    ProviderConfig,
+    find_config,
+)
 from .errors import LLMError
 from .log import hide_secret
 from .models import build_model, output_spec
@@ -128,6 +135,7 @@ class LLM:
         self.ledger_path = ledger_path
         self._keys = keys
         self._override = model_override
+        self._on_call: Callable[[ledger.UsageRecord, object], None] | None = None
 
     @classmethod
     def load(cls, config_path: Path | None = None, *, model_override: Model | None = None) -> LLM:
@@ -169,6 +177,36 @@ class LLM:
             ``True`` when a non-blank key was found.
         """
         return self._keys.get(provider) is not None
+
+    def for_evaluation(
+        self, on_call: Callable[[ledger.UsageRecord, object], None], *, model: str | None = None
+    ) -> LLM:
+        """Returns a gateway like this one that reports each successful call, to judge its answer.
+
+        Its calls are as real as any other: billed, in the ledger and held to the caps.
+
+        Args:
+            on_call: Gets the usage record and the validated output of each call.
+            model: Alias of the one model that serves every task, without fallbacks; ``None``
+                keeps the routes.
+
+        Returns:
+            The new gateway; this one does not change.
+
+        Raises:
+            ConfigError: ``model`` is not in the config.
+        """
+        config = self.config
+        if model is not None:
+            if model not in config.models:
+                known = ", ".join(config.models)
+                raise ConfigError(f"Unknown model {model!r}; config/llm.toml has: {known}.")
+            config = config.model_copy(update={"routes": {task: [model] for task in config.routes}})
+        llm = LLM(
+            config, keys=self._keys, ledger_path=self.ledger_path, model_override=self._override
+        )
+        llm._on_call = on_call
+        return llm
 
     def generate(
         self,
@@ -306,6 +344,8 @@ class LLM:
                     task,
                     record.cost_usd,
                 )
+        if self._on_call is not None:
+            self._on_call(record, result.output)
         return result.output, record
 
     def check_budget(self, task: str) -> None:

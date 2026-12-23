@@ -356,3 +356,22 @@ def test_ping_reports_the_model_that_answered(
     assert (record.input_tokens, record.output_tokens) == (20, 2)
     assert record.cost_usd == pytest.approx((20 * 3.0 + 2 * 15.0) / 1e6)
     assert read(repo / "data" / "usage.jsonl") == [record]
+
+
+@pytest.mark.usefixtures("both_keys")
+def test_for_evaluation_pins_a_model_and_reports_calls(
+    config_path: Path, monkeypatch: pytest.MonkeyPatch, repo: Path
+) -> None:
+    use(monkeypatch, {alias: answer({"x": 1, "label": alias}) for alias in ("cheap", "smart")})
+    llm = LLM.load(config_path)
+    calls: list[tuple[ledger_module.UsageRecord, object]] = []
+    pinned = llm.for_evaluation(
+        lambda record, output: calls.append((record, output)), model="smart"
+    )
+    assert generate(pinned).label == "smart"
+    [(record, output)] = calls
+    assert (record.model, output) == ("smart", Out(x=1, label="smart"))
+    assert read(repo / "data" / "usage.jsonl") == [record]
+    # The gateway it came from keeps its routes and reports nothing.
+    assert generate(llm).label == "cheap"
+    assert len(calls) == 1

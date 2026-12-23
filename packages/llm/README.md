@@ -39,6 +39,7 @@ except LLMError as e:  # every model failed, or no valid output came back
 | `LLM.load(config_path=None, *, model_override=None)` | Builds the gateway from `config/llm.toml` (found by walking up from the working directory, or `OUTREEL_LLM_CONFIG`). Keys come from the environment, then the repository-root and working-directory `.env`, held as `SecretStr`. |
 | `LLM.generate(task, *, instructions, prompt, output_type, output_retries=1)` | Runs the task's route and returns an `output_type` instance. Tasks without a route use `routes.default`. |
 | `LLM.has_key(provider)` | Whether a provider's key is set. |
+| `LLM.for_evaluation(on_call, *, model=None)` | A gateway like this one that hands each call's `UsageRecord` and output to `on_call` and, with `model`, uses only that alias. Its calls are real: billed, in the ledger, held to the caps. |
 | `LLMError` | A `RuntimeError`: every model failed, or no valid output came back. |
 | `NoProviderAvailable` | Subclass of `LLMError`: no model on the route has a key. |
 | `BudgetExceeded` | Subclass of `LLMError`: a `[limits]` daily cap is reached, so no model was called. Carries `task`, `scope` (`"daily"` or `"task"`), `spent_usd` and `cap_usd`. |
