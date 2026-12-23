@@ -364,21 +364,25 @@ def test_videos_are_equally_loud_and_stay_in_sync(
 @pytest.mark.skipif(
     not ffmpeg.has_filters("zscale", "tonemap"), reason="this ffmpeg cannot tone-map"
 )
+@pytest.mark.parametrize("size", [(640, 480), (1080, 1920)])
 def test_render_converts_hdr_footage(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, write_hdr_clip: Callable[..., Path]
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    write_hdr_clip: Callable[..., Path],
+    size: tuple[int, int],
 ) -> None:
     """The scene and the cover show the clip's colours; unconverted red is 56 off."""
     monkeypatch.setattr(tts, "_speak", fake_speak)
     fonts = tmp_path / "fonts"
     fonts.mkdir()
-    clip = write_hdr_clip(tmp_path / "phone.mov")
+    clip = write_hdr_clip(tmp_path / "phone.mov", size=size)
     script = Script(title="Bottle", scenes=[Scene(text="Cold drinks", image=0)])
     out = tmp_path / "video.mp4"
     render(script, [clip], out, settings=StudioSettings(fonts_dir=fonts))
     shot = tmp_path / "shot.png"
     ffmpeg.run(["-ss", "0.3", "-i", str(out), "-frames:v", "1", "-update", "1", str(shot)])
     layout = layout_for(Aspect.PORTRAIT)
-    left = (layout.width // 4, layout.product_center_y)
+    left = (layout.width * 3 // 8, layout.product_center_y)  # on an upright clip too
     for picture in (shot, tmp_path / "video.cover.jpg"):
         with Image.open(picture) as im:
             pixel = im.convert("RGB").getpixel(left)

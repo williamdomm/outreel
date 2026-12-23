@@ -70,14 +70,21 @@ def write_clip() -> Callable[..., Path]:
 def write_hdr_clip() -> Callable[..., Path]:
     """Writes a 0.4 s 10-bit BT.2020 clip, (200, 60, 40) on the left and 119 grey on the right.
 
+    ``size`` is its width and height, both even.
+
     ``transfer`` is ``arib-std-b67`` (HLG) or ``smpte2084`` (PQ); white is at 203 nits.
     Without ``tagged``, the clip names only its transfer function.
     """
 
-    def write(path: Path, transfer: str = "arib-std-b67", tagged: bool = True) -> Path:
+    def write(
+        path: Path,
+        transfer: str = "arib-std-b67",
+        tagged: bool = True,
+        size: tuple[int, int] = (640, 480),
+    ) -> Path:
         picture = path.with_suffix(".png")
-        image = Image.new("RGB", (640, 480), (200, 60, 40))
-        image.paste((119, 119, 119), (320, 0, 640, 480))
+        image = Image.new("RGB", size, (200, 60, 40))
+        image.paste((119, 119, 119), (size[0] // 2, 0, *size))
         image.save(picture)
         vf = (
             "format=gbrp,setparams=range=pc:colorspace=gbr:color_primaries=bt709:color_trc=bt709,"

@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- `outreel-studio`: an HDR clip whose picture gets an odd width or height, such as every upright 1080x1920 one at 9:16, no longer stops the render with an ffmpeg error.
+
 ## [0.6.0] - 2026-12-23
 
 ### Added

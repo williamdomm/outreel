@@ -120,12 +120,16 @@ def tone_map(path: Path) -> str:
         )
         return ""
     logger.info("%s is HDR (%s); converting it to SDR", path, transfer)
-    # zscale refuses a clip that leaves its matrix or primaries open; HDR means BT.2020.
+    # zscale refuses 4:2:0 pictures of an odd width or height, which scaling to a box can make
+    # (RGB is 4:4:4 already, and turning it into YUV here would contradict its matrix tag).
+    full_chroma = "" if matrix == "gbr" else "format=yuv444p10le,"
+    # It also refuses a clip that leaves its matrix or primaries open; HDR means BT.2020.
     tags = f"color_trc={transfer}"
     tags += ":colorspace=bt2020nc" if matrix == "unknown" else ""
     tags += ":color_primaries=bt2020" if primaries == "unknown" else ""
     return (
-        f"setparams={tags},zscale=t=linear:npl={SDR_WHITE_NITS},format=gbrpf32le,zscale=p=bt709,"
+        f"{full_chroma}setparams={tags},zscale=t=linear:npl={SDR_WHITE_NITS},"
+        "format=gbrpf32le,zscale=p=bt709,"
         f"tonemap=mobius:desat=0:peak={HDR_PEAK_NITS / SDR_WHITE_NITS:.3f},"
         "zscale=t=bt709:m=bt709:r=tv,format=yuv444p"
     )

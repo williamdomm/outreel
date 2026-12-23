@@ -170,13 +170,21 @@ needs_tone_mapping = pytest.mark.skipif(
 
 @needs_tone_mapping
 @pytest.mark.parametrize(
-    ("transfer", "tagged"), [("arib-std-b67", True), ("smpte2084", True), ("arib-std-b67", False)]
+    ("transfer", "tagged", "size"),
+    [
+        ("arib-std-b67", True, (640, 480)),
+        ("smpte2084", True, (640, 480)),
+        ("arib-std-b67", False, (640, 480)),
+        ("arib-std-b67", True, (1080, 1920)),  # held upright: its box is 921 pixels high
+        ("smpte2084", True, (1080, 1920)),
+        ("arib-std-b67", True, (1206, 2622)),  # a phone's screen: its still is 883 pixels wide
+    ],
 )
 def test_hdr_footage_keeps_its_colours(
-    tmp_path: Path, write_hdr_clip: WriteClip, transfer: str, tagged: bool
+    tmp_path: Path, write_hdr_clip: WriteClip, transfer: str, tagged: bool, size: tuple[int, int]
 ) -> None:
     """HLG and PQ clips look like the SDR picture they were made from, still and moving."""
-    clip = write_hdr_clip(tmp_path / "hdr.mp4", transfer, tagged)
+    clip = write_hdr_clip(tmp_path / "hdr.mp4", transfer, tagged, size)
     colours = ffmpeg.video_colours(clip)
     assert colours is not None
     assert colours[2] == transfer
@@ -190,7 +198,9 @@ def test_hdr_footage_keeps_its_colours(
         visuals.make_footage_clip(clip, frame, box, 0.2, out, tone)
         shot = _frame(out, 2, tmp_path / "shot.png")
         middle = box.y + box.height // 2
-        spots = [(still, (160, 240)), (still, (480, 240))]
+        with Image.open(still) as im:
+            width, height = im.size
+        spots = [(still, (width * n // 4, height // 2)) for n in (1, 3)]
         spots += [(shot, (box.x + box.width * n // 4, middle)) for n in (1, 3)]
         return max(
             abs(a - b)
