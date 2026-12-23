@@ -188,25 +188,28 @@ class IntroCase(Case):
 
     Attributes:
         lead: The lead.
+        site: What its website says; ``None`` for a lead that was not enriched.
         has_demo: Whether a demo video is said to be attached.
     """
 
     task: ClassVar[str] = "outreach_message"
 
     lead: EvalLead
+    site: SiteData | None = None
     has_demo: bool = False
 
     def run(self, llm: LLM) -> None:
         """Drafts the intro; the demo is only named, never opened."""
         demo = Path("demo.mp4") if self.has_demo else None
-        drafts.draft_intro(self.lead.record(), _SENDER, demo, llm)
+        drafts.draft_intro(self.lead.record(), _SENDER, demo, llm, site=self.site)
 
     def check(self, output: object) -> list[str]:
         """Checks subject, greeting, length, links and facts."""
         assert isinstance(output, drafts.IntroDraft)
         body = " ".join([output.opening_line, *output.sentences])
         text = f"{output.subject}\n{body}"
-        source = f"{self.lead.name}\n{self.lead.website}\n{self.lead.niche or ''}"
+        # What the model was shown, so a price it was not given counts as made up.
+        source = drafts.build_prompt(self.lead.record(), self.site, has_demo=self.has_demo)
         problems = within("characters in the subject", len(output.subject), 1, 59)
         if output.subject.isupper():
             problems.append("the subject is in capitals")

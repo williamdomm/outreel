@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 2,
   "video_script": [
     {
       "id": "bottle-with-offer",
@@ -158,6 +158,32 @@
       },
       "expect": ["\\btoys?\\b"],
       "avoid": ["300", "\\b50\\b", "\\bdoubl\\w+"]
+    },
+    {
+      "id": "products-from-website",
+      "lead": {
+        "name": "Clay & Kettle",
+        "website": "https://claykettle.example",
+        "niche": "tableware"
+      },
+      "site": {
+        "url": "https://claykettle.example/",
+        "title": "Clay & Kettle",
+        "description": "Stoneware teapots and cups, thrown and glazed by hand.",
+        "products": [
+          {
+            "name": "Moss Teapot",
+            "description": "Green stoneware teapot with a bamboo handle.",
+            "price": "64.00 EUR"
+          },
+          {
+            "name": "Harbour Cup Set",
+            "description": "Four blue stoneware cups.",
+            "price": "48.00 EUR"
+          }
+        ]
+      },
+      "expect": ["teapot|\\bcups?\\b"]
     }
   ],
   "reply_triage": [

@@ -61,6 +61,13 @@ def test_every_reply_reaches_the_model() -> None:
             assert find_opt_out(clean_reply(case.reply)) is None, case.id
 
 
+def test_intro_case_sends_its_website_data(make_llm: Callable[..., LLM]) -> None:
+    seen: list[list[ModelMessage]] = []
+    BY_ID["outreach_message", "products-from-website"].run(make_llm(seen=seen))
+    assert "Harbour Cup Set" in str(seen)
+    assert "64.00" not in str(seen)
+
+
 def test_ids_must_be_unique() -> None:
     data = load_cases().model_dump()
     data["reply_triage"].append(data["reply_triage"][0])
@@ -110,6 +117,11 @@ BOTTLE = ("video_script", "bottle-with-offer")
                 ]
             },
             "says 'doubled'",
+        ),
+        (
+            ("outreach_message", "products-from-website"),
+            {"sentences": ["Your Moss Teapot costs 64 EUR.", "A video could show it."]},
+            "64 is not in",  # the site's price is not given to the model
         ),
         (("reply_triage", "polite-no"), {"category": "not_now"}, "sorted as not_now, not not_int"),
         (("reply_triage", "asks-for-prices"), {"answer": "It costs $99."}, "99 is not in"),
@@ -279,8 +291,8 @@ def test_calls_without_an_answer_are_failed_cases(serve: Callable[..., Served]) 
     serve("outreach_message", broken="claude-opus")
     result = _eval("--yes", "--task", "outreach_message", "--model", "claude-opus")
     assert result.exit_code == 0, result.output
-    assert _row(result.stdout, "outreach_message", "claude-opus")[2:5] == ["4", "0", "0%"]
-    assert "4 without an answer: a provider may have billed them" in result.stdout
+    assert _row(result.stdout, "outreach_message", "claude-opus")[2:5] == ["5", "0", "0%"]
+    assert "5 without an answer: a provider may have billed them" in result.stdout
 
 
 def test_answer_the_product_refuses_is_a_failed_case(serve: Callable[..., Served]) -> None:
@@ -301,7 +313,7 @@ def test_spending_cap_stops_the_run(config: Path, serve: Callable[..., Served]) 
     # The first lead_score call crosses the cap, the second is refused.
     assert asked == ["deepseek-flash"] * 5
     assert _row(result.stdout, "lead_score", "deepseek-flash")[2:4] == ["1", "1"]
-    assert "Stopped after 5 of 22 cases: Daily cap for task 'lead_score' reached" in result.stderr
+    assert "Stopped after 5 of 23 cases: Daily cap for task 'lead_score' reached" in result.stderr
 
 
 def test_unknown_model_is_a_config_error(make_llm: Callable[..., LLM]) -> None:

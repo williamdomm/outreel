@@ -78,6 +78,14 @@
       "subject": "A short video for Tumble & Toss",
       "opening_line": "Hi Tumble & Toss team,",
       "sentences": ["Wooden toys look best when a hand is playing with them.", "A short video could show parents just that before they buy."]
+    },
+    "products-from-website": {
+      "subject": "A short video for the Moss Teapot",
+      "opening_line": "Hello Clay & Kettle team,",
+      "sentences": [
+        "The bamboo handle on your Moss Teapot deserves more than a still photo.",
+        "A 20-second video could show the glaze and the first pour."
+      ]
     }
   },
   "reply_triage": {

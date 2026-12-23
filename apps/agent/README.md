@@ -156,7 +156,7 @@ uv run outreel-agent eval          # shows the calls it would make; sends nothin
 uv run outreel-agent eval --yes    # real, billed calls: pass rate and cost per task and model
 ```
 
-22 invented cases for scripts, scores, intros and reply triage, checked in code; `--task` and `--model ALIAS` (both repeatable) narrow it. The calls are in the cost ledger and stop at your `[limits]` caps; set one first, as there is none by default. It does not touch the lead store. How to read and extend it: [prompt design](../../meta/03-design/prompt-design.md#changing-a-prompt).
+23 invented cases for scripts, scores, intros and reply triage, checked in code; `--task` and `--model ALIAS` (both repeatable) narrow it. The calls are in the cost ledger and stop at your `[limits]` caps; set one first, as there is none by default. It does not touch the lead store. How to read and extend it: [prompt design](../../meta/03-design/prompt-design.md#changing-a-prompt).
 
 ## Suppression list and unsubscribes
 
