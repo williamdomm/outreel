@@ -200,7 +200,9 @@ def test_render_moves_the_lead_and_draft_uses_the_demo(
 
     used: list[Path | None] = []
 
-    def fake_draft(lead: LeadRecord, sender: Sender, path: Path | None = None) -> Message:
+    def fake_draft(
+        lead: LeadRecord, sender: Sender, path: Path | None = None, **_kw: object
+    ) -> Message:
         used.append(path)
         return Message(subject="s", body="b")
 

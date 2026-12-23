@@ -20,7 +20,7 @@ from pydantic import EmailStr, TypeAdapter
 
 from outreel_studio.webpage import MAX_CANDIDATES, PageProduct, TemporaryFetchError, fetch_page
 
-from .leads import SiteData, SiteProduct, ascii_domain
+from .leads import SiteData, SiteProduct, ascii_domain, hide_emails
 
 logger = logging.getLogger(__name__)
 
@@ -66,7 +66,6 @@ NAME_SUFFIXES = ROLE_MAILBOXES | {"official", "online"}
 
 _EMAIL_ADAPTER: TypeAdapter[str] = TypeAdapter(EmailStr)
 _SURROGATE = re.compile(r"[\ud800-\udfff]")
-_ADDRESS = re.compile(r"[\w.%+-]{1,64}@[\w.-]{0,252}\w")
 
 
 def clean_line(text: str, limit: int) -> str:
@@ -81,7 +80,7 @@ def clean_line(text: str, limit: int) -> str:
 
 def clean_copy(text: str, limit: int) -> str:
     """As `clean_line`, with every email address replaced by ``[email]``."""
-    return _ADDRESS.sub("[email]", clean_line(text, len(text)))[:limit]
+    return hide_emails(clean_line(text, len(text)))[:limit]
 
 
 def _clean_text(text: str) -> str:

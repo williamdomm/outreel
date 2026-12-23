@@ -15,7 +15,7 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field, create_model
 
 from outreel_llm import LLM
 
-from .leads import SiteData, single_line, unfence
+from .leads import SiteData, fence, single_line, unfence
 from .store import LeadRecord
 
 TASK = "lead_score"
@@ -99,7 +99,7 @@ def product_check(site: SiteData) -> Callable[[str], str]:
 def build_prompt(lead: LeadRecord, site: SiteData) -> str:
     """The user prompt: the stored data about the lead, without its email address.
 
-    The website's text cannot close the fence around the data (`unfence`).
+    The website's text cannot close the fence around the data (`outreel_agent.leads.fence`).
     """
     lines = [
         f"Business name: {lead.name}",
@@ -119,7 +119,7 @@ def build_prompt(lead: LeadRecord, site: SiteData) -> str:
         ]
         lines.append(f"- {product.name} | {' | '.join(fact for fact in facts if fact)}")
     lines += ["Page text:", site.text[:MAX_PROMPT_TEXT] or "-"]
-    return "Lead:\n<<<\n" + unfence("\n".join(lines)) + "\n>>>"
+    return "Lead:\n" + fence("\n".join(lines))
 
 
 def score_lead(lead: LeadRecord, site: SiteData, llm: LLM | None = None) -> LeadScore:

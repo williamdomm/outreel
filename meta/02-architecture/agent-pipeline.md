@@ -39,7 +39,7 @@ stateDiagram-v2
 | Filter | Rules: niche, contact present, not seen before, not unsubscribed (implemented: `outreel_agent.qualify`, `outreel-agent qualify`, and the suppression list, `outreel-agent unsubscribe`) | — | — |
 | Score | Rank and choose the product to demo (implemented: `outreel_agent.score`, `outreel-agent score`) | `lead_score` | ~1–2k tokens |
 | Demo | `outreel_studio` with a brief built from the chosen product, reviewed before rendering (implemented: `outreel_agent.demo`, `outreel-agent demo`) | `video_script` | ~1.5k tokens |
-| Draft | Fixed template + 2–3 personalised sentences (implemented: `outreel_agent.drafts`, `outreel-agent draft`) | `outreach_message` | ~0.5k tokens today (CSV data only) |
+| Draft | Fixed template + 2–3 personalised sentences (implemented: `outreel_agent.drafts`, `outreel-agent draft`) | `outreach_message` | ~0.3–1k tokens |
 | Review | Queue the operator works through (implemented on the CLI: `review`, `approve`, `reject`, `edit`; web later) | — | — |
 | Send | By hand from the operator's mail client, with the files of `outreel-agent export` (implemented: `outreel_agent.outbox`); DMs copied by hand. Rate-limited sending from outreel is planned | — | — |
 | Triage | Classify pasted replies, draft answers, escalate buying signals (implemented: `outreel_agent.triage`, `outreel-agent triage`) | `reply_triage` | ~1k tokens |
@@ -113,7 +113,7 @@ Without usable photos the brief is still written: add photos to the folder, list
 `outreel-agent draft <lead-id> [--demo video.mp4]` works on a lead in `new` or `demoed`. Leads normally arrive as `demoed`, and the video from `demo --render` is attached unless `--demo` names another (a missing file is an error). `new → drafted` lets the operator draft for a lead picked by hand and attach a demo rendered by hand with `outreel-studio`.
 
 1. The sender must be set before any paid call: `OUTREEL_SENDER_NAME` and `OUTREEL_SENDER_ADDRESS` (a postal address on one line, which CAN-SPAM asks for), from the environment or `.env`.
-2. One `LLM.generate("outreach_message", ..., output_type=IntroDraft)` call gets a subject (one line), an opening line and 2–3 sentences. The prompt holds the lead's name, website and niche and whether a demo is attached; the email address and demo path are not sent. The instructions forbid invented facts, numbers or offers and tell the model to treat lead data as data.
+2. One `LLM.generate("outreach_message", ..., output_type=IntroDraft)` call gets a subject (one line), an opening line and 2–3 sentences. The prompt holds the lead's name, website and niche, whether a demo is attached and, for an enriched lead, up to 500 characters of the page description and up to 8 products (name and 200 characters of description). Prices are left out because they may have changed; email addresses and the demo path are not sent. The instructions forbid invented facts, numbers or offers and tell the model to treat the fenced data as data; website text cannot close the fence (`outreel_agent.leads.fence`, shared with scoring and triage).
 3. The parts are rendered into `outreel_agent/templates/intro_email.txt.j2` (Jinja2, plain text, `StrictUndefined`), which adds the demo sentence when a demo is attached, a fixed call to reply, the signature, a real-sender line `Sent by <name>, <address>.` and `To stop getting emails from me: %UNSUBSCRIBE_URL%`. `export` replaces the placeholder.
 4. The draft is saved as `pending` and the lead moves to `drafted` (history note `draft N written`).
 

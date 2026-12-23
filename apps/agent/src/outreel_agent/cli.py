@@ -718,7 +718,8 @@ def draft_cmd(
 ) -> None:
     """Draft an intro with the LLM set for outreach_message and queue it for review.
 
-    The lead must be new or demoed; it moves to drafted. Nothing is sent.
+    The model sees the stored lead and, once enriched, its page description and products, but
+    not the email address. The lead must be new or demoed; it moves to drafted. Nothing is sent.
     """
     sender = _sender()
     with _store(ctx) as store:
@@ -733,10 +734,11 @@ def draft_cmd(
         try:
             _refuse_suppressed(store, lead)
             demo_path = demo.resolve() if demo is not None else _stored_demo(store, lead)
+            site = store.enrichment(lead_id)
         except (StoreBusyError, SuppressedLeadError) as exc:
             raise _fail(str(exc)) from exc
         try:
-            message = draft_intro(lead, sender, demo_path)
+            message = draft_intro(lead, sender, demo_path, site=site)
         except (ConfigError, LLMError) as exc:
             raise _fail(f"Could not draft: {exc}") from exc
         try:

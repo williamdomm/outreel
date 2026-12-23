@@ -8,6 +8,7 @@ from pathlib import Path
 
 import click
 import pytest
+from pydantic_ai.messages import ModelMessage
 from typer.testing import CliRunner, Result
 
 from outreel_agent import cli
@@ -18,7 +19,7 @@ from outreel_agent.drafts import (
     Sender,
     draft_intro,
 )
-from outreel_agent.leads import LeadInput, LeadState
+from outreel_agent.leads import LeadInput, LeadState, SiteData, SiteProduct
 from outreel_agent.store import DraftStatus, LeadRecord, LeadStore
 from outreel_llm import LLM, NoProviderAvailable
 
@@ -43,9 +44,15 @@ def llm_calls(monkeypatch: pytest.MonkeyPatch, make_llm: Callable[..., LLM]) -> 
     llm = make_llm()
     calls: list[int] = []
 
-    def fake(lead: LeadRecord, sender: Sender, demo: Path | None = None) -> Message:
+    def fake(
+        lead: LeadRecord,
+        sender: Sender,
+        demo: Path | None = None,
+        *,
+        site: SiteData | None = None,
+    ) -> Message:
         calls.append(lead.id)
-        return draft_intro(lead, sender, demo, llm)
+        return draft_intro(lead, sender, demo, llm, site=site)
 
     monkeypatch.setattr(cli, "draft_intro", fake)
     return calls
@@ -84,6 +91,26 @@ def test_draft_saves_a_pending_draft(
         assert "it is attached" in draft.body
         assert "Sent by Demo Studio, 1 Example Street, Exampletown." in draft.body
         assert store.get(1).state is LeadState.DRAFTED
+
+
+def test_draft_sends_the_stored_website_data(
+    db: Path, sender: None, monkeypatch: pytest.MonkeyPatch, make_llm: Callable[..., LLM]
+) -> None:
+    seen: list[list[ModelMessage]] = []
+    llm = make_llm(seen=seen)
+    monkeypatch.setattr(LLM, "load", lambda: llm)
+    with LeadStore(db) as store:
+        products = [SiteProduct(name="Frost Bottle", price="24.99 USD")]
+        store.enrich(1, SiteData(url="https://acme.example/", products=products))
+        store.transition(1, LeadState.QUALIFIED)
+        store.save_demo(1, product="Frost Bottle", video_path=str(db))
+    assert _run(db, "draft", "1").exit_code == 0
+    assert _run(db, "draft", "2").exit_code == 0  # picked by hand, never enriched
+    first, second = (str(messages) for messages in seen)
+    assert "- Frost Bottle" in first
+    assert "24.99" not in first
+    assert "hello@acme.example" not in first
+    assert "Listed products" not in second
 
 
 def test_draft_twice_fails_before_calling_the_llm(
@@ -128,7 +155,7 @@ def test_draft_missing_demo_is_usage_error(db: Path, sender: None, tmp_path: Pat
 def test_draft_llm_failure_exits_1_and_keeps_lead(
     db: Path, sender: None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    def no_provider(*_args: object) -> Message:
+    def no_provider(*_args: object, **_kw: object) -> Message:
         raise NoProviderAvailable("No model for 'outreach_message' has an API key.")
 
     monkeypatch.setattr(cli, "draft_intro", no_provider)

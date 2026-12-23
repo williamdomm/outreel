@@ -22,6 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - The test suite runs in parallel with pytest-xdist (`pytest -n auto`, at most 4 processes) in `make test`, `make cov`, `make check` and CI; plain `pytest` still runs in one process.
+- `outreel-agent draft` also gives the model the lead's stored page description and products (no prices, no email addresses), so intros can name what the shop sells.
 
 ### Fixed
 

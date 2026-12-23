@@ -17,7 +17,7 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validat
 
 from outreel_llm import LLM
 
-from .leads import single_line, unfence
+from .leads import fence, single_line, unfence
 from .store import LeadRecord
 
 TASK = "reply_triage"
@@ -180,7 +180,7 @@ def build_prompt(lead: LeadRecord, reply: str) -> str:
     """The user prompt: the business name and the reply, without email addresses."""
     text = unfence(reply)[:MAX_PROMPT_TEXT]
     text = re.sub(r"\S+@\S+", "[email]", text)
-    return f"Reply from {lead.name}:\n<<<\n{text}\n>>>"
+    return f"Reply from {lead.name}:\n{fence(text)}"
 
 
 def triage_reply(lead: LeadRecord, reply: str, llm: LLM | None = None) -> ReplyTriage:

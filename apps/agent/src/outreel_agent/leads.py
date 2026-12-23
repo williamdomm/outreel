@@ -137,6 +137,22 @@ def unfence(text: str) -> str:
     return _FENCE.sub(" ", text)
 
 
+def fence(text: str) -> str:
+    """Untrusted text between the marks that our prompts tell the model to read as data.
+
+    The text cannot close the fence itself (`unfence`).
+    """
+    return f"<<<\n{unfence(text)}\n>>>"
+
+
+_ADDRESS = re.compile(r"[\w.%+-]{1,64}@[\w.-]{0,252}\w")
+
+
+def hide_emails(text: str) -> str:
+    """Text with every email address replaced by ``[email]``."""
+    return _ADDRESS.sub("[email]", text)
+
+
 _LABEL = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
 
 
