@@ -18,6 +18,7 @@ from outreel_studio.layout import Aspect, LogoCorner, layout_for
 from outreel_studio.logo import Logo
 from outreel_studio.models import Script
 from outreel_studio.platforms import PRESETS, Platform
+from outreel_studio.render import video_comment
 
 DEMO = Path(__file__).resolve().parents[1] / "examples" / "demo"
 IMAGES = ["a.jpg", "b.jpg", "c.jpg", "d.jpg"]
@@ -551,3 +552,58 @@ def test_batch_keeps_a_clip_named_like_the_output(
     assert "Rendered 1, skipped 0, failed 1." in result.stdout
     assert [call["out"].name for call in renders] == ["video.v1.mp4"]
     assert clip.read_bytes() == before
+
+
+def test_batch_renders_again_when_the_music_changes(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    renders: list[dict[str, Any]],
+    write_tone: Callable[[Path], Path],
+) -> None:
+    """The stored track fingerprint decides; a video from 0.5.0 has none and is kept."""
+    comments: dict[Path, str | None] = {}
+    monkeypatch.setattr(ffmpeg, "video_comment", comments.get)
+    brief = _product(tmp_path / "p")
+    folder = tmp_path / "music"
+    folder.mkdir()
+    one, two = write_tone(folder / "one.wav"), write_tone(tmp_path / "two.mp3")
+
+    def run(*args: str) -> list[Path | None]:
+        renders.clear()
+        for path in brief.parent.glob("*.js*"):
+            _age(path, 60)
+        for name in IMAGES:
+            _age(brief.parent / name, 60)
+        result = runner.invoke(cli.app, ["batch", str(tmp_path), *args])
+        assert result.exit_code == 0, result.output
+        for call in renders:
+            comments[call["out"]] = video_comment(call["logo"], call["music"])
+        return [c["music"] for c in renders]
+
+    assert run() == [None]
+    assert comments == {brief.parent / "video.mp4": None}  # as 0.5.0 wrote it
+    assert run() == []
+    assert run("--music", str(folder)) == [one]
+    assert run("--music", str(folder)) == []
+    assert run("--music", str(one)) == []  # the same track by its own name
+    assert run("--music", str(two)) == [two]
+    assert run() == [None]
+
+
+def test_batch_music_errors(
+    tmp_path: Path, renders: list[dict[str, Any]], write_tone: Callable[[Path], Path]
+) -> None:
+    _product(tmp_path / "p")
+    folder = tmp_path / "music"
+    folder.mkdir()
+    for music, message in ((folder, "has no tracks"), (tmp_path / "no.mp3", "does not exist")):
+        result = runner.invoke(cli.app, ["batch", str(tmp_path), "--music", str(music)])
+        assert result.exit_code == 1
+        assert message in result.stderr
+        assert "Rendered" not in result.stdout
+    (folder / "bad.mp3").write_bytes(b"not music")
+    result = runner.invoke(cli.app, ["batch", str(tmp_path), "--music", str(folder)])
+    assert result.exit_code == 1
+    assert "has no audio ffmpeg can read" in result.stdout  # a failed job, not a stop
+    assert "failed 1." in result.stdout
+    assert renders == []

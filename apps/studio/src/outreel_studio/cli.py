@@ -31,7 +31,7 @@ from .images import ImageCheckError
 from .layout import Aspect, LogoCorner, layout_for
 from .logo import Logo, LogoOptions, check_logo
 from .models import Product, Script
-from .music import MusicError, pick_music
+from .music import MusicError, check_music, pick_music
 from .plan import plan_scenes
 from .platforms import Platform, length_warning, pick_aspect
 from .render import check_output, cover_path, render, srt_path
@@ -795,7 +795,9 @@ def _load_for_job(load: Callable[[Path], _T], path: Path) -> _T:
         raise _NotUtf8Error(_not_utf8(path)) from e
 
 
-def _render_job(job: Job, aspect: Aspect, use_cache: bool, options: LogoOptions) -> _Outcome:
+def _render_job(
+    job: Job, aspect: Aspect, use_cache: bool, options: LogoOptions, music: Path | None
+) -> _Outcome:
     """Loads, checks and renders one batch job; any error becomes a ``failed`` outcome.
 
     Args:
@@ -803,6 +805,7 @@ def _render_job(job: Job, aspect: Aspect, use_cache: bool, options: LogoOptions)
         aspect: Output aspect ratio.
         use_cache: Reuse and store per-scene voiceovers.
         options: The ``--logo*`` options.
+        music: The ``--music`` file or folder, if given.
 
     Returns:
         ``rendered``, or ``failed`` with the reason.
@@ -814,12 +817,13 @@ def _render_job(job: Job, aspect: Aspect, use_cache: bool, options: LogoOptions)
             logger.warning("%s: %s", job.brief, warning)
         logo = _find_logo(product, job.brief, options)
         script = _load_for_job(Script.load, job.script)
+        track = pick_music(music, product.name) if music is not None else None
         logger.info("Rendering %s -> %s", job.script, job.out)
         render(
             script,
             images,
             job.out,
-            music=None,
+            music=track,
             keep_work=False,
             aspect=aspect,
             use_cache=use_cache,
@@ -873,6 +877,7 @@ def batch(
         typer.Option("--force", help="Render even when a video is newer than its inputs."),
     ] = False,
     no_cache: NoCacheOpt = False,
+    music: MusicOpt = None,
     logo: LogoOpt = None,
     logo_corner: LogoCornerOpt = None,
     logo_opacity: LogoOpacityOpt = None,
@@ -882,17 +887,22 @@ def batch(
     Each product.json with a script.json renders to video.mp4, and each script.vN.json
     (hook variants) to video.vN.mp4, in the brief's folder, with .srt subtitles, a
     .cover.jpg image and a caption file beside it. A video newer than its brief, script
-    and images (and with its .srt, .cover.jpg and the same logo) is skipped unless --force. A failed
-    video does not stop the others; a table of rendered, skipped and failed videos is
-    printed at the end, and the exit status is 1 if any failed. Scripts that would write
-    the same video (script.v1.json and script.v01.json) are not rendered and are
-    reported as failed.
+    and images (and with its .srt, .cover.jpg and the same logo and music) is skipped
+    unless --force. A failed video does not stop the others; a table of rendered, skipped
+    and failed videos is printed at the end, and the exit status is 1 if any failed.
+    Scripts that would write the same video (script.v1.json and script.v01.json) are not
+    rendered and are reported as failed.
     """
     options = LogoOptions(logo, logo_corner, logo_opacity)
     if logo is not None:
         try:
             check_logo(logo)
         except ImageCheckError as e:
+            raise _fail(str(e)) from e
+    if music is not None:
+        try:
+            check_music(music)
+        except MusicError as e:
             raise _fail(str(e)) from e
     wanted = pick_aspect(aspect, platform)
     scanned = scan(folder)
@@ -910,7 +920,7 @@ def batch(
             logger.error("Failed %s: %s", job.script, e)
             outcomes[job] = _Outcome(job, "failed", str(e))
             continue
-        if not force and is_up_to_date(job, wanted, options):
+        if not force and is_up_to_date(job, wanted, options, music):
             logger.info("Up to date: %s", job.out)
             _warn_length(job.out, platform)
             outcomes[job] = _Outcome(job, "skipped", "up to date")
@@ -921,7 +931,9 @@ def batch(
     )
     if todo:
         with ThreadPoolExecutor(max_workers=jobs) as pool:
-            done = pool.map(lambda job: _render_job(job, wanted, not no_cache, options), todo)
+            done = pool.map(
+                lambda job: _render_job(job, wanted, not no_cache, options, music), todo
+            )
             for outcome in done:
                 outcomes[outcome.job] = outcome
                 if outcome.status == "rendered":

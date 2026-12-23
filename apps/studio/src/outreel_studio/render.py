@@ -12,6 +12,7 @@ from .footage import check_media, is_clip
 from .layout import Aspect, layout_for
 from .logo import Logo, PlacedLogo, place_logo
 from .models import Script
+from .music import fingerprint as music_fingerprint
 from .settings import StudioSettings, check_font
 from .voicecache import VoiceCache
 
@@ -85,6 +86,25 @@ def check_output(out: Path, sources: Iterable[Path]) -> None:
             )
 
 
+def video_comment(logo: Logo | None = None, music: Path | None = None) -> str | None:
+    """The ``comment`` metadata of a video: the fingerprints of what was added to it.
+
+    Args:
+        logo: The brand logo, if any.
+        music: The background track, if any.
+
+    Returns:
+        The fingerprints separated by spaces, or ``None`` when nothing was added.
+
+    Raises:
+        OSError: The logo or the track cannot be read.
+    """
+    parts = [logo.fingerprint()] if logo is not None else []
+    if music is not None:
+        parts.append(music_fingerprint(music))
+    return " ".join(parts) or None
+
+
 def _burn_filter(ass: str, fonts_dir: Path, logo: PlacedLogo | None) -> str:
     """The ffmpeg video filter that draws the logo and an ASS file on the picture.
 
@@ -124,7 +144,8 @@ def render(
             replaces an earlier ``.srt`` only when the encode succeeds. So does the cover
             image ``<stem>.cover.jpg`` (:func:`cover_path`): the first scene's frame with
             its headline, at the video's full size.
-        music: Optional background music, mixed under the voice and faded out.
+        music: Optional background music, mixed under the voice and faded out. Its
+            fingerprint is stored in the MP4's ``comment`` metadata.
         keep_work: Keep the intermediate files in ``<out>_work/`` (its path is logged);
             otherwise the folder is removed when the render ends, failed or not.
         settings: Fonts folder and subtitle font; read from ``OUTREEL_*`` when ``None``.
@@ -132,7 +153,8 @@ def render(
         use_cache: Reuse and store each scene's voiceover in the voiceover cache
             (``settings.resolved_cache_dir()``); ``False`` speaks every scene.
         logo: Optional brand logo, drawn over the video and the cover for their whole
-            length. Its fingerprint is stored as the MP4's ``comment`` metadata.
+            length. Its fingerprint is stored in the ``comment`` metadata too
+            (:func:`video_comment`).
 
     Returns:
         The path of the rendered video.
@@ -222,8 +244,9 @@ def render(
             ]
         else:
             args += ["-map", "0:v", "-map", "1:a"]
-        if logo is not None:
-            args += ["-metadata", f"comment={logo.fingerprint()}"]
+        comment = video_comment(logo, music)
+        if comment is not None:
+            args += ["-metadata", f"comment={comment}"]
         args += [
             "-vf",
             f"{_burn_filter('subs.ass', fonts_dir, placed)},format=yuv420p",

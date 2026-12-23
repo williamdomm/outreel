@@ -69,6 +69,62 @@ def check_track(path: Path) -> None:
         raise MusicError(f"Music {path} has no audio ffmpeg can read.") from e
 
 
+def fingerprint(track: Path) -> str:
+    """A short hash of a track's content.
+
+    It is stored in the video's metadata, so ``batch`` can tell when a video was made with
+    other music or none.
+
+    Raises:
+        OSError: The file cannot be read.
+    """
+    with track.open("rb") as file:
+        return f"outreel-music:{hashlib.file_digest(file, 'sha256').hexdigest()[:16]}"
+
+
+def check_music(music: Path) -> None:
+    """Checks a ``--music`` value before any product is known.
+
+    Args:
+        music: An audio file, or a folder of them.
+
+    Raises:
+        MusicError: The path does not exist, the folder has no tracks, or the file cannot
+            be read. The tracks in a folder are only checked once chosen.
+    """
+    if music.is_dir():
+        _folder_tracks(music)
+    else:
+        check_track(music)
+
+
+def _folder_tracks(folder: Path) -> list[Path]:
+    """The tracks of a music folder, at least one.
+
+    Raises:
+        MusicError: The folder cannot be read or has no tracks.
+    """
+    try:
+        tracks = list_tracks(folder)
+    except OSError as e:
+        raise MusicError(f"Music folder {folder} cannot be read: {e}") from e
+    if not tracks:
+        kinds = ", ".join(sorted(TRACK_SUFFIXES))
+        raise MusicError(f"Music folder {folder} has no tracks ({kinds}).")
+    return tracks
+
+
+def choose_track(music: Path, product: str) -> Path:
+    """The track `pick_music` returns for a product, not logged and not checked.
+
+    Raises:
+        MusicError: ``music`` is a folder that cannot be read or has no tracks.
+    """
+    if not music.is_dir():
+        return music
+    return min(_folder_tracks(music), key=lambda path: _rank(product, path))
+
+
 def pick_music(music: Path, product: str) -> Path:
     """Returns the track to use for a product and checks that it can be read.
 
@@ -87,16 +143,8 @@ def pick_music(music: Path, product: str) -> Path:
         MusicError: The path does not exist, the folder has no tracks, or the chosen
             track cannot be read.
     """
-    track = music
+    track = choose_track(music, product)
     if music.is_dir():
-        try:
-            tracks = list_tracks(music)
-        except OSError as e:
-            raise MusicError(f"Music folder {music} cannot be read: {e}") from e
-        if not tracks:
-            kinds = ", ".join(sorted(TRACK_SUFFIXES))
-            raise MusicError(f"Music folder {music} has no tracks ({kinds}).")
-        track = min(tracks, key=lambda path: _rank(product, path))
-        logger.info("Music for %s: %s (1 of %d tracks)", product, track, len(tracks))
+        logger.info("Music for %s: %s (1 of %d tracks)", product, track, len(_folder_tracks(music)))
     check_track(track)
     return track

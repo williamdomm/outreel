@@ -23,7 +23,8 @@ from outreel_studio import ffmpeg, tts
 from outreel_studio.layout import Aspect, LogoCorner, layout_for
 from outreel_studio.logo import Logo
 from outreel_studio.models import Scene, Script
-from outreel_studio.render import render
+from outreel_studio.music import fingerprint as music_fingerprint
+from outreel_studio.render import render, video_comment
 from outreel_studio.settings import StudioSettings
 
 pytestmark = pytest.mark.render
@@ -197,7 +198,10 @@ def test_video_size_of_unreadable_files(tmp_path: Path) -> None:
 
 
 def test_render_with_a_logo(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, images: list[Path]
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    images: list[Path],
+    write_tone: Callable[[Path], Path],
 ) -> None:
     """The logo is in its corner of the cover and of the last video frame."""
     monkeypatch.setattr(tts, "_speak", fake_speak)
@@ -225,6 +229,11 @@ def test_render_with_a_logo(
         assert isinstance(pixel, tuple)
         assert pixel[2] > 230
         assert max(pixel[:2]) < 30
+
+    track = write_tone(tmp_path / "track.wav")
+    render(script, images, out, settings=settings, logo=logo, music=track)
+    both = f"{logo.fingerprint()} {music_fingerprint(track)}"
+    assert ffmpeg.video_comment(out) == video_comment(logo, track) == both
 
     render(script, images, out, settings=settings)
     assert ffmpeg.video_comment(out) is None

@@ -20,7 +20,8 @@ from . import ffmpeg
 from .layout import Aspect, layout_for
 from .logo import LogoOptions
 from .models import Product
-from .render import cover_path, srt_path
+from .music import MusicError, choose_track
+from .render import cover_path, srt_path, video_comment
 
 logger = logging.getLogger(__name__)
 
@@ -178,22 +179,27 @@ def inputs(job: Job) -> list[Path]:
     return files + [(job.brief.parent / p).resolve() for p in product.images]
 
 
-def _wanted_comment(job: Job, options: LogoOptions) -> str | None:
-    """The logo fingerprint the job's video should carry; ``None`` for no logo.
+def _wanted_comment(job: Job, options: LogoOptions, music: Path | None) -> str | None:
+    """The metadata the job's video should carry; ``None`` for no logo and no music.
 
     Raises:
-        OSError: The logo cannot be read.
+        OSError: The logo or the track cannot be read.
+        MusicError: The music folder cannot be read or has no tracks.
     """
     try:
         product = Product.load(job.brief)
     except (OSError, UnicodeDecodeError, ValidationError):
         return None  # reported when the job runs
     logo = options.resolve(product, job.brief.parent)
-    return logo.fingerprint() if logo is not None else None
+    track = choose_track(music, product.name) if music is not None else None
+    return video_comment(logo, track)
 
 
 def is_up_to_date(
-    job: Job, aspect: Aspect = Aspect.PORTRAIT, logo: LogoOptions | None = None
+    job: Job,
+    aspect: Aspect = Aspect.PORTRAIT,
+    logo: LogoOptions | None = None,
+    music: Path | None = None,
 ) -> bool:
     """Whether the job's video exists, is newer than its inputs and has the right look.
 
@@ -202,12 +208,14 @@ def is_up_to_date(
     input counts as changed, so the job runs and reports the problem. The video's frame
     size is read with ffmpeg and must match ``aspect``; a video ffmpeg cannot read (such
     as a partial file) is not up to date. Its metadata must name the wanted logo, corner
-    and opacity (or none), so a video made with another logo is rendered again.
+    and opacity (or none) and the wanted music track (or none), so a video made with
+    another logo or track is rendered again.
 
     Args:
         job: The job.
         aspect: Aspect ratio the video should have.
         logo: The run's logo options; the brief's logo alone when ``None``.
+        music: The run's ``--music`` file or folder, if any.
 
     Returns:
         ``True`` when the video can be kept.
@@ -231,10 +239,10 @@ def is_up_to_date(
         logger.info("%s is %s, not %s; rendering it again.", job.out, size, aspect.value)
         return False
     try:
-        wanted = _wanted_comment(job, logo or LogoOptions())
-    except OSError:
+        wanted = _wanted_comment(job, logo or LogoOptions(), music)
+    except (OSError, MusicError):
         return False
     if ffmpeg.video_comment(job.out) != wanted:
-        logger.info("%s was made with another logo setting; rendering it again.", job.out)
+        logger.info("%s was made with another logo setting or music; rendering it again.", job.out)
         return False
     return True
