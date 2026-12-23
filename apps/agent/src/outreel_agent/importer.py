@@ -78,7 +78,30 @@ def _delimiter(text: str) -> str:
 
 
 class CsvFormatError(ValueError):
-    """The file cannot be read as a lead CSV (unreadable, not UTF-8, or columns missing)."""
+    """The file cannot be read as a lead CSV (unreadable, not UTF-8, or columns missing).
+
+    Attributes:
+        safe_message: The message without the file's own cells, for collected logs; ``None``
+            when it quotes none.
+    """
+
+    def __init__(self, message: str, safe_message: str | None = None) -> None:
+        """Keeps both forms of the message."""
+        super().__init__(message)
+        self.safe_message = safe_message
+
+
+def _no_column(problem: str, header: Sequence[str], hint: str = "") -> CsvFormatError:
+    """The error for a column the file lacks.
+
+    It lists the first row, which in a file without a header is a business's contact data, so
+    that list is left out of the safe message.
+    """
+    listed = f"Its columns are: {_header_names(header)}."
+    return CsvFormatError(
+        " ".join(filter(None, (problem, listed, hint))),
+        safe_message=" ".join(filter(None, (problem, hint))),
+    )
 
 
 @dataclass(frozen=True)
@@ -148,16 +171,14 @@ def _find_columns(path: Path, header: Sequence[str], mapping: Mapping[str, str])
     columns = [column.strip().lower() for column in header]
     unknown = [name for name in mapping.values() if name.strip().lower() not in columns]
     if unknown:
-        raise CsvFormatError(
-            f"{path} has no {' or '.join(map(repr, unknown))} column. "
-            f"Its columns are: {_header_names(header)}."
-        )
+        raise _no_column(f"{path} has no {' or '.join(map(repr, unknown))} column.", header)
     wanted = {name: mapping.get(name, name).strip().lower() for name in FIELDS}
     missing = [name for name in REQUIRED_COLUMNS if wanted[name] not in columns]
     if missing:
-        raise CsvFormatError(
-            f"{path} has no {' or '.join(missing)} column. Its columns are: "
-            f"{_header_names(header)}. Name the right one with --map {missing[0]}=HEADER."
+        raise _no_column(
+            f"{path} has no {' or '.join(missing)} column.",
+            header,
+            f"Name the right one with --map {missing[0]}=HEADER.",
         )
     return {name: columns.index(column) for name, column in wanted.items() if column in columns}
 

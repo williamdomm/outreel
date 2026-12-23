@@ -73,3 +73,19 @@ def test_agent_logs_hold_no_contact_data(tmp_path: Path) -> None:
     text = json.dumps(lines)
     for private in ("jane", "info@", "not-an-address", "555"):
         assert private not in text.lower()
+
+
+@pytest.mark.parametrize("mapped", [(), ("--map", "website=URL")])
+def test_import_error_leaves_out_the_first_row(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mapped: tuple[str, ...]
+) -> None:
+    """In a CSV without a header, the first row is a business's contact data."""
+    leads = tmp_path / "leads.csv"
+    leads.write_text("Jane Sample,+1 555 0100,jane@shop.example,shop.example\n", encoding="utf-8")
+    args = ["--db", str(tmp_path / "agent.db"), "leads", "import", str(leads), *mapped]
+    text = json.dumps(_stderr(agent, *args, code=1))
+    assert "leads.csv has no " in text
+    for private in ("Jane", "555", "shop.example"):
+        assert private not in text
+    monkeypatch.setenv("OUTREEL_LOG_FORMAT", "rich")
+    assert "'Jane Sample', '+1 555 0100'" in runner.invoke(agent, args).stderr

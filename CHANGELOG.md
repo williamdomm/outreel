@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `outreel-studio preview -o` with a folder is refused before any work, and a file that cannot be written is a one-line error instead of a traceback.
 - `outreel-agent leads set-email` no longer gives a qualified (or later) lead the address of another lead that was chosen, contacted or rejected, which got around the rule against writing to one business twice.
 - `outreel-agent export` also names a file written for an earlier address of its lead when the daily cap is reached or the message cannot be written again.
+- With `OUTREEL_LOG_FORMAT=json`, the `outreel-agent leads import` error for a missing column no longer quotes the first row, which is contact data in a file without a header.
 
 ## [0.6.0] - 2026-12-23
 

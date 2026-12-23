@@ -136,7 +136,13 @@ class _JsonHandler(logging.StreamHandler):  # type: ignore[type-arg]
         return record.levelno >= logging.INFO or record.name.split(".")[0] in _OWN_LOGGERS
 
 
-def echo_error(message: str, logger: logging.Logger, level: int = logging.ERROR) -> None:
+def echo_error(
+    message: str,
+    logger: logging.Logger,
+    level: int = logging.ERROR,
+    *,
+    safe_message: str | None = None,
+) -> None:
     """Shows a command's error message on stderr, as a JSON line when logs are JSON.
 
     It is shown at every ``--log-level``, as it says why the command failed.
@@ -145,12 +151,16 @@ def echo_error(message: str, logger: logging.Logger, level: int = logging.ERROR)
         message: The message.
         logger: The command line's logger, named in the JSON line.
         level: The level in the JSON line.
+        safe_message: Written in the JSON line instead of ``message``, when that holds data
+            that must not be collected (see `JsonFormatter`).
     """
+    extra = {"safe_message": safe_message}
     handlers = [h for h in logging.getLogger().handlers if isinstance(h, _JsonHandler)]
     if not handlers:
         typer.echo(message, err=True)
     for handler in handlers:
-        handler.handle(logger.makeRecord(logger.name, level, __file__, 0, message, (), None))
+        record = logger.makeRecord(logger.name, level, __file__, 0, message, (), None, extra=extra)
+        handler.handle(record)
 
 
 def configure_logging(

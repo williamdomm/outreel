@@ -161,9 +161,12 @@ def _main(
     ctx.obj = db if db is not None else agent_settings.agent_db
 
 
-def _fail(message: str) -> typer.Exit:
-    """Prints ``message`` to stderr and returns the exit to raise (status 1)."""
-    echo_error(message, logger)
+def _fail(message: str, safe_message: str | None = None) -> typer.Exit:
+    """Prints ``message`` to stderr and returns the exit to raise (status 1).
+
+    ``safe_message`` replaces it in JSON logs, when it quotes data they must not hold.
+    """
+    echo_error(message, logger, safe_message=safe_message)
     return typer.Exit(code=1)
 
 
@@ -231,7 +234,9 @@ def import_cmd(
     with _store(ctx) as store:
         try:
             report = import_csv(csv_file, store, mapping)
-        except (CsvFormatError, StoreBusyError) as exc:
+        except CsvFormatError as exc:
+            raise _fail(str(exc), exc.safe_message) from exc
+        except StoreBusyError as exc:
             raise _fail(str(exc)) from exc
         except DuplicateLeadError as exc:
             raise _fail(

@@ -138,3 +138,9 @@ def test_echo_error_follows_the_format(capsys: pytest.CaptureFixture[str]) -> No
     echo_error("100% broken", logger)
     [line] = _json_lines(capsys.readouterr().err)
     assert (line["level"], line["message"]) == ("ERROR", "100% broken")
+    echo_error("Bad cell 'Jo'", logger, safe_message="Bad cell")
+    [line] = _json_lines(capsys.readouterr().err)
+    assert line["message"] == "Bad cell"
+    configure_logging("CRITICAL", LogFormat.RICH)
+    echo_error("Bad cell 'Jo'", logger, safe_message="Bad cell")
+    assert capsys.readouterr().err == "Bad cell 'Jo'\n"
