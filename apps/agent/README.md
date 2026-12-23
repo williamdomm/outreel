@@ -117,6 +117,15 @@ uv run outreel-agent triage 3 reply.txt    # or paste into: outreel-agent triage
 - **Otherwise** the LLM task `reply_triage` sorts the reply (interested, pricing question, not now, not interested, unsubscribe) and suggests an answer. Fill in placeholders such as `[price]`, check it and send it yourself. A `sent` lead moves to `replied`.
 - **Privacy:** the reply goes to your LLM provider without email addresses, cut to 4,000 characters; names and signatures in it are not removed. It is not stored.
 
+## What to do next
+
+```bash
+uv run outreel-agent todo                       # what waits for you, with the commands to run
+uv run outreel-agent todo --follow-up-days 14   # list sent leads without a reply after 14 days (default 7)
+```
+
+It lists replies to answer, approved messages to send, drafts and demos to review, and sent leads without a reply. It changes nothing and contacts nobody. Where several commands are alternatives (`won` or `lost`), run the one that fits.
+
 ## Funnel numbers
 
 ```bash
@@ -149,7 +158,7 @@ uv run outreel-agent suppressions list                                         #
 - **State changes:** matching leads in `approved` (approved but not sent), `sent` or `replied` move to `unsubscribed` with a history note `unsubscribed: <value> (<reason>)`. Matching leads in other states keep their state; each is logged. Adding a value twice keeps the first entry.
 - **Values:** anything with `@` is an email address (stored lower-cased, an international domain in its `xn--` form; either spelling matches); anything else is a domain or website, normalised like lead websites (`https://www.Shop.example/` = `shop.example`). Other values exit 1 with `Not suppressed: …`. Nothing is sent by these commands.
 
-Modules: `leads` (states, allowed transitions, domain normalisation, `LeadInput`), `store` (`LeadStore`, drafts, the suppression list), `importer` (`import_csv`), `enrich` (`read_site`, `pick_email`), `qualify` (the lead rules), `score` (`LeadScore`, `score_lead`), `demo` (`prepare_demo`, `render_demo`), `drafts` (`IntroDraft`, `draft_intro`, the template and edit checks), `outbox` (the `.eml` files), `triage` (`find_opt_out`, `triage_reply`), `stats` (`funnel`), `evals` (evaluation cases, checks and runner), `exporter` (`export_csv`), `settings` (`AgentSettings`), `cli`.
+Modules: `leads` (states, allowed transitions, domain normalisation, `LeadInput`), `store` (`LeadStore`, drafts, the suppression list), `importer` (`import_csv`), `enrich` (`read_site`, `pick_email`), `qualify` (the lead rules), `score` (`LeadScore`, `score_lead`), `demo` (`prepare_demo`, `render_demo`), `drafts` (`IntroDraft`, `draft_intro`, the template and edit checks), `outbox` (the `.eml` files), `triage` (`find_opt_out`, `triage_reply`), `todo` (the operator's next steps), `stats` (`funnel`), `evals` (evaluation cases, checks and runner), `exporter` (`export_csv`), `settings` (`AgentSettings`), `cli`.
 
 Tests live in `apps/agent/tests/` and use a SQLite file in a temporary folder and a Pydantic AI `FunctionModel` in place of the LLM; no network. From the repository root: `uv run pytest apps/agent/tests`.
 

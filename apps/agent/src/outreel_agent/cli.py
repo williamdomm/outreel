@@ -5,8 +5,9 @@
 ``draft``, ``review``, ``approve``, ``reject`` and ``edit`` write intro messages and let the
 operator decide on each one; ``export`` writes the approved ones as ``.eml`` files for the
 operator to send, and ``mark-sent``, ``mark-replied``, ``won`` and ``lost`` record what
-happened then; ``triage`` sorts a pasted reply. ``unsubscribe`` and ``suppressions list``
-keep the addresses and domains that are never contacted. Nothing is sent from here.
+happened then; ``triage`` sorts a pasted reply. ``todo`` lists what waits for the
+operator. ``unsubscribe`` and ``suppressions list`` keep the addresses and domains that are
+never contacted. Nothing is sent from here.
 
 Results go to stdout; progress and diagnostics are log records on stderr.
 """
@@ -15,9 +16,11 @@ from __future__ import annotations
 
 import importlib.metadata
 import logging
+import shlex
 import sys
-from datetime import datetime
+from datetime import UTC, datetime
 from enum import StrEnum
+from itertools import groupby
 from pathlib import Path
 from typing import Annotated
 
@@ -68,6 +71,7 @@ from .store import (
     SuppressedLeadError,
     WrongStateError,
 )
+from .todo import todo
 from .triage import BUYING_SIGNALS, ReplyCategory, clean_reply, find_opt_out, triage_reply
 
 logger = logging.getLogger(__name__)
@@ -1216,6 +1220,43 @@ def stats_cmd(
     sent, replied = stats[LeadState.SENT], stats[LeadState.REPLIED]
     typer.echo(f"Reply rate: {_rate(sent.moved_on, sent.entered, 'sent')}")
     typer.echo(f"Win rate: {_rate(replied.moved_on, replied.entered, 'replied')}")
+
+
+@app.command("todo")
+def todo_cmd(
+    ctx: typer.Context,
+    follow_up_days: Annotated[
+        int,
+        typer.Option(
+            "--follow-up-days",
+            min=1,
+            metavar="N",
+            help="List sent leads without a reply after this many days.",
+        ),
+    ] = 7,
+) -> None:
+    """Show what to do next for each lead, with the commands to run.
+
+    Replies to answer, approved messages to send, drafts and demos to review, and sent leads
+    without a reply. It changes nothing and contacts nobody.
+    """
+    now = datetime.now(UTC).replace(tzinfo=None)
+    with _store(ctx) as store:
+        try:
+            steps = todo(store, follow_up_days=follow_up_days, now=now)
+        except StoreBusyError as exc:
+            raise _fail(str(exc)) from exc
+    chosen: Path | None = ctx.find_root().params.get("db")
+    program = "outreel-agent" + (f" --db {shlex.quote(str(chosen))}" if chosen else "")
+    for kind, group in groupby(steps, key=lambda step: step.kind):
+        items = list(group)
+        typer.echo(f"{kind.value} ({len(items)})")
+        for step in items:
+            typer.echo(f"  Lead {step.lead.id} ({step.lead.name}): {step.why}")
+            for command in step.commands:
+                typer.echo(f"    {program} {command}")
+        typer.echo("")
+    typer.echo(f"{_count(len(steps), 'lead')} waiting for you." if steps else "Nothing to do.")
 
 
 @suppressions_app.command("list")

@@ -147,6 +147,10 @@ The operator records what happened: `mark-sent <lead-id>` after sending, `mark-r
 
 The operator checks, edits and sends every answer by hand. The reply and the answer are not stored; the history note keeps the category of the first one.
 
+## To-do list
+
+`outreel-agent todo` (`outreel_agent.todo`) derives the operator's next step for each lead from its state, its pending draft, the demo files and the suppression list, and prints the commands for it. It writes nothing. A suppressed lead is listed only when it must still be stopped (`reject` its draft, or `unsubscribe` one that 0.4.0 left in the queue). Leads that wait for a pipeline command such as `enrich` are not listed.
+
 ## Funnel numbers
 
 `outreel-agent stats [--since DATE]` is computed from `state_changes` alone (`outreel_agent.stats`). Each row takes the leads that entered a state in the period and follows them to their next state, whenever that happened. A lead counts once per state, with its last entry when it was reopened. So a lead drafted straight from `new` distorts no row and no conversion is above 100 %, but recent leads that still wait lower it. The reply rate is the share of `sent` leads that moved to `replied`; an opt-out reply handled by `triage` moves `sent` to `unsubscribed` and counts as dropped, not as a reply.
