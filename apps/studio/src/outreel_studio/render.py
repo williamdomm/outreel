@@ -8,11 +8,11 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import ffmpeg, loudness, subtitles, tts, visuals
+from . import disclosure, ffmpeg, loudness, subtitles, tts, visuals
 from .footage import check_media, is_clip, tone_map
 from .layout import Aspect, Layout, layout_for
 from .logo import Logo, PlacedLogo, place_logo
-from .models import Script
+from .models import Script, check_ai_label
 from .music import fingerprint as music_fingerprint
 from .settings import StudioSettings, check_font
 from .voicecache import VoiceCache
@@ -87,12 +87,15 @@ def check_output(out: Path, sources: Iterable[Path]) -> None:
             )
 
 
-def video_comment(logo: Logo | None = None, music: Path | None = None) -> str | None:
+def video_comment(
+    logo: Logo | None = None, music: Path | None = None, label: str = ""
+) -> str | None:
     """The ``comment`` metadata of a video: the fingerprints of what was added to it.
 
     Args:
         logo: The brand logo, if any.
         music: The background track, if any.
+        label: The AI label, if any.
 
     Returns:
         The fingerprints separated by spaces, or ``None`` when nothing was added.
@@ -103,6 +106,8 @@ def video_comment(logo: Logo | None = None, music: Path | None = None) -> str | 
     parts = [logo.fingerprint()] if logo is not None else []
     if music is not None:
         parts.append(music_fingerprint(music))
+    if label:
+        parts.append(disclosure.fingerprint(label))
     return " ".join(parts) or None
 
 
@@ -173,6 +178,7 @@ def render(
     aspect: Aspect = Aspect.PORTRAIT,
     use_cache: bool = True,
     logo: Logo | None = None,
+    label: str = "",
 ) -> Path:
     """Renders a script into an MP4 of the given aspect ratio (vertical 9:16 by default).
 
@@ -201,17 +207,21 @@ def render(
         logo: Optional brand logo, drawn over the video and the cover for their whole
             length. Its fingerprint is stored in the ``comment`` metadata too
             (:func:`video_comment`).
+        label: Optional AI disclosure (`models.check_ai_label`), shown small below the
+            subtitles of the video and on the cover for their whole length. Its
+            fingerprint is stored in the ``comment`` metadata too.
 
     Returns:
         The path of the rendered video.
 
     Raises:
-        ValueError: The script does not fit the images, rendering would overwrite a source
-            file (`check_output`), or an image or the logo is missing or unreadable
-            (``outreel_studio.images.ImageCheckError``).
+        ValueError: The script does not fit the images, the label cannot be used, rendering
+            would overwrite a source file (`check_output`), or an image or the logo is
+            missing or unreadable (``outreel_studio.images.ImageCheckError``).
         RuntimeError: ffmpeg failed.
     """
     script.check_images(len(images))
+    label = check_ai_label(label)
     extras = [music, logo.path if logo is not None else None]
     check_output(out, [*images, *(path for path in extras if path is not None)])
     check_media(images)  # warnings for small images are the caller's to show
@@ -224,6 +234,11 @@ def render(
     work.mkdir(parents=True, exist_ok=True)
     try:
         placed = place_logo(logo, layout, work / "logo.png") if logo is not None else None
+        notice = None
+        if label:
+            corner = logo.corner if logo is not None else None
+            font = settings.subtitle_font
+            notice = disclosure.place_label(label, layout, corner, font, fonts_dir, work)
         logger.info("1/4 Voiceover…")
         cache = VoiceCache(settings.resolved_cache_dir()) if use_cache else None
         voice_track, scene_audio, words = tts.synthesize(
@@ -250,12 +265,25 @@ def render(
 
         logger.info("3/4 Subtitles…")
         headlines = [s.headline for s in script.scenes]
+        total = sum(a.duration for a in scene_audio)
         subtitles.write_ass(
-            words, scene_audio, headlines, work / "subs.ass", settings.subtitle_font, layout
+            words,
+            scene_audio,
+            headlines,
+            work / "subs.ass",
+            settings.subtitle_font,
+            layout,
+            extra=notice.event(total) if notice is not None else "",
         )
 
         cover = work / "cover.jpg"
-        subtitles.write_cover_ass(headlines[0], work / "cover.ass", settings.subtitle_font, layout)
+        subtitles.write_cover_ass(
+            headlines[0],
+            work / "cover.ass",
+            settings.subtitle_font,
+            layout,
+            extra=notice.event(subtitles.COVER_SECONDS) if notice is not None else "",
+        )
         visuals.make_cover(
             frames[script.scenes[0].image].path,
             burn_filter("cover.ass", fonts_dir, placed),
@@ -267,13 +295,12 @@ def render(
         partial_srt = srt.with_name(f"{srt.stem}.part.srt")
 
         logger.info("4/4 Final render…")
-        total = sum(a.duration for a in scene_audio)
         partial = _part_path(out)
         mixed = work / "mix.wav"
         loudness.mix(voice_track, music, total, mixed)
         args = ["-f", "concat", "-safe", "0", "-i", "clips.txt", "-i", mixed.name]
         args += ["-map", "0:v", "-map", "1:a", "-af", loudness.leveling_filter(mixed)]
-        comment = video_comment(logo, music)
+        comment = video_comment(logo, music, label)
         if comment is not None:
             args += ["-metadata", f"comment={comment}"]
         args += [

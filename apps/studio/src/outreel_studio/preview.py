@@ -11,11 +11,11 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 
-from . import subtitles, visuals
+from . import disclosure, subtitles, visuals
 from .footage import check_media
 from .layout import Aspect, layout_for
 from .logo import Logo, place_logo
-from .models import Script
+from .models import Script, check_ai_label
 from .render import burn_filter, compose_frames, same_file
 from .settings import StudioSettings, check_font
 
@@ -83,11 +83,12 @@ def preview(
     settings: StudioSettings | None = None,
     aspect: Aspect = Aspect.PORTRAIT,
     logo: Logo | None = None,
+    label: str = "",
 ) -> Path:
     """Writes one JPEG with the frame of every scene, made as for the video.
 
-    Each frame is the scene before any zoom, with its headline and the logo but without
-    subtitles; a video clip is shown by its still. No voiceover or video is made.
+    Each frame is the scene before any zoom, with its headline, the logo and the AI
+    label but without subtitles; a video clip is shown by its still. No voiceover or video is made.
 
     Args:
         script: The script.
@@ -96,6 +97,7 @@ def preview(
         settings: Fonts folder and headline font; read from ``OUTREEL_*`` when ``None``.
         aspect: Aspect ratio of the video.
         logo: Optional brand logo.
+        label: Optional AI disclosure.
 
     Returns:
         ``out``.
@@ -106,6 +108,7 @@ def preview(
         RuntimeError: ffmpeg failed.
     """
     script.check_images(len(images))
+    label = check_ai_label(label)
     check_preview_output(out, [*images, *([logo.path] if logo is not None else [])])
     check_media(images)  # warnings for small images are the caller's to show
     settings = settings if settings is not None else StudioSettings()
@@ -116,10 +119,16 @@ def preview(
     with tempfile.TemporaryDirectory(prefix="outreel-preview-") as folder:
         work = Path(folder)
         placed = place_logo(logo, layout, work / "logo.png") if logo is not None else None
+        extra = ""
+        if label:
+            corner = logo.corner if logo is not None else None
+            font = settings.subtitle_font
+            notice = disclosure.place_label(label, layout, corner, font, fonts_dir, work)
+            extra = notice.event(subtitles.COVER_SECONDS)
         frames = compose_frames(script, images, layout, work)
         for i, scene in enumerate(script.scenes):
             text, picture = work / f"scene_{i:02d}.ass", work / f"scene_{i:02d}.jpg"
-            subtitles.write_cover_ass(scene.headline, text, settings.subtitle_font, layout)
+            subtitles.write_cover_ass(scene.headline, text, settings.subtitle_font, layout, extra)
             burn = burn_filter(text.name, fonts_dir, placed)
             visuals.make_cover(frames[scene.image].path, burn, picture, cwd=work)
             with Image.open(picture) as im:

@@ -45,6 +45,8 @@ Band edges count one line of text as 1.15 × the font size. A tall photo fills t
 
 A logo keeps its proportions, sits at the side text margin, is centred in its strip and is drawn at 85 % opacity by default. Headlines of several lines grow down and subtitles grow up, so neither reaches a logo strip.
 
+An AI label (off by default) stands in the bottom logo strip, at the left text margin, or at the right one when the logo is bottom-left. White, 2 px outline, as typed (not uppercase), 40 px (1:1 and 16:9: 28 px) or smaller when it would not fit.
+
 Background: the same photo, cover-fitted to the canvas, Gaussian blur 40, brightness 55%.
 
 Transparent photos (a PNG or WebP with an alpha channel, or a palette image with a transparent colour) are placed on white first: their transparent parts are white in the product and light grey in the dimmed backdrop, never black (tested in `test_visuals.py`).

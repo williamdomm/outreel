@@ -34,6 +34,7 @@ Status: ✅ done · 🚧 in progress · ⏳ planned. Priority: **M** must · **S
 | FR-S24 | Even loudness: the voice, with or without music, is brought to about -14 LUFS integrated (EBU R128, measured with ffmpeg's `loudnorm`) by one constant gain, with peaks limited to -1.5 dBTP before AAC encoding, so videos from different voices and tracks are equally loud; timing and subtitles are not affected. The target is one constant (`loudness.TARGET_LUFS`), a working default and not a verified platform rule | S | ✅ |
 | FR-S25 | Client clips in HDR (HLG or PQ, as phones record) are converted to SDR BT.709 in the scene, the still behind it and the cover, keeping mid-tones and compressing highlights; if the bundled ffmpeg lacks the `zscale` or `tonemap` filter, a warning is logged and the clip is used as it is. SDR clips are not touched | S | ✅ |
 | FR-S26 | Scene preview: `preview <product.json> <script.json> [-o file]` writes one JPG contact sheet with the frame of every scene in the video's layout, with its headline and the logo and without subtitles, at the chosen `--aspect` or `--platform`; no TTS, network or full render; same input checks as `render`, and a source file is never overwritten | S | ✅ |
+| FR-S27 | Optional AI disclosure (NFR-7), off by default: `ai_label` in `product.json` or `--ai-label TEXT` on `render`, `make`, `batch` and `preview` (`''` turns the brief's off for one run) shows a small label with that text on the video and the cover, below the subtitles and beside a bottom logo, so clear of the headline, product, subtitles and logo at every aspect ratio, and adds the text to the caption file; at most 40 characters, made smaller when it does not fit; `batch` renders a video again when the label changes. Whether a label is required depends on the platform and the law and is the operator's decision | S | ✅ |
 
 ### LLM gateway
 
@@ -78,7 +79,7 @@ FR-L6 note: providers with `kind = "openrouter"` are built as Pydantic AI's `Ope
 | NFR-4 Resilience | One provider down must not stop a task | Automatic fallback along the route, also when a provider does not answer in time (FR-L10) |
 | NFR-5 Vendor independence | Changing provider or model | Config edit only |
 | NFR-6 Privacy | Prompts sent only to providers the operator configured; OpenRouter set to providers that do not train on prompts; keys only in `.env` | Reviewed in config |
-| NFR-7 Compliance | No re-upload of third-party video; no automated social DMs; email meets CAN-SPAM; AI-content labels where required | Enforced by design ([ADR-0006](../adr/0006-human-in-the-loop-and-compliance.md)) |
+| NFR-7 Compliance | No re-upload of third-party video; no automated social DMs; email meets CAN-SPAM; AI-content labels where required | Enforced by design ([ADR-0006](../adr/0006-human-in-the-loop-and-compliance.md)); the AI label is a tool (FR-S27): the operator decides when one is required |
 | NFR-8 Observability | Every LLM call traceable to task, model and cost; logs readable by machines on request | Ledger + `outreel-llm usage`; `OUTREEL_LOG_FORMAT=json` |
 | NFR-9 Testability | Core logic testable without network or keys | Pydantic AI test models (`TestModel`, `FunctionModel`) in tests |
 

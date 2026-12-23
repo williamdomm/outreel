@@ -102,6 +102,17 @@ def _clean(text: str, *, breaks: bool = False) -> str:
     return _LINE_BREAK.sub(" ", text)
 
 
+def event(start: float, end: float, text: str) -> str:
+    """An ASS event line for a text above the subtitles and headlines.
+
+    Args:
+        start: Seconds from the start.
+        end: Seconds from the start.
+        text: The text with its override tags, used as it is.
+    """
+    return f"Dialogue: 2,{_ts(start)},{_ts(end)},Sub,,0,0,0,,{text}\n"
+
+
 def write_ass(
     words: list[Word],
     scenes: list[SceneAudio],
@@ -109,6 +120,7 @@ def write_ass(
     out: Path,
     font: str = FONT,
     layout: Layout = DEFAULT_LAYOUT,
+    extra: str = "",
 ) -> None:
     """Writes an ASS subtitle file with highlighted words and scene headlines.
 
@@ -119,8 +131,9 @@ def write_ass(
         out: Destination ``.ass`` file.
         font: Font family of the subtitles and headlines.
         layout: Canvas size, font sizes and margins; 9:16 by default.
+        extra: More event lines, such as the AI label's.
     """
-    lines = [header(font, layout)]
+    lines = [header(font, layout), extra]
 
     for scene, headline in zip(scenes, headlines, strict=True):
         if headline.strip():
@@ -146,11 +159,15 @@ def write_ass(
             )
 
     out.write_text("".join(lines), encoding="utf-8")
-    logger.debug("Subtitles: %d lines -> %s", len(lines) - 1, out)
+    logger.debug("Subtitles: %d lines -> %s", len(lines) - 2, out)
 
 
 def write_cover_ass(
-    headline: str, out: Path, font: str = FONT, layout: Layout = DEFAULT_LAYOUT
+    headline: str,
+    out: Path,
+    font: str = FONT,
+    layout: Layout = DEFAULT_LAYOUT,
+    extra: str = "",
 ) -> None:
     """Writes an ASS file with one still headline, for the cover image.
 
@@ -158,15 +175,21 @@ def write_cover_ass(
     in the first frame.
 
     Args:
-        headline: The first scene's headline; when blank, the file has no events.
+        headline: The first scene's headline; when blank, the file has no event for it.
         out: Destination ``.ass`` file.
         font: Font family of the headline.
         layout: Canvas size, font sizes and margins; 9:16 by default.
+        extra: More event lines, such as the AI label's.
     """
     text = _clean(headline, breaks=True)
-    event = f"Dialogue: 0,{_ts(0)},{_ts(10)},Head,,0,0,0,,{text}\n" if text.strip() else ""
-    out.write_text(header(font, layout) + event, encoding="utf-8")
+    line = (
+        f"Dialogue: 0,{_ts(0)},{_ts(COVER_SECONDS)},Head,,0,0,0,,{text}\n" if text.strip() else ""
+    )
+    out.write_text(header(font, layout) + line + extra, encoding="utf-8")
 
+
+COVER_SECONDS = 10
+"""Length of the events in a cover's ASS file, of which only the first frame is used."""
 
 SRT_MAX_WORDS = 7
 """Most words in one ``.srt`` cue."""

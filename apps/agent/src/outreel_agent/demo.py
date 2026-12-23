@@ -205,7 +205,7 @@ def render_demo(folder: Path) -> tuple[Path, str]:
         if logo is not None:
             for warning in check_logo(logo.path):
                 logger.warning(warning)
-        video = render(script, images, folder / VIDEO, logo=logo)
+        video = render(script, images, folder / VIDEO, logo=logo, label=brief.ai_label)
     except (ValueError, RuntimeError) as exc:
         raise DemoError(f"Render failed: {exc}") from exc
     return video, brief.name

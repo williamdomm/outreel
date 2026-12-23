@@ -128,8 +128,8 @@ def _variants_model(count: int) -> type[ScriptVariants]:
 
 def _brief(product: Product) -> str:
     words = int(product.target_seconds * 2.6)  # ~155 spoken words per minute
-    # The logo settings only matter to the renderer.
-    fields = product.model_dump(exclude={"logo", "logo_corner", "logo_opacity"})
+    # The logo and the AI label only matter to the renderer.
+    fields = product.model_dump(exclude={"logo", "logo_corner", "logo_opacity", "ai_label"})
     brief_json = json.dumps(fields, ensure_ascii=False, indent=2)
     count = len(product.images)
     clips = [str(i) for i, name in enumerate(product.images) if is_clip(Path(name))]

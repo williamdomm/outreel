@@ -224,15 +224,19 @@ def test_rendering_again_replaces_the_demo(
 ) -> None:
     calls: list[Any] = []
 
-    def fake_render(script: Script, images: list[Path], out: Path, **_kw: object) -> Path:
-        calls.append(script.title)
+    def fake_render(
+        script: Script, images: list[Path], out: Path, *, label: str, **_kw: object
+    ) -> Path:
+        calls.append((script.title, label))
         return out
 
     monkeypatch.setattr(demo, "render", fake_render)
     _run(db, "demo", "1")
     assert _run(db, "demo", "1", "--render").exit_code == 0
+    path = folder / "product.json"
+    Product.load(path).model_copy(update={"ai_label": "AI-generated"}).save(path)
     assert _run(db, "demo", "1", "--render").exit_code == 0
-    assert calls == ["Bottle", "Bottle"]
+    assert calls == [("Bottle", ""), ("Bottle", "AI-generated")]
     with LeadStore(db) as store:
         assert len(store.history(1)) == 4
 

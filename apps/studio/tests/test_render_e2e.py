@@ -384,3 +384,33 @@ def test_render_converts_hdr_footage(
             pixel = im.convert("RGB").getpixel(left)
         assert isinstance(pixel, tuple)
         assert all(abs(a - b) < 25 for a, b in zip(pixel, (200, 60, 40), strict=True)), pixel
+
+
+def test_render_with_an_ai_label(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, images: list[Path], aileron: Path
+) -> None:
+    """The label is on the cover and from the first frame to the last."""
+    monkeypatch.setattr(tts, "_speak", fake_speak)
+    out = tmp_path / "video.mp4"
+    script = Script(
+        title="Bottle", scenes=[Scene(text="Cold", image=0), Scene(text="Hot", image=1)]
+    )
+    render(script, images, out, label="AI-generated")
+    assert ffmpeg.video_comment(out) == video_comment(label="AI-generated")
+    first, last = tmp_path / "first.png", tmp_path / "last.png"
+    ffmpeg.run(["-i", str(out), "-frames:v", "1", "-update", "1", str(first)])
+    ffmpeg.run(["-sseof", "-0.1", "-i", str(out), "-update", "1", str(last)])
+    layout = layout_for(Aspect.PORTRAIT)
+    strip = (0, layout.logo_bottom.top, layout.width // 2, layout.logo_bottom.bottom)
+    for picture in (first, last, tmp_path / "video.cover.jpg"):
+        with Image.open(picture) as im:
+            brightest = im.convert("L").crop(strip).getextrema()[1]
+        assert isinstance(brightest, (int, float))
+        assert brightest > 200, picture  # white text; the backdrop is below 80
+
+    render(script, images, out)
+    ffmpeg.run(["-i", str(out), "-frames:v", "1", "-update", "1", str(first)])
+    with Image.open(first) as im:
+        brightest = im.convert("L").crop(strip).getextrema()[1]
+    assert isinstance(brightest, (int, float))
+    assert brightest < 120

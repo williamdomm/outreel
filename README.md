@@ -235,7 +235,7 @@ Outreel is for videos about products you sell or are hired to promote.
 
 - Use only photos, footage, music and claims you have the rights to. Don't re-upload other people's videos.
 - Don't invent reviews, specs or results; the script prompt is built to stay inside the brief.
-- Label AI-generated content where platforms require it.
+- Label AI-generated content where platforms or the law require it; you decide when (`ai_label` in `product.json` or `--ai-label` adds a label to the video and caption).
 - Outreach follows anti-spam law (e.g. CAN-SPAM: real sender, working unsubscribe) and platform rules (no automated DMs).
 
 ## Contributing

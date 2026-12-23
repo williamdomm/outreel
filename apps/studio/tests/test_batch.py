@@ -85,6 +85,7 @@ def renders(
         aspect: Aspect,
         use_cache: bool,
         logo: Logo | None,
+        label: str,
     ) -> Path:
         script.check_images(len(images))
         out.write_bytes(b"")
@@ -93,7 +94,14 @@ def renders(
         with lock:
             sizes[out] = layout_for(aspect).size
             calls.append(
-                {"out": out, "aspect": aspect, "cache": use_cache, "music": music, "logo": logo}
+                {
+                    "out": out,
+                    "aspect": aspect,
+                    "cache": use_cache,
+                    "music": music,
+                    "logo": logo,
+                    "label": label,
+                }
             )
         return out
 
@@ -614,3 +622,32 @@ def test_batch_music_errors(
     assert "has no audio ffmpeg can read" in result.stdout  # a failed job, not a stop
     assert "failed 1." in result.stdout
     assert renders == []
+
+
+def test_batch_renders_again_when_the_ai_label_changes(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, renders: list[dict[str, Any]]
+) -> None:
+    comments: dict[Path, str | None] = {}
+    monkeypatch.setattr(ffmpeg, "video_comment", comments.get)
+    brief = _product(tmp_path / "p")
+    data = json.loads(brief.read_text(encoding="utf-8"))
+
+    def run(*args: str) -> list[str]:
+        renders.clear()
+        for path in [brief, brief.parent / "script.json", *(brief.parent / n for n in IMAGES)]:
+            _age(path, 60)
+        result = runner.invoke(cli.app, ["batch", str(tmp_path), *args])
+        assert result.exit_code == 0, result.output
+        for call in renders:
+            comments[call["out"]] = video_comment(call["logo"], call["music"], call["label"])
+        return [c["label"] for c in renders]
+
+    assert run() == [""]
+    assert comments == {brief.parent / "video.mp4": None}  # as 0.5.0 wrote it
+    assert run() == []
+    assert run("--ai-label", "AI-generated") == ["AI-generated"]
+    assert "AI-generated" in (brief.parent / "video.txt").read_text(encoding="utf-8")
+    brief.write_text(json.dumps(data | {"ai_label": "AI-generated"}), encoding="utf-8")
+    assert run() == []  # the same label from the brief
+    assert run("--ai-label", "AI voice") == ["AI voice"]
+    assert run("--ai-label", "") == [""]

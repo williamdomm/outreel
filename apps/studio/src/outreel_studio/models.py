@@ -10,9 +10,35 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from .layout import LogoCorner
+
+MAX_AI_LABEL = 40
+"""Most characters in an AI label, so it stays readable in its strip."""
+
+
+def check_ai_label(text: str) -> str:
+    """Checks the text of an AI label.
+
+    Args:
+        text: The label; blank for none.
+
+    Returns:
+        The text without surrounding spaces.
+
+    Raises:
+        ValueError: The text is too long, has several lines or holds a character the
+            subtitle format cannot draw.
+    """
+    text = text.strip()
+    if len(text) > MAX_AI_LABEL:
+        raise ValueError(f"an AI label has at most {MAX_AI_LABEL} characters, not {len(text)}")
+    if any(c in "{}\\" or not (c.isprintable() or c in "\u200c\u200d") for c in text):
+        raise ValueError(
+            "an AI label is one line without braces, backslashes or control characters"
+        )
+    return text
 
 
 class Product(BaseModel):
@@ -34,6 +60,8 @@ class Product(BaseModel):
             empty for none.
         logo_corner: Corner of the video the logo is drawn in.
         logo_opacity: Logo opacity, above 0 and up to 1.
+        ai_label: Optional AI disclosure, such as ``"AI-generated"``, shown small on the
+            video and written to the caption file; empty for none.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -51,6 +79,13 @@ class Product(BaseModel):
     logo: str = ""
     logo_corner: LogoCorner = LogoCorner.TOP_RIGHT
     logo_opacity: float = Field(default=0.85, gt=0, le=1)
+    ai_label: str = ""
+
+    @field_validator("ai_label")
+    @classmethod
+    def _check_ai_label(cls, value: str) -> str:
+        """Applies :func:`check_ai_label`."""
+        return check_ai_label(value)
 
     @classmethod
     def load(cls, path: Path) -> Product:

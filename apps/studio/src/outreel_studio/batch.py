@@ -179,8 +179,10 @@ def inputs(job: Job) -> list[Path]:
     return files + [(job.brief.parent / p).resolve() for p in product.images]
 
 
-def _wanted_comment(job: Job, options: LogoOptions, music: Path | None) -> str | None:
-    """The metadata the job's video should carry; ``None`` for no logo and no music.
+def _wanted_comment(
+    job: Job, options: LogoOptions, music: Path | None, label: str | None
+) -> str | None:
+    """The metadata the job's video should carry; ``None`` when nothing is added.
 
     Raises:
         OSError: The logo or the track cannot be read.
@@ -192,7 +194,7 @@ def _wanted_comment(job: Job, options: LogoOptions, music: Path | None) -> str |
         return None  # reported when the job runs
     logo = options.resolve(product, job.brief.parent)
     track = choose_track(music, product.name) if music is not None else None
-    return video_comment(logo, track)
+    return video_comment(logo, track, product.ai_label if label is None else label)
 
 
 def is_up_to_date(
@@ -200,6 +202,7 @@ def is_up_to_date(
     aspect: Aspect = Aspect.PORTRAIT,
     logo: LogoOptions | None = None,
     music: Path | None = None,
+    label: str | None = None,
 ) -> bool:
     """Whether the job's video exists, is newer than its inputs and has the right look.
 
@@ -208,14 +211,15 @@ def is_up_to_date(
     input counts as changed, so the job runs and reports the problem. The video's frame
     size is read with ffmpeg and must match ``aspect``; a video ffmpeg cannot read (such
     as a partial file) is not up to date. Its metadata must name the wanted logo, corner
-    and opacity (or none) and the wanted music track (or none), so a video made with
-    another logo or track is rendered again.
+    and opacity (or none) and the wanted music track and AI label (or none), so a
+    video made with others is rendered again.
 
     Args:
         job: The job.
         aspect: Aspect ratio the video should have.
         logo: The run's logo options; the brief's logo alone when ``None``.
         music: The run's ``--music`` file or folder, if any.
+        label: The run's ``--ai-label``; the brief's when ``None``.
 
     Returns:
         ``True`` when the video can be kept.
@@ -239,10 +243,12 @@ def is_up_to_date(
         logger.info("%s is %s, not %s; rendering it again.", job.out, size, aspect.value)
         return False
     try:
-        wanted = _wanted_comment(job, logo or LogoOptions(), music)
+        wanted = _wanted_comment(job, logo or LogoOptions(), music, label)
     except (OSError, MusicError):
         return False
     if ffmpeg.video_comment(job.out) != wanted:
-        logger.info("%s was made with another logo setting or music; rendering it again.", job.out)
+        logger.info(
+            "%s was made with another logo setting, music or AI label; rendering it again.", job.out
+        )
         return False
     return True

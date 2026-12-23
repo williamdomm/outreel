@@ -145,9 +145,10 @@ def test_variants_schema_states_the_count() -> None:
     assert (schema["minItems"], schema["maxItems"]) == (3, 3)
 
 
-def test_logo_settings_are_not_sent_to_the_model() -> None:
-    prompt = _brief(PRODUCT.model_copy(update={"logo": "brand.png"}))
+def test_logo_and_label_are_not_sent_to_the_model() -> None:
+    prompt = _brief(PRODUCT.model_copy(update={"logo": "brand.png", "ai_label": "AI-generated"}))
     assert "logo" not in prompt
+    assert "AI-generated" not in prompt
 
 
 def test_video_clips_are_named_to_the_model() -> None:

@@ -78,6 +78,7 @@ def renders(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
         aspect: Aspect,
         use_cache: bool,
         logo: Logo | None,
+        label: str,
     ) -> Path:
         script.check_images(len(images))
         calls.append(
@@ -90,6 +91,7 @@ def renders(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
                 "aspect": aspect,
                 "cache": use_cache,
                 "logo": logo,
+                "label": label,
             }
         )
         return out
@@ -1122,4 +1124,39 @@ def test_no_logo_with_a_logo_is_a_usage_error(
     result = runner.invoke(cli.app, [command, *args[command], "--logo", str(logo), "--no-logo"])
     assert result.exit_code == 2
     assert "--no-logo" in result.stderr
+    assert renders == []
+
+
+def test_ai_label_from_the_brief_and_from_the_option(
+    brief: Path, renders: list[dict[str, Any]], fake_llm: None
+) -> None:
+    """It reaches the renderer and the caption file; '' turns the brief's label off."""
+    script = _script_file(brief.parent)
+    data = json.loads(brief.read_text(encoding="utf-8"))
+    post = brief.with_name("video.txt")
+    caption = Script.load(script).caption
+    render = ["render", str(brief), str(script)]
+
+    assert runner.invoke(cli.app, render).exit_code == 0
+    assert post.read_text(encoding="utf-8") == f"{caption}\n\n#a #bc\n"
+
+    brief.write_text(json.dumps(data | {"ai_label": "Made with AI"}), encoding="utf-8")
+    assert runner.invoke(cli.app, render).exit_code == 0
+    assert post.read_text(encoding="utf-8") == f"{caption}\n\nMade with AI\n\n#a #bc\n"
+    assert runner.invoke(cli.app, [*render, "--ai-label", ""]).exit_code == 0
+    assert "AI" not in post.read_text(encoding="utf-8").removeprefix(caption)
+    assert runner.invoke(cli.app, ["make", str(brief), "--ai-label", "AI voice"]).exit_code == 0
+    assert "\n\nAI voice\n\n" in post.read_text(encoding="utf-8")
+    assert [c["label"] for c in renders] == ["", "Made with AI", "", "AI voice"]
+
+
+def test_unusable_ai_label(brief: Path, renders: list[dict[str, Any]]) -> None:
+    script = _script_file(brief.parent)
+    args = ["render", str(brief), str(script)]
+    assert runner.invoke(cli.app, [*args, "--ai-label", "x" * 41]).exit_code == 2
+    data = json.loads(brief.read_text(encoding="utf-8")) | {"ai_label": "a\nb"}
+    brief.write_text(json.dumps(data), encoding="utf-8")
+    result = runner.invoke(cli.app, args)
+    assert result.exit_code == 1
+    assert "ai_label" in result.stderr
     assert renders == []

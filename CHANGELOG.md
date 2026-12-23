@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `outreel-studio` brings the sound of every video to about -14 LUFS with limited peaks, so videos with different voices and music are equally loud (FR-S24). The sound is now 48 kHz stereo. `batch` keeps finished videos; use `--force` to level them too.
 - Client clips in HDR (HLG or PQ, as phones record) are converted to SDR in the scene, its backdrop and the cover instead of looking washed out (FR-S25). SDR clips render as before.
 - `outreel-studio preview <product.json> <script.json> [-o file]` writes one JPG with the frame, headline and logo of every scene at the chosen aspect or platform, without a voiceover or a render (FR-S26). It never overwrites a source file.
+- Optional AI disclosure, off by default (FR-S27, NFR-7): `ai_label` in `product.json`, or `--ai-label TEXT` on `outreel-studio render`, `make`, `batch` and `preview`, shows a small label below the subtitles of the video and on the cover, and adds a line to the caption file. `outreel-agent demo --render` shows the brief's label too. When a label is required depends on the platform and the law and is your decision.
 
 ### Changed
 

@@ -30,7 +30,7 @@ from .footage import check_media, describe_clip, is_clip
 from .images import ImageCheckError
 from .layout import Aspect, LogoCorner, layout_for
 from .logo import Logo, LogoOptions, check_logo
-from .models import Product, Script
+from .models import Product, Script, check_ai_label
 from .music import MusicError, check_music, pick_music
 from .plan import plan_scenes
 from .platforms import Platform, length_warning, pick_aspect
@@ -189,6 +189,31 @@ LogoOpacityOpt = Annotated[
 NoLogoOpt = Annotated[
     bool,
     typer.Option("--no-logo", help="Leave out the brief's logo for this run."),
+]
+
+
+def _check_label(value: str | None) -> str | None:
+    """Checks an ``--ai-label`` value before any work is done.
+
+    Raises:
+        typer.BadParameter: The text cannot be used as a label (status 2).
+    """
+    try:
+        return check_ai_label(value) if value is not None else None
+    except ValueError as e:
+        raise typer.BadParameter(f"{e}.") from e
+
+
+AiLabelOpt = Annotated[
+    str | None,
+    typer.Option(
+        "--ai-label",
+        help="AI disclosure for this run, e.g. 'AI-generated': a small on-screen label and a "
+        "line in the caption file; '' for none (default: the brief's ai_label, none). Whether "
+        "a label is required depends on the platform and the law: you decide.",
+        callback=_check_label,
+        show_default=False,
+    ),
 ]
 
 
@@ -397,6 +422,7 @@ def _render(
     aspect: Aspect,
     use_cache: bool = True,
     logo: Logo | None = None,
+    label: str = "",
 ) -> None:
     """Renders the video (with its subtitles and cover) and writes the post text next to it.
 
@@ -409,6 +435,7 @@ def _render(
         aspect: Output aspect ratio.
         use_cache: Reuse and store per-scene voiceovers.
         logo: Optional brand logo.
+        label: Optional AI disclosure.
 
     Raises:
         typer.Exit: The script does not fit the images, or the voiceover or ffmpeg
@@ -424,6 +451,7 @@ def _render(
             aspect=aspect,
             use_cache=use_cache,
             logo=logo,
+            label=label,
         )
     except ValueError as e:
         raise _fail(str(e)) from e
@@ -432,22 +460,24 @@ def _render(
     typer.echo(f"Video: {out}")
     typer.echo(f"Subtitles: {srt_path(out)}")
     typer.echo(f"Cover: {cover_path(out)}")
-    typer.echo(f"Caption: {_write_post(script, out)}")
+    typer.echo(f"Caption: {_write_post(script, out, label)}")
 
 
-def _write_post(script: Script, out: Path) -> Path:
-    """Writes the caption and hashtags next to the video.
+def _write_post(script: Script, out: Path, label: str) -> Path:
+    """Writes the caption, the AI label if any and the hashtags next to the video.
 
     Args:
         script: The rendered script.
         out: The video file; the post text goes to the same name with ``.txt``.
+        label: The AI disclosure, or ``""``.
 
     Returns:
         The written text file.
     """
     tags = " ".join("#" + t.lstrip("#").replace(" ", "") for t in script.hashtags)
     post = out.with_suffix(".txt")
-    post.write_text(f"{script.caption}\n\n{tags}\n", encoding="utf-8")
+    parts = [script.caption, label, tags] if label else [script.caption, tags]
+    post.write_text("\n\n".join(parts) + "\n", encoding="utf-8")
     return post
 
 
@@ -729,11 +759,12 @@ def preview_cmd(
     logo_corner: LogoCornerOpt = None,
     logo_opacity: LogoOpacityOpt = None,
     no_logo: NoLogoOpt = False,
+    ai_label: AiLabelOpt = None,
 ) -> None:
     """Write one JPG with the frame of every scene, for a quick review.
 
-    Each frame has its headline and the logo, as in the video; subtitles are left out. No
-    voiceover or video is made and no network is needed.
+    Each frame has its headline, the logo and the AI label, as in the video;
+    subtitles are left out. No voiceover or video is made and no network is needed.
     """
     options = _logo_options(logo, logo_corner, logo_opacity, no_logo)
     if out is not None and out.suffix and out.suffix.lower() not in (".jpg", ".jpeg"):
@@ -744,7 +775,14 @@ def preview_cmd(
     sheet = out or brief.with_name("preview.jpg")
     try:
         check_preview_output(sheet, [brief, script])
-        preview(loaded, images, sheet, aspect=pick_aspect(aspect, platform), logo=brand)
+        preview(
+            loaded,
+            images,
+            sheet,
+            aspect=pick_aspect(aspect, platform),
+            logo=brand,
+            label=product.ai_label if ai_label is None else ai_label,
+        )
     except ValueError as e:
         raise _fail(str(e)) from e
     except RuntimeError as e:
@@ -781,6 +819,7 @@ def render_cmd(
     logo_corner: LogoCornerOpt = None,
     logo_opacity: LogoOpacityOpt = None,
     no_logo: NoLogoOpt = False,
+    ai_label: AiLabelOpt = None,
 ) -> None:
     """Render a video from a brief and a (reviewed) script.
 
@@ -809,6 +848,7 @@ def render_cmd(
         pick_aspect(aspect, platform),
         use_cache=not no_cache,
         logo=brand,
+        label=product.ai_label if ai_label is None else ai_label,
     )
     _warn_length(video, platform)
 
@@ -863,7 +903,12 @@ def _load_for_job(load: Callable[[Path], _T], path: Path) -> _T:
 
 
 def _render_job(
-    job: Job, aspect: Aspect, use_cache: bool, options: LogoOptions, music: Path | None
+    job: Job,
+    aspect: Aspect,
+    use_cache: bool,
+    options: LogoOptions,
+    music: Path | None,
+    ai_label: str | None,
 ) -> _Outcome:
     """Loads, checks and renders one batch job; any error becomes a ``failed`` outcome.
 
@@ -873,6 +918,7 @@ def _render_job(
         use_cache: Reuse and store per-scene voiceovers.
         options: The logo options.
         music: The ``--music`` file or folder, if given.
+        ai_label: The ``--ai-label``, if given.
 
     Returns:
         ``rendered``, or ``failed`` with the reason.
@@ -885,6 +931,7 @@ def _render_job(
         logo = _find_logo(product, job.brief, options)
         script = _load_for_job(Script.load, job.script)
         track = pick_music(music, product.name) if music is not None else None
+        label = product.ai_label if ai_label is None else ai_label
         logger.info("Rendering %s -> %s", job.script, job.out)
         render(
             script,
@@ -895,8 +942,9 @@ def _render_job(
             aspect=aspect,
             use_cache=use_cache,
             logo=logo,
+            label=label,
         )
-        _write_post(script, job.out)
+        _write_post(script, job.out, label)
     except Exception as e:  # one failed video must not stop the batch
         reason = _reason(e)
         logger.error("Failed %s: %s", job.script, reason)
@@ -949,17 +997,18 @@ def batch(
     logo_corner: LogoCornerOpt = None,
     logo_opacity: LogoOpacityOpt = None,
     no_logo: NoLogoOpt = False,
+    ai_label: AiLabelOpt = None,
 ) -> None:
     """Render every reviewed script under a folder, each next to its brief.
 
     Each product.json with a script.json renders to video.mp4, and each script.vN.json
     (hook variants) to video.vN.mp4, in the brief's folder, with .srt subtitles, a
     .cover.jpg image and a caption file beside it. A video newer than its brief, script
-    and images (and with its .srt, .cover.jpg and the same logo and music) is skipped
-    unless --force. A failed video does not stop the others; a table of rendered, skipped
-    and failed videos is printed at the end, and the exit status is 1 if any failed.
-    Scripts that would write the same video (script.v1.json and script.v01.json) are not
-    rendered and are reported as failed.
+    and images (and with its .srt, .cover.jpg and the same logo, music and AI label) is
+    skipped unless --force. A failed video does not stop the others; a table of rendered,
+    skipped and failed videos is printed at the end, and the exit status is 1 if any
+    failed. Scripts that would write the same video (script.v1.json and script.v01.json)
+    are not rendered and are reported as failed.
     """
     options = _logo_options(logo, logo_corner, logo_opacity, no_logo)
     if logo is not None:
@@ -988,7 +1037,7 @@ def batch(
             logger.error("Failed %s: %s", job.script, e)
             outcomes[job] = _Outcome(job, "failed", str(e))
             continue
-        if not force and is_up_to_date(job, wanted, options, music):
+        if not force and is_up_to_date(job, wanted, options, music, ai_label):
             logger.info("Up to date: %s", job.out)
             _warn_length(job.out, platform)
             outcomes[job] = _Outcome(job, "skipped", "up to date")
@@ -1000,7 +1049,7 @@ def batch(
     if todo:
         with ThreadPoolExecutor(max_workers=jobs) as pool:
             done = pool.map(
-                lambda job: _render_job(job, wanted, not no_cache, options, music), todo
+                lambda job: _render_job(job, wanted, not no_cache, options, music, ai_label), todo
             )
             for outcome in done:
                 outcomes[outcome.job] = outcome
@@ -1030,6 +1079,7 @@ def make(
     logo_corner: LogoCornerOpt = None,
     logo_opacity: LogoOpacityOpt = None,
     no_logo: NoLogoOpt = False,
+    ai_label: AiLabelOpt = None,
 ) -> None:
     """Script + render in one go (no review step).
 
@@ -1054,6 +1104,7 @@ def make(
         aspect=pick_aspect(aspect, platform),
         use_cache=not no_cache,
         logo=brand,
+        label=product.ai_label if ai_label is None else ai_label,
     )
     _warn_length(video, platform)
 
