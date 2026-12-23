@@ -36,6 +36,7 @@ from outreel_llm.settings import SettingsError, load_settings
 from outreel_studio.webpage import FetchError, TemporaryFetchError, open_client
 
 from .backup import BackupError, back_up
+from .costs import cost_by_lead, lead_line, load_records, summary_line
 from .demo import DemoError, demo_folder, prepare_demo, render_demo
 from .drafts import Message, Sender, draft_intro, from_editable, to_editable
 from .enrich import read_site
@@ -338,7 +339,7 @@ def show_cmd(
     ctx: typer.Context,
     lead_id: Annotated[int, typer.Argument(help="Lead id from `leads list`.", show_default=False)],
 ) -> None:
-    """Print one lead and its full state history."""
+    """Print one lead, what its LLM calls cost and its full state history."""
     with _store(ctx) as store:
         try:
             lead = store.get(lead_id)
@@ -361,6 +362,9 @@ def show_cmd(
         typer.echo(f"Product to demo: {score.product or '-'}")
     if demo is not None:
         typer.echo(f"Demo: {demo.video_path} ({demo.product})")
+    records = load_records()
+    if records is not None:
+        typer.echo(lead_line(cost_by_lead(records, [lead]).get(lead.id)))
     table = Table("When (UTC)", "From", "To", "Note")
     for entry in history:
         table.add_row(
@@ -1229,7 +1233,7 @@ def stats_cmd(
         ),
     ] = None,
 ) -> None:
-    """Show how many leads entered each state, how they went on, and the reply rate.
+    """Show how many leads entered each state, the reply rate and the LLM cost per lead.
 
     Moved on counts leads that reached the next stage, dropped those that were skipped,
     rejected, lost or unsubscribed from that state.
@@ -1238,6 +1242,7 @@ def stats_cmd(
     with _store(ctx) as store:
         try:
             stats = funnel(store.histories().values(), day)
+            leads = store.leads()
         except StoreBusyError as exc:
             raise _fail(str(exc)) from exc
     if day is not None:
@@ -1257,6 +1262,9 @@ def stats_cmd(
     sent, replied = stats[LeadState.SENT], stats[LeadState.REPLIED]
     typer.echo(f"Reply rate: {_rate(sent.moved_on, sent.entered, 'sent')}")
     typer.echo(f"Win rate: {_rate(replied.moved_on, replied.entered, 'replied')}")
+    records = load_records()
+    if records is not None:
+        typer.echo(summary_line(cost_by_lead(records, leads), day))
 
 
 @app.command("todo")

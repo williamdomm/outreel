@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import re
 import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
@@ -56,6 +57,9 @@ PING_INSTRUCTIONS = "You are a connectivity check. Reply with the single word: p
 
 PING_PROMPT = "ping"
 """User prompt of `LLM.ping`."""
+
+_REFERENCE = re.compile(r"[a-z][a-z_]*:[A-Za-z0-9_-]{1,64}")
+"""A call's reference: a kind and an id, with no room for an email address or a sentence."""
 
 
 class NoProviderAvailable(LLMError):  # noqa: N818 -- public name kept for API stability.
@@ -216,6 +220,7 @@ class LLM:
         prompt: str,
         output_type: type[T],
         output_retries: int = 1,
+        reference: str | None = None,
     ) -> T:
         """Asks the models routed to ``task`` for one validated ``output_type`` object.
 
@@ -230,16 +235,21 @@ class LLM:
             prompt: The user prompt.
             output_type: Pydantic model (or other type) the reply must validate as.
             output_retries: How many times to re-ask after invalid output.
+            reference: What the call is for, as ``kind:id`` (e.g. ``"lead:3"``). It is kept
+                on the ledger line, never sent to a model. Pass an id, never personal data.
 
         Returns:
             The validated output.
 
         Raises:
+            ValueError: ``reference`` is not of the form ``kind:id``; no model is called.
             BudgetExceeded: A daily cap in ``[limits]`` is reached; no model is called.
             NoProviderAvailable: No model on the route has an API key.
             LLMError: Every model failed, or no valid output came back.
         """
-        output, _ = self._run(task, instructions, prompt, output_type, output_retries)
+        if reference is not None and not _REFERENCE.fullmatch(reference):
+            raise ValueError("reference must be a kind and an id, such as 'lead:3'")
+        output, _ = self._run(task, instructions, prompt, output_type, output_retries, reference)
         return output
 
     def ping(self, task: str = DEFAULT_ROUTE) -> tuple[str, ledger.UsageRecord]:
@@ -268,6 +278,7 @@ class LLM:
         prompt: str,
         output_type: type[T],
         output_retries: int,
+        reference: str | None = None,
     ) -> tuple[T, ledger.UsageRecord]:
         """Runs one routed call and records it; see `generate` for the arguments and errors.
 
@@ -320,6 +331,7 @@ class LLM:
             cache_read_tokens=usage.cache_read_tokens,
             cost_usd=cost,
             seconds=round(seconds, 3),
+            reference=reference,
         )
         logger.info(
             "%s: %s %d+%d tok, $%.5f, %.1fs",

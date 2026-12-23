@@ -157,6 +157,8 @@ The operator checks, edits and sends every answer by hand. The reply and the ans
 
 `outreel-agent stats [--since DATE]` is computed from `state_changes` alone (`outreel_agent.stats`). Each row takes the leads that entered a state in the period and follows them to their next state, whenever that happened. A lead counts once per state, with its last entry when it was reopened. So a lead drafted straight from `new` distorts no row and no conversion is above 100 %, but recent leads that still wait lower it. The reply rate is the share of `sent` leads that moved to `replied`; an opt-out reply handled by `triage` moves `sent` to `unsubscribed` and counts as dropped, not as a reply.
 
+**LLM cost per lead (NFR-1).** Every LLM call for a lead (`lead_score`, `video_script`, `outreach_message`, `reply_triage`) is recorded in the gateway's ledger with the reference `lead:<id>`, never a name or address. `leads show` sums it for one lead and `stats` over all leads with recorded calls, against the target of 0.01 USD (`outreel_agent.costs`). Not counted are failed calls, which the ledger does not hold, and calls recorded before references existed. A call older than the lead is ignored, as it came from an earlier store with the same id; two stores in use with one ledger do mix.
+
 ## Guardrails
 
 - Unsubscribed or rejected leads are never contacted again.

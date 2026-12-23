@@ -21,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `outreel-agent todo [--follow-up-days N]` lists what waits for you, lead by lead, with the commands to run: replies to answer, approved messages to send, drafts and demos to review, and sent leads without a reply.
 - `outreel-agent leads import --map FIELD=HEADER` reads CSV exports whose headers differ, for example `--map name="Shop name" --map website=URL`. A missing column is reported with the headers the file has.
 - `outreel-agent backup <file> [--force]` makes a consistent, integrity-checked copy of the lead store while other commands may use it, and never overwrites the live store.
+- The cost ledger can name what a call was for: `LLM.generate(..., reference="lead:3")`. Agent commands pass the lead's id, and `outreel-agent leads show` and `stats` report the LLM cost per lead against the $0.01 target (NFR-1). Older ledger lines stay readable but name no lead, so they are not counted per lead.
 
 ### Changed
 

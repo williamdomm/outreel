@@ -144,12 +144,15 @@ def _brief(product: Product) -> str:
     )
 
 
-def generate_script(product: Product, llm: LLM | None = None) -> Script:
+def generate_script(
+    product: Product, llm: LLM | None = None, *, reference: str | None = None
+) -> Script:
     """Asks the LLM routed to ``video_script`` for a script and validates it.
 
     Args:
         product: The product brief.
         llm: Gateway to use; loaded from ``config/llm.toml`` when ``None``.
+        reference: What the script is for, kept on the ledger line (see `LLM.generate`).
 
     Returns:
         A script whose scenes only use existing images.
@@ -162,7 +165,11 @@ def generate_script(product: Product, llm: LLM | None = None) -> Script:
     """
     llm = llm or LLM.load()
     draft = llm.generate(
-        "video_script", instructions=SYSTEM, prompt=_brief(product), output_type=ScriptDraft
+        "video_script",
+        instructions=SYSTEM,
+        prompt=_brief(product),
+        output_type=ScriptDraft,
+        reference=reference,
     )
     script = Script.model_validate(draft.model_dump())
     script.check_images(len(product.images))

@@ -44,7 +44,7 @@ Status: ✅ done · 🚧 in progress · ⏳ planned. Priority: **M** must · **S
 | FR-L2 | Providers, models and keys set in a config file; no code change to switch | M | ✅ |
 | FR-L3 | Per-task route: ordered list of models; skip models without a key; fall back on failure | M | ✅ |
 | FR-L4 | Structured output validated by Pydantic against the caller's output model (nested fields included), with a corrective retry that sends the validation errors back to the model | M | ✅ |
-| FR-L5 | Ledger of tokens, cost, latency per call; summaries by task, model, provider, from a given UTC day (`--since`), as a table or JSON (`--json`) | M | ✅ |
+| FR-L5 | Ledger of tokens, cost, latency per call; summaries by task, model, provider, from a given UTC day (`--since`), as a table or JSON (`--json`); a call can carry a reference such as `lead:3` | M | ✅ |
 | FR-L6 | Prefer the provider-reported charge (e.g. OpenRouter) over estimated cost | S | ✅ |
 | FR-L7 | Batch mode for non-urgent bulk work at discounted rates | C | ⏳ |
 | FR-L8 | Spending cap per day / per task; `usage --today` shows today's spending against each cap | S | ✅ |
@@ -73,7 +73,7 @@ FR-L6 note: providers with `kind = "openrouter"` are built as Pydantic AI's `Ope
 
 | ID | Requirement | Measure |
 |---|---|---|
-| NFR-1 Cost | LLM cost per lead through the full pipeline | ≤ $0.01 at default routes |
+| NFR-1 Cost | LLM cost per lead through the full pipeline | ≤ $0.01 at default routes; `outreel-agent leads show` and `stats` report it from the ledger |
 | NFR-2 Performance | Render time for a 30 s video on an Apple-silicon laptop | ≤ 60 s |
 | NFR-3 Portability | Runs without GPU or a system ffmpeg install | `uv sync` is the only setup |
 | NFR-4 Resilience | One provider down must not stop a task | Automatic fallback along the route, also when a provider does not answer in time (FR-L10) |

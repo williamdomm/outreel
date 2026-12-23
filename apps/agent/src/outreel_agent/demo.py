@@ -23,6 +23,7 @@ from outreel_studio.render import check_output, render
 from outreel_studio.scriptgen import generate_script
 from outreel_studio.webpage import download_images
 
+from .costs import reference
 from .leads import SiteData
 from .score import product_check
 from .store import LeadRecord
@@ -154,7 +155,7 @@ def prepare_demo(
         )
     _check_images(brief, folder)
     try:
-        script = generate_script(brief, llm)
+        script = generate_script(brief, llm, reference=reference(lead))
     except ValueError as exc:
         if type(exc) is not ValueError:  # ConfigError has its own message
             raise

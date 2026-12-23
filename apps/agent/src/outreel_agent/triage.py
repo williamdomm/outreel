@@ -17,6 +17,7 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validat
 
 from outreel_llm import LLM
 
+from .costs import reference
 from .leads import fence, single_line, unfence
 from .store import LeadRecord
 
@@ -200,5 +201,9 @@ def triage_reply(lead: LeadRecord, reply: str, llm: LLM | None = None) -> ReplyT
     """
     llm = llm or LLM.load()
     return llm.generate(
-        TASK, instructions=SYSTEM, prompt=build_prompt(lead, reply), output_type=ReplyTriage
+        TASK,
+        instructions=SYSTEM,
+        prompt=build_prompt(lead, reply),
+        output_type=ReplyTriage,
+        reference=reference(lead),
     )

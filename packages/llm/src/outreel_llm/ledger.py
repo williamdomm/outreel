@@ -43,6 +43,8 @@ class UsageRecord(BaseModel):
         cost_usd: Cost of the call in USD.
         seconds: Wall-clock duration of the call.
         at: When the call finished, ISO 8601 UTC to the second.
+        reference: What the call was for, e.g. ``"lead:3"``; ``None`` when the caller named
+            nothing, and for lines of 0.5.0 and older.
     """
 
     # Old rows may carry fields this version no longer writes; ignore them.
@@ -58,10 +60,11 @@ class UsageRecord(BaseModel):
     cost_usd: float = 0.0
     seconds: float = 0.0
     at: str = Field(default_factory=_now)
+    reference: str | None = None
 
     @property
-    def day(self) -> date | None:
-        """The UTC date of `at`, or ``None`` when `at` is not an ISO 8601 time.
+    def moment(self) -> datetime | None:
+        """`at` as a UTC time, or ``None`` when it is not an ISO 8601 time.
 
         A time without an offset is taken as UTC.
         """
@@ -71,7 +74,13 @@ class UsageRecord(BaseModel):
             return None
         if moment.tzinfo is None:
             moment = moment.replace(tzinfo=UTC)
-        return moment.astimezone(UTC).date()
+        return moment.astimezone(UTC)
+
+    @property
+    def day(self) -> date | None:
+        """The UTC date of `at`, or ``None`` when `at` is not an ISO 8601 time."""
+        moment = self.moment
+        return moment.date() if moment is not None else None
 
 
 def append(path: Path, record: UsageRecord) -> None:
@@ -80,7 +89,8 @@ def append(path: Path, record: UsageRecord) -> None:
     A last line with no trailing newline is an earlier append cut short (a crash mid-write).
     When it is not a valid record it is cut off the file with a warning, so the new record
     starts a clean line and later reads do not find a damaged line in the middle; when it is
-    a valid record, only the missing newline is added.
+    a valid record, only the missing newline is added. A record without a reference is written
+    without that key.
 
     Args:
         path: The ledger file.
@@ -90,7 +100,7 @@ def append(path: Path, record: UsageRecord) -> None:
     # "a+b": writes always go to the end, and the file can still be read and truncated.
     with path.open("a+b") as f:
         lead = _settle_tail(f, path)
-        f.write(lead + record.model_dump_json().encode("utf-8") + b"\n")
+        f.write(lead + record.model_dump_json(exclude_none=True).encode("utf-8") + b"\n")
 
 
 _NEWLINES = (b"\n", b"\r")

@@ -15,6 +15,7 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field, create_model
 
 from outreel_llm import LLM
 
+from .costs import reference
 from .leads import SiteData, fence, single_line, unfence
 from .store import LeadRecord
 
@@ -144,5 +145,9 @@ def score_lead(lead: LeadRecord, site: SiteData, llm: LLM | None = None) -> Lead
         product=(Annotated[str, Field(max_length=200), AfterValidator(product_check(site))], ...),
     )
     return llm.generate(
-        TASK, instructions=SYSTEM, prompt=build_prompt(lead, site), output_type=output
+        TASK,
+        instructions=SYSTEM,
+        prompt=build_prompt(lead, site),
+        output_type=output,
+        reference=reference(lead),
     )

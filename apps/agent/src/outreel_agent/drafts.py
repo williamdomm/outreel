@@ -18,6 +18,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from outreel_llm import LLM
 
+from .costs import reference
 from .leads import SiteData, fence, hide_emails
 from .store import LeadRecord
 
@@ -241,6 +242,7 @@ def draft_intro(
         instructions=SYSTEM,
         prompt=build_prompt(lead, site, has_demo=has_demo),
         output_type=IntroDraft,
+        reference=reference(lead),
     )
     logger.debug("Intro for lead %d: %d sentences", lead.id, len(draft.sentences))
     return render_message(lead, draft, sender, has_demo=has_demo)

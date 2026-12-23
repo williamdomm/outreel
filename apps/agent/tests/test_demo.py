@@ -19,6 +19,7 @@ from outreel_agent.drafts import Message, Sender
 from outreel_agent.leads import LeadInput, LeadState, SiteData, SiteProduct
 from outreel_agent.store import LeadRecord, LeadStore
 from outreel_llm import LLM, LLMError
+from outreel_llm.ledger import read
 from outreel_studio import ffmpeg, tts
 from outreel_studio.models import Product, Script
 from outreel_studio.scriptgen import generate_script
@@ -90,9 +91,9 @@ def briefs(monkeypatch: pytest.MonkeyPatch, make_llm: Callable[..., LLM]) -> lis
     llm = make_llm([SCRIPT])
     seen: list[Product] = []
 
-    def fake(product: Product, _llm: LLM | None = None) -> Script:
+    def fake(product: Product, _llm: LLM | None = None, *, reference: str) -> Script:
         seen.append(product)
-        return generate_script(product, llm)
+        return generate_script(product, llm, reference=reference)
 
     monkeypatch.setattr(demo, "generate_script", fake)
     return seen
@@ -108,7 +109,12 @@ def _state(db: Path) -> LeadState:
 
 
 def test_prepare_writes_files_and_stops_for_review(
-    db: Path, folder: Path, briefs: list[Product], web: FakeWeb, monkeypatch: pytest.MonkeyPatch
+    db: Path,
+    folder: Path,
+    briefs: list[Product],
+    web: FakeWeb,
+    monkeypatch: pytest.MonkeyPatch,
+    make_llm: Callable[..., LLM],
 ) -> None:
     def no_render(*_args: object, **_kw: object) -> Path:
         raise AssertionError("must not render before review")
@@ -121,6 +127,9 @@ def test_prepare_writes_files_and_stops_for_review(
         f"Script: {folder / 'script.json'}",
         "Review both files, then: outreel-agent demo 1 --render",
     ]
+    ledger = make_llm().ledger_path
+    assert ledger is not None
+    assert [(row.task, row.reference) for row in read(ledger)] == [("video_script", "lead:1")]
     brief = Product.load(folder / "product.json")
     assert (brief.name, brief.description, brief.price) == (
         "Frost Bottle",
@@ -160,7 +169,7 @@ def test_no_photos_lets_the_operator_add_them(
 def test_failed_script_can_be_retried_without_downloading_again(
     db: Path, briefs: list[Product], web: FakeWeb, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    def broken(*_args: object) -> Script:
+    def broken(*_args: object, **_kw: object) -> Script:
         raise LLMError("no model answered")
 
     with monkeypatch.context() as patch:

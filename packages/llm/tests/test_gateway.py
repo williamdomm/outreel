@@ -375,3 +375,27 @@ def test_for_evaluation_pins_a_model_and_reports_calls(
     # The gateway it came from keeps its routes and reports nothing.
     assert generate(llm).label == "cheap"
     assert len(calls) == 1
+
+
+def test_reference_is_recorded_but_not_sent(config_path: Path, repo: Path) -> None:
+    seen: list[ModelMessage] = []
+
+    def fn(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        seen.extend(messages)
+        return answer({"x": 1, "label": "ok"})(messages, info)
+
+    llm = LLM.load(config_path, model_override=FunctionModel(fn))
+    generate(llm, reference="lead:3")
+    generate(llm)
+    assert [row.reference for row in read(repo / "data" / "usage.jsonl")] == ["lead:3", None]
+    assert "lead:3" not in str(seen)
+
+
+@pytest.mark.parametrize(
+    "bad", ["", "lead", "lead:", "lead:info@shop.example", "Jane Doe", "a:b c"]
+)
+def test_reference_has_no_room_for_personal_data(config_path: Path, repo: Path, bad: str) -> None:
+    llm = LLM.load(config_path, model_override=FunctionModel(answer({"x": 1, "label": "ok"})))
+    with pytest.raises(ValueError, match="kind and an id"):
+        generate(llm, reference=bad)
+    assert not (repo / "data" / "usage.jsonl").exists()

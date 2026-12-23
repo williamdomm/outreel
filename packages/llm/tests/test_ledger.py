@@ -69,6 +69,11 @@ def test_reads_old_rows(tmp_path: Path) -> None:
     assert rows[0].at == "2026-12-01T10:00:00+00:00"
     assert rows[1].input_tokens == 0
     assert rows[1].cost_usd == 0.0
+    assert [r.reference for r in rows] == [None, None]
+    append(path, UsageRecord(task="lead_score", model="m", reference="lead:3"))
+    append(path, UsageRecord(task="ping", model="m"))
+    assert [r.reference for r in read(path)] == [None, None, "lead:3", None]
+    assert path.read_text(encoding="utf-8").count('"reference"') == 1
 
 
 def test_day_is_utc_date() -> None:
@@ -148,7 +153,9 @@ def test_append_after_truncated_line_drops_the_fragment(
         append(path, second)
     assert "incomplete record" in caplog.text
     assert str(path) in caplog.text
-    assert path.read_text() == f"{first.model_dump_json()}\n{second.model_dump_json()}\n"
+    lines = [record.model_dump_json(exclude_none=True) for record in (first, second)]
+    assert path.read_text().splitlines() == lines
+    assert path.read_text().endswith("\n")
     third = UsageRecord(task="v", model="m")
     append(path, third)
     assert read(path) == [first, second, third]
