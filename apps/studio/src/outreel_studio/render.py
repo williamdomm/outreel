@@ -7,7 +7,7 @@ import shutil
 from collections.abc import Iterable
 from pathlib import Path
 
-from . import ffmpeg, subtitles, tts, visuals
+from . import ffmpeg, loudness, subtitles, tts, visuals
 from .footage import check_media, is_clip
 from .layout import Aspect, layout_for
 from .logo import Logo, PlacedLogo, place_logo
@@ -144,7 +144,8 @@ def render(
             replaces an earlier ``.srt`` only when the encode succeeds. So does the cover
             image ``<stem>.cover.jpg`` (:func:`cover_path`): the first scene's frame with
             its headline, at the video's full size.
-        music: Optional background music, mixed under the voice and faded out. Its
+        music: Optional background music, mixed under the voice and faded out. The
+            sound is brought to `loudness.TARGET_LUFS`, with or without music. Its
             fingerprint is stored in the MP4's ``comment`` metadata.
         keep_work: Keep the intermediate files in ``<out>_work/`` (its path is logged);
             otherwise the folder is removed when the render ends, failed or not.
@@ -180,7 +181,7 @@ def render(
         placed = place_logo(logo, layout, work / "logo.png") if logo is not None else None
         logger.info("1/4 Voiceover…")
         cache = VoiceCache(settings.resolved_cache_dir()) if use_cache else None
-        _voice_track, scene_audio, words = tts.synthesize(
+        voice_track, scene_audio, words = tts.synthesize(
             [s.text for s in script.scenes], script.voice, script.rate, work, cache=cache
         )
 
@@ -229,21 +230,10 @@ def render(
         logger.info("4/4 Final render…")
         total = sum(a.duration for a in scene_audio)
         partial = _part_path(out)
-        args = ["-f", "concat", "-safe", "0", "-i", "clips.txt", "-i", "voice.wav"]
-        if music:
-            fade_at = max(0.0, total - 1.5)
-            args += ["-stream_loop", "-1", "-i", str(music.resolve())]
-            args += [
-                "-filter_complex",
-                f"[2:a]volume=0.12,afade=t=out:st={fade_at:.2f}:d=1.5[m];"
-                "[1:a][m]amix=inputs=2:duration=first:normalize=0[a]",
-                "-map",
-                "0:v",
-                "-map",
-                "[a]",
-            ]
-        else:
-            args += ["-map", "0:v", "-map", "1:a"]
+        mixed = work / "mix.wav"
+        loudness.mix(voice_track, music, total, mixed)
+        args = ["-f", "concat", "-safe", "0", "-i", "clips.txt", "-i", mixed.name]
+        args += ["-map", "0:v", "-map", "1:a", "-af", loudness.leveling_filter(mixed)]
         comment = video_comment(logo, music)
         if comment is not None:
             args += ["-metadata", f"comment={comment}"]

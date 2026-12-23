@@ -46,7 +46,27 @@ def run(args: list[str], cwd: Path | None = None) -> None:
         RuntimeError: ffmpeg exited with a non-zero status; the message holds its stderr,
             decoded as UTF-8 with undecodable bytes replaced.
     """
-    cmd = [FFMPEG, "-hide_banner", "-loglevel", "error", "-y", *args]
+    _call(args, "error", cwd)
+
+
+def report(args: list[str]) -> str:
+    """Runs ffmpeg and returns what it prints, for filters that report measurements.
+
+    Args:
+        args: ffmpeg arguments after the global options.
+
+    Returns:
+        The log at level ``info``.
+
+    Raises:
+        RuntimeError: ffmpeg exited with a non-zero status, as for :func:`run`.
+    """
+    return _call(["-nostats", *args], "info", None)
+
+
+def _call(args: list[str], level: str, cwd: Path | None) -> str:
+    """Runs ffmpeg at a log level and returns its stderr; raises as :func:`run`."""
+    cmd = [FFMPEG, "-hide_banner", "-loglevel", level, "-y", *args]
     logger.debug("ffmpeg %s", " ".join(args))
     # ffmpeg writes UTF-8 (file names, metadata) whatever the locale; a byte that is not
     # UTF-8 is replaced so it cannot hide the real error behind a UnicodeDecodeError.
@@ -61,6 +81,7 @@ def run(args: list[str], cwd: Path | None = None) -> None:
     )
     if result.returncode != 0:
         raise RuntimeError(f"ffmpeg failed ({result.returncode}):\n{result.stderr.strip()}")
+    return result.stderr
 
 
 @dataclass(frozen=True)

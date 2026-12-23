@@ -92,3 +92,5 @@ Sizes are in ASS script pixels: `PlayResX` / `PlayResY` are set to the canvas si
 ## Audio
 
 Music (optional) at 12% volume under the voice, 1.5 s fade-out at the end. A short track repeats.
+
+The mix, 48 kHz stereo, is brought to -14 LUFS integrated by one constant gain, with peaks limited to -1.5 dBTP before AAC encoding (`loudness.py`). -14 is a working default, not a verified platform rule.

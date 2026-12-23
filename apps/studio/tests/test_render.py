@@ -8,7 +8,7 @@ from typing import Any
 import pytest
 from PIL import Image
 
-from outreel_studio import ffmpeg, render, subtitles, tts, visuals
+from outreel_studio import ffmpeg, loudness, render, subtitles, tts, visuals
 from outreel_studio.models import Scene, Script
 from outreel_studio.settings import StudioSettings
 from outreel_studio.tts import SceneAudio, Word
@@ -54,6 +54,7 @@ def ffmpeg_calls(monkeypatch: pytest.MonkeyPatch) -> list[list[str]]:
     monkeypatch.setattr(visuals, "make_clip", lambda *a, **k: None)
     monkeypatch.setattr(subtitles, "write_ass", lambda *a, **k: None)
     monkeypatch.setattr(ffmpeg, "run", fake_run)
+    monkeypatch.setattr(loudness, "leveling_filter", lambda path: "anull")
     return calls
 
 
@@ -66,7 +67,7 @@ def test_out_without_suffix_is_mp4(
 ) -> None:
     out = tmp_path / "promo"
     assert render.render(script, images, out, settings=settings) == out
-    cover_args, args = ffmpeg_calls
+    cover_args, _mix, args = ffmpeg_calls
     assert Path(cover_args[-1]).name == "cover.jpg"
     assert args[-3:-1] == ["-f", "mp4"]
     assert out.read_bytes() == b"video"

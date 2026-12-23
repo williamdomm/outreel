@@ -18,7 +18,7 @@ from PIL import Image
 from typer.testing import CliRunner
 
 from outreel_llm import LLM, NoProviderAvailable
-from outreel_studio import cli, ffmpeg, tts
+from outreel_studio import cli, ffmpeg, loudness, tts
 from outreel_studio import render as render_module
 from outreel_studio.layout import Aspect, LogoCorner
 from outreel_studio.logo import Logo
@@ -800,6 +800,7 @@ def test_aspect_reaches_frames_clips_and_subtitles(
 
     monkeypatch.setattr(tts, "synthesize", fake_synthesize)
     monkeypatch.setattr(ffmpeg, "run", fake_run)
+    monkeypatch.setattr(loudness, "leveling_filter", lambda path: "anull")
     monkeypatch.setattr(render_module, "check_font", lambda fonts_dir, family: None)
     script = _script_file(brief.parent)
     out = tmp_path / "square.mp4"

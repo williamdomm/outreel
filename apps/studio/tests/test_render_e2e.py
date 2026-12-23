@@ -19,7 +19,7 @@ from pathlib import Path
 import pytest
 from PIL import Image
 
-from outreel_studio import ffmpeg, tts
+from outreel_studio import ffmpeg, loudness, tts
 from outreel_studio.layout import Aspect, LogoCorner, layout_for
 from outreel_studio.logo import Logo
 from outreel_studio.models import Scene, Script
@@ -305,3 +305,57 @@ def test_render_refuses_to_replace_a_source(
     with pytest.raises(ValueError, match="would overwrite its own source"):
         render(script, images, images[1], music=images[1])
     assert images[0].read_bytes() == before
+
+
+@pytest.mark.parametrize(("volume", "with_music"), [(-20, False), (12, True)])
+def test_videos_are_equally_loud_and_stay_in_sync(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    images: list[Path],
+    volume: int,
+    with_music: bool,
+) -> None:
+    """A quiet voice and a loud one with music end at the same loudness, on time.
+
+    Without the correction the voices would be 32 dB apart.
+    """
+
+    async def speak(text: str, voice: str, rate: str, mp3: Path) -> list[tuple[str, float, float]]:
+        words = await fake_speak(text, voice, rate, mp3)
+        plain = mp3.with_suffix(".plain.mp3")
+        mp3.rename(plain)
+        ffmpeg.run(["-i", str(plain), "-af", f"volume={volume}dB", "-b:a", "64k", str(mp3)])
+        return words
+
+    monkeypatch.setattr(tts, "_speak", speak)
+    fonts = tmp_path / "fonts"
+    fonts.mkdir()
+    music = None
+    if with_music:
+        music = tmp_path / "music.wav"
+        ffmpeg.run(["-f", "lavfi", "-i", "sine=frequency=200:duration=1", "-ac", "2", str(music)])
+    script = Script(
+        title="Bottle",
+        scenes=[Scene(text="Cold all day", image=0), Scene(text="Hot all night", image=1)],
+    )
+    out = tmp_path / "video.mp4"
+    render(script, images, out, music=music, settings=StudioSettings(fonts_dir=fonts))
+
+    level, peak = loudness.measure(out)
+    assert level == pytest.approx(loudness.TARGET_LUFS, abs=1)
+    assert peak < loudness.TRUE_PEAK_DB + 0.7
+
+    # Each scene is 0.9 s of tone and 0.25 s of pause: the second one starts at 1.15 s.
+    sound = tmp_path / "sound.wav"
+    args = ["-i", str(out), "-af", "highpass=350", "-ac", "1", "-ar", "8000"]
+    ffmpeg.run([*args, "-c:a", "pcm_s16le", str(sound)])
+    with wave.open(str(sound)) as wav:
+        samples = array("h", wav.readframes(wav.getnframes()))
+    blocks = [max(map(abs, samples[i : i + 80])) for i in range(0, len(samples) - 80, 80)]
+    limit = max(blocks) / 2
+    loud = [n / 100 for n, value in enumerate(blocks) if value > limit]
+    second = [at for at in loud if at > 1.0]
+    assert loud[0] < 0.06
+    assert max(at for at in loud if at < 1.0) == pytest.approx(0.9, abs=0.06)
+    assert second[0] == pytest.approx(1.15, abs=0.06)
+    assert duration(probe(out)) == pytest.approx(2.3, abs=0.1)

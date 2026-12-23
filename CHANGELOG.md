@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `outreel-agent eval --yes` runs 22 invented cases for `video_script`, `lead_score`, `outreach_message` and `reply_triage` against real models, checks the answers in code and prints pass rates and cost per task and model (FR-L11); `--task` and `--model ALIAS` narrow it or compare models. The calls are billed, so without `--yes` it only shows what it would call.
 - `outreel-studio batch --music FILE|FOLDER` adds background music by the same rules as `render` and `make` (FR-S8). Every render records its track in the video's metadata, and `batch` renders a video again when the wanted track differs; videos made by 0.5.0 are kept when no music is asked for.
 - `--no-logo` on `outreel-studio render`, `make` and `batch` leaves out the logo a brief names for one run (FR-S22); together with `--logo` it is a usage error.
+- `outreel-studio` brings the sound of every video to about -14 LUFS with limited peaks, so videos with different voices and music are equally loud (FR-S24). The sound is now 48 kHz stereo. `batch` keeps finished videos; use `--force` to level them too.
 
 ### Changed
 
