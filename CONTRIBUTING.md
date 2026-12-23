@@ -24,7 +24,7 @@ uv lock --check                 # lockfile matches pyproject.toml
 uv run ruff check .             # lint (pycodestyle, Pyflakes, isort, naming, Google docstrings, ...)
 uv run ruff format --check .    # format (line length 100)
 uv run mypy                     # type check, strict mode
-uv run pytest --cov             # tests and coverage
+uv run pytest -n auto --cov     # tests and coverage, in up to 4 processes
 uv run pre-commit run --all-files   # everything above that runs as a hook, plus whitespace/YAML/TOML checks
 ```
 
@@ -51,8 +51,8 @@ The root [`Makefile`](Makefile) wraps the same uv commands; run `make` (or `make
 | `make fmt` | `ruff check . --fix`, then `ruff format .` |
 | `make lint` | `uv lock --check`, `ruff check .`, `ruff format --check .` |
 | `make type` | `mypy` (strict) |
-| `make test` | `pytest` |
-| `make cov` | `pytest --cov` (fails below 80 %) |
+| `make test` | `pytest -n auto` |
+| `make cov` | `pytest -n auto --cov` (fails below 80 %) |
 | `make check` | `lint`, `type` and `test`, stopping at the first failure |
 | `make audit` | `uv export` of the lock piped into `pip-audit` (known vulnerabilities; needs network) |
 | `make demo` | the demo images, then the demo render (needs network for Edge TTS) |
@@ -76,6 +76,7 @@ or simply `make demo`.
 - Untyped third-party modules are declared in `[tool.mypy]` overrides in `pyproject.toml`. Any `# type: ignore` must name the error code and give a reason.
 - Tests are hermetic: no network, no API keys, no real LLM calls (use fakes or Pydantic AI `TestModel` / `FunctionModel`).
   Network access is blocked by [pytest-socket](https://github.com/miketheman/pytest-socket): `addopts` in the root `pyproject.toml` passes `--disable-socket --allow-unix-socket`, so any test that opens a network socket or resolves a host fails with `SocketBlockedError` (Unix sockets stay allowed for asyncio and subprocesses). Mock the network instead; a test that truly needs a localhost socket may use `@pytest.mark.enable_socket` with a comment saying why.
+- Tests must not share state: `-n auto` ([pytest-xdist](https://pytest-xdist.readthedocs.io/)) spreads them over one process per CPU, at most 4 (`--maxprocesses` in `addopts`), in no fixed order. Write only below `tmp_path`. Leave `-n` out for a single file or to use `--pdb`.
 - Provider base URLs always come from `config/llm.toml`, never from the shell environment.
 
 ## Commits, branches and pull requests

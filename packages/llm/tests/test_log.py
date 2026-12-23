@@ -3,7 +3,6 @@ from __future__ import annotations
 import json
 import logging
 import sys
-from collections.abc import Iterator
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -16,16 +15,6 @@ from outreel_llm import LLM, LogFormat, LogLevel, configure_logging, echo_error
 from outreel_llm.log import JsonFormatter, hide_secret
 
 
-@pytest.fixture
-def restore_root() -> Iterator[None]:
-    root = logging.getLogger()
-    handlers, level = root.handlers[:], root.level
-    yield
-    root.handlers[:] = handlers
-    root.setLevel(level)
-
-
-@pytest.mark.usefixtures("restore_root")
 def test_configure_logging_is_idempotent() -> None:
     configure_logging("debug")
     configure_logging("WARNING")
@@ -41,7 +30,6 @@ def test_log_level_ignores_case() -> None:
         LogLevel("loud")
 
 
-@pytest.mark.usefixtures("restore_root")
 def test_configure_logging_accepts_enum() -> None:
     configure_logging(LogLevel.ERROR)
     assert logging.getLogger().level == logging.ERROR
@@ -60,7 +48,6 @@ def _message(text: str) -> str:
     return message
 
 
-@pytest.mark.usefixtures("restore_root")
 def test_json_lines_on_stderr(capsys: pytest.CaptureFixture[str]) -> None:
     configure_logging("DEBUG", "JSON")
     logger = logging.getLogger("outreel_llm.test")
@@ -83,7 +70,6 @@ def test_json_lines_on_stderr(capsys: pytest.CaptureFixture[str]) -> None:
     assert second["exception"].endswith("RuntimeError: it broke")
 
 
-@pytest.mark.usefixtures("restore_root")
 def test_format_can_change_and_keeps_one_handler() -> None:
     root = logging.getLogger()
     root.handlers.clear()  # pytest's own
@@ -95,7 +81,6 @@ def test_format_can_change_and_keeps_one_handler() -> None:
         configure_logging("INFO", "xml")
 
 
-@pytest.mark.usefixtures("restore_root")
 def test_json_drops_debug_records_of_other_libraries(capsys: pytest.CaptureFixture[str]) -> None:
     configure_logging("DEBUG", LogFormat.JSON)
     logging.getLogger("some_sdk").debug("request body: the prompt")
@@ -144,7 +129,6 @@ def test_json_hides_keys_the_gateway_loaded(
     assert "key-0123456789" not in JsonFormatter().format(record)
 
 
-@pytest.mark.usefixtures("restore_root")
 def test_echo_error_follows_the_format(capsys: pytest.CaptureFixture[str]) -> None:
     logger = logging.getLogger("outreel_llm.test")
     configure_logging("CRITICAL", LogFormat.RICH)

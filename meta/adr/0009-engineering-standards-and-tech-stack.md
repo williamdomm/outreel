@@ -35,7 +35,7 @@ structlog was considered for logging; it is excellent for services shipping JSON
 | Lint | Ruff (pycodestyle, Pyflakes, isort, pep8-naming, pydocstyle with Google convention, pyupgrade, bugbear, simplify, comprehensions, pytest-style, pathlib, Ruff-specific rules) | `uv run ruff check .` |
 | Format | Ruff formatter | `uv run ruff format --check .` |
 | Types | mypy `strict = true` with the Pydantic mypy plugin | `uv run mypy` |
-| Tests | pytest + pytest-cov | `uv run pytest --cov` with a fail-under threshold (NFR-13) |
+| Tests | pytest + pytest-cov + pytest-xdist | `uv run pytest -n auto --cov` with a fail-under threshold (NFR-13) |
 | Local hooks | pre-commit (Ruff, mypy, whitespace/YAML/TOML checks) | `uv run pre-commit run --all-files` |
 | CI | GitHub Actions: lint, format check, type check, tests on Python 3.11 and 3.12 on Ubuntu (`ci.yml`); tests on Python 3.12 on macOS (`macos.yml`); pip-audit on the locked packages (`audit.yml`) | `ci.yml` required on every push and pull request; `macos.yml` weekly and on demand; `audit.yml` on every push and pull request, weekly and on demand |
 | Dependency updates | Dependabot (uv and GitHub Actions ecosystems, weekly) | |

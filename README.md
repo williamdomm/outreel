@@ -198,7 +198,7 @@ More in [apps/studio/README.md](apps/studio/README.md).
 | Voiceover | [edge-tts](https://github.com/rany2/edge-tts) |
 | Lint and format | [Ruff](https://docs.astral.sh/ruff/) (Google docstring convention, line length 100) |
 | Types | [mypy](https://mypy-lang.org/) strict with the Pydantic plugin |
-| Tests | [pytest](https://docs.pytest.org/) + pytest-cov (80 % gate), Pydantic AI `TestModel` / `FunctionModel`, Typer's `CliRunner` |
+| Tests | [pytest](https://docs.pytest.org/) + pytest-cov (80 % gate) + pytest-xdist (up to 4 processes), Pydantic AI `TestModel` / `FunctionModel`, Typer's `CliRunner` |
 | Automation | [pre-commit](https://pre-commit.com/), GitHub Actions CI, Dependabot |
 
 Why these: [ADR-0008](meta/adr/0008-pydantic-ai-gateway.md) (Pydantic AI gateway) and [ADR-0009](meta/adr/0009-engineering-standards-and-tech-stack.md) (engineering standards and tech stack).
@@ -252,7 +252,7 @@ uv lock --check                      # lockfile up to date
 uv run ruff check .                  # lint
 uv run ruff format --check .         # format
 uv run mypy                          # strict type check
-uv run pytest --cov                  # tests + coverage (fails below 80 %)
+uv run pytest -n auto --cov          # tests + coverage (fails below 80 %)
 uv run pre-commit run --all-files    # the hooks, plus whitespace / YAML / TOML checks
 ```
 

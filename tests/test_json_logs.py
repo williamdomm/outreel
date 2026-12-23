@@ -3,8 +3,6 @@
 from __future__ import annotations
 
 import json
-import logging
-from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -20,17 +18,12 @@ runner = CliRunner()
 
 
 @pytest.fixture(autouse=True)
-def json_logs(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[None]:
-    """Asks for JSON logs in an empty folder and puts pytest's log handlers back afterwards."""
-    root = logging.getLogger()
-    handlers, level = root.handlers[:], root.level
+def json_logs(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """Asks for JSON logs in an empty folder."""
     monkeypatch.setenv("OUTREEL_LOG_FORMAT", "json")
     monkeypatch.setenv("OUTREEL_LOG_LEVEL", "DEBUG")
     monkeypatch.delenv("OUTREEL_LLM_CONFIG", raising=False)
     monkeypatch.chdir(tmp_path)
-    yield
-    root.handlers[:] = handlers
-    root.setLevel(level)
 
 
 def _stderr(app: typer.Typer, *args: str, code: int = 0) -> list[dict[str, str]]:

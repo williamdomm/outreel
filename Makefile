@@ -30,10 +30,10 @@ type: ## Type check in strict mode (mypy)
 	$(UV) run mypy
 
 test: ## Run the tests (hermetic: no network, no API keys)
-	$(UV) run pytest
+	$(UV) run pytest -n auto
 
 cov: ## Run the tests with coverage (fails below 80 %)
-	$(UV) run pytest --cov
+	$(UV) run pytest -n auto --cov
 
 check: lint type test ## Run lint, type and test in that order (stops at the first failure)
 

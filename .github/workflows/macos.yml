@@ -33,4 +33,4 @@ jobs:
       - name: Install
         run: uv sync --locked --python ${{ matrix.python-version }}
       - name: pytest (fails below fail_under in pyproject.toml)
-        run: uv run --python ${{ matrix.python-version }} pytest --cov --cov-report=term-missing --cov-report=xml
+        run: uv run --python ${{ matrix.python-version }} pytest -n auto --cov --cov-report=term-missing --cov-report=xml

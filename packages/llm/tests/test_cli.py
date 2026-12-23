@@ -4,11 +4,11 @@ import importlib.metadata
 import json
 import logging
 import re
-from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
 from pydantic_ai.models.test import TestModel
+from rich.logging import RichHandler
 from typer.testing import CliRunner
 
 from outreel_llm import LLM, UsageRecord, cli
@@ -287,11 +287,9 @@ def test_unknown_log_level_in_environment(monkeypatch: pytest.MonkeyPatch) -> No
 
 
 @pytest.fixture
-def restore_root_level() -> Iterator[None]:
-    root = logging.getLogger()
-    level = root.level
-    yield
-    root.setLevel(level)
+def rich_handler() -> None:
+    """Sets up logging beforehand, so the command only changes the level and keeps caplog."""
+    logging.getLogger().addHandler(RichHandler())
 
 
 def _debug_records(
@@ -309,7 +307,7 @@ def _debug_records(
     return [r for r in caplog.records if r.levelno == logging.DEBUG]
 
 
-@pytest.mark.usefixtures("restore_root_level")
+@pytest.mark.usefixtures("rich_handler")
 def test_log_level_option_shows_debug(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -318,7 +316,7 @@ def test_log_level_option_shows_debug(
     assert record.getMessage() == "loading the config"
 
 
-@pytest.mark.usefixtures("restore_root_level")
+@pytest.mark.usefixtures("rich_handler")
 def test_no_debug_by_default(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -326,7 +324,7 @@ def test_no_debug_by_default(
     assert _debug_records(monkeypatch, caplog, []) == []
 
 
-@pytest.mark.usefixtures("restore_root_level")
+@pytest.mark.usefixtures("rich_handler")
 def test_log_level_option_beats_environment(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -334,7 +332,7 @@ def test_log_level_option_beats_environment(
     assert len(_debug_records(monkeypatch, caplog, ["--log-level", "DEBUG"])) == 1
 
 
-@pytest.mark.usefixtures("restore_root_level")
+@pytest.mark.usefixtures("rich_handler")
 def test_environment_level_without_option(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
