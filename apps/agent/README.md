@@ -1,6 +1,6 @@
 # Outreel Agent
 
-The outreach pipeline. **The lead store, CSV import, website enrichment, lead rules, scoring, sample videos, intro drafts, the review queue, message files for sending by hand, recorded outcomes, reply triage and funnel numbers run today.** Leads are imported from a CSV file into a SQLite lead store with an append-only state history; listing and inspecting them works from the command line, and an intro can be drafted for a lead and approved, edited or rejected. Email addresses and domains that must never be contacted go on a suppression list. Outreel sends nothing itself: you send approved messages from your mail client, record the outcome and paste replies to have them sorted. The design is in [meta/02-architecture/agent-pipeline.md](../../meta/02-architecture/agent-pipeline.md) and the requirements are FR-A1…A10 in [meta/01-product/requirements.md](../../meta/01-product/requirements.md).
+The outreach pipeline. **The lead store, CSV import, website enrichment, lead rules, scoring, sample videos, intro drafts, the review queue, message files for sending by hand, recorded outcomes, reply triage, the to-do list, funnel numbers, LLM cost per lead, store backups and the prompt evaluation set run today.** Leads are imported from a CSV file into a SQLite lead store with an append-only state history; listing and inspecting them works from the command line, and an intro can be drafted for a lead and approved, edited or rejected. Email addresses and domains that must never be contacted go on a suppression list. Outreel sends nothing itself: you send approved messages from your mail client, record the outcome and paste replies to have them sorted. The design is in [meta/02-architecture/agent-pipeline.md](../../meta/02-architecture/agent-pipeline.md) and the requirements are FR-A1…A10 in [meta/01-product/requirements.md](../../meta/01-product/requirements.md).
 
 ## Lead store and CSV import
 
@@ -15,7 +15,7 @@ uv run outreel-agent leads set-email 3 info@shop.example         # set or correc
 uv run outreel-agent leads reopen 3 --reason "address found"     # skipped -> new or enriched again
 uv run outreel-agent leads export leads-out.csv     # every lead with state and score, for a spreadsheet
 uv run outreel-agent --db other.db leads list      # another store (or set OUTREEL_AGENT_DB)
-uv run outreel-agent --version                     # prints e.g. "outreel-agent 0.5.0" and exits
+uv run outreel-agent --version                     # prints e.g. "outreel-agent 0.6.0" and exits
 ```
 
 - **CSV format:** a header row with `name` and `website`; `email` and `niche` are optional. Header names ignore case and spaces; a UTF-8 byte order mark (Excel) is fine. Cells may be separated by commas, semicolons or tabs (as Excel saves in locales with a decimal comma, or as tab-separated text); the delimiter is detected from the first 8 KB of the file, and commas are assumed when it cannot be told. Other columns are not stored (a warning names them).

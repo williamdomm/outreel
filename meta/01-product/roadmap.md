@@ -35,6 +35,13 @@ Ordered by what most improves the chance of landing the first paying clients.
 - **Studio**: client footage in scenes (FR-S11), cover image (FR-S21), brand logo (FR-S22), platform presets (FR-S23), music from a folder (FR-S8)
 - **All packages**: JSON log lines (`OUTREEL_LOG_FORMAT=json`, NFR-8), a test that keeps `.env.example` complete (NFR-18), a cost ledger that recovers from a line cut short by a crash
 
+## Done: 0.6.0 (2026-12-23)
+
+- **Agent, daily work**: `todo` lists what waits for the operator; `leads set-email` and `leads reopen` correct a lead by hand (FR-A9); `leads import --map` reads exports with other headers (FR-A1); `backup` copies the store; intros use the website's description and products (FR-A6); `leads show` and `stats` report the LLM cost per lead (NFR-1)
+- **Studio**: even loudness (FR-S24), HDR clips converted to SDR (FR-S25), `preview` of every scene in one picture (FR-S26), optional AI label (FR-S27), music in `batch` (FR-S8), `--no-logo` (FR-S22)
+- **LLM gateway and prompts**: a time limit per request (FR-L10); a prompt evaluation set, `outreel-agent eval` (FR-L11), not yet run against real models
+- **All packages**: tests run in parallel (NFR-14); fixes for international domains, opt-out phrases, untrusted website text and renders over source files
+
 ## Next: "demo in every first message"
 
 1. **Hook variants, rendering** (FR-S9, FR-S19): one product, several hooks, doubling as an A/B-testing offer. Scripts are done (0.2.0); done (0.3.0): `outreel-studio batch <folder>` renders every variant (and every product) in one command.

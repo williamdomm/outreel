@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | System | Outreel |
-| Version | 0.5.0 (studio, LLM gateway and agent implemented; the operator sends messages by hand) |
+| Version | 0.6.0 (studio, LLM gateway and agent implemented; the operator sends messages by hand) |
 | Updated | December 2026 |
 
 ## 1. Purpose and scope
@@ -111,8 +111,8 @@ flowchart LR
 | Block | Responsibility | Modules | Depends on |
 |---|---|---|---|
 | **outreel-llm** | Load config, route a task to a model chain, call providers, validate structured output, record usage | `config` · `settings` · `models` · `gateway` · `ledger` · `log` · `cli` ([details](llm-gateway.md)) | Pydantic AI (`pydantic-ai-slim[anthropic,openai]`), Pydantic, pydantic-settings, python-dotenv, Rich, Typer |
-| **outreel-studio** | Brief → script → audio → clips → subtitles → MP4 | `models` · `settings` · `webpage` · `robots` · `briefgen` · `scriptgen` · `tts` · `voicecache` · `visuals` · `subtitles` · `ffmpeg` · `render` · `cli` ([details](studio-pipeline.md)) | outreel-llm, Pydantic, pydantic-settings, `edge-tts`, platformdirs, Pillow, `imageio-ffmpeg`, httpx2, Beautiful Soup, Typer |
-| **outreel-agent** | Lead lifecycle from import to reply. Implemented: CSV import into a SQLite lead store with append-only state history, website enrichment, lead rules, scoring (`lead_score`), sample videos rendered with the studio, intro drafts (`outreach_message`, Jinja2 template), the review queue, `.eml` files of approved messages, recorded outcomes and triage of pasted replies (`reply_triage`); sending from outreel is planned | `leads` · `store` · `importer` · `enrich` · `qualify` · `score` · `demo` · `drafts` · `outbox` · `triage` · `todo` · `stats` · `exporter` · `backup` · `costs` · `settings` · `cli` ([design](agent-pipeline.md)) | outreel-llm, outreel-studio, SQLAlchemy 2 (SQLite), Pydantic, pydantic-settings, email-validator, httpx2, Jinja2, Click (`click.edit`), Rich, Typer |
+| **outreel-studio** | Brief → script → audio → clips → subtitles → MP4 | `models` · `settings` · `webpage` · `robots` · `briefgen` · `scriptgen` · `tts` · `voicecache` · `voices` · `images` · `footage` · `visuals` · `layout` · `logo` · `disclosure` · `music` · `loudness` · `subtitles` · `ffmpeg` · `render` · `preview` · `batch` · `platforms` · `plan` · `cli` ([details](studio-pipeline.md)) | outreel-llm, Pydantic, pydantic-settings, `edge-tts`, platformdirs, Pillow, `imageio-ffmpeg`, httpx2, Beautiful Soup, Typer |
+| **outreel-agent** | Lead lifecycle from import to reply. Implemented: CSV import into a SQLite lead store with append-only state history, website enrichment, lead rules, scoring (`lead_score`), sample videos rendered with the studio, intro drafts (`outreach_message`, Jinja2 template), the review queue, `.eml` files of approved messages, recorded outcomes and triage of pasted replies (`reply_triage`); sending from outreel is planned | `leads` · `store` · `importer` · `enrich` · `qualify` · `score` · `demo` · `drafts` · `outbox` · `triage` · `todo` · `stats` · `exporter` · `backup` · `costs` · `evals` · `settings` · `cli` ([design](agent-pipeline.md)) | outreel-llm, outreel-studio, SQLAlchemy 2 (SQLite), Pydantic, pydantic-settings, email-validator, httpx2, Jinja2, Click (`click.edit`), Rich, Typer |
 
 Dependency rule: `agent → studio → llm`. Lower layers never import higher ones. Only `outreel-llm` talks to LLM providers.
 

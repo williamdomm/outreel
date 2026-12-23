@@ -130,11 +130,11 @@ outreel/
 │   ├── src/outreel_llm/         config · settings · models · gateway · ledger · log · cli
 │   └── tests/                   TestModel / FunctionModel tests, no network or keys
 ├── apps/studio/                 outreel-studio: brief + photos → 9:16 video
-│   ├── src/outreel_studio/      models · webpage · robots · briefgen · scriptgen · tts · visuals · subtitles · ffmpeg · render · preview · plan · voices · cli
+│   ├── src/outreel_studio/      models · webpage · robots · briefgen · scriptgen · tts · visuals · logo · disclosure · music · loudness · subtitles · ffmpeg · render · preview · batch · plan · voices · cli
 │   ├── tests/                   models, subtitles, frames, script generation, CLI
 │   └── examples/demo/           sample brief, script and image generator
 ├── apps/agent/                  outreel-agent: outreach pipeline (from CSV import to sorted reply; sending is by hand)
-│   ├── src/outreel_agent/       leads · store · importer · enrich · qualify · score · demo · drafts · outbox · triage · todo · stats · exporter · backup · costs · settings · cli
+│   ├── src/outreel_agent/       leads · store · importer · enrich · qualify · score · demo · drafts · outbox · triage · todo · stats · exporter · backup · costs · evals · settings · cli
 │   └── tests/                   tmp SQLite store, CSV import, CLI
 ├── meta/                        product, requirements, architecture (SAD), design, ADRs
 ├── .github/                     CI workflow, Dependabot, issue and PR templates, CODEOWNERS
@@ -213,6 +213,7 @@ Why these: [ADR-0008](meta/adr/0008-pydantic-ai-gateway.md) (Pydantic AI gateway
 - [x] Render every hook variant (and every product) in one command (`outreel-studio batch`)
 - [x] Brief from a public product URL or pasted text (`outreel-studio brief`)
 - [x] Client footage in scenes, brand logo, cover image, platform presets (`--platform`) and music from a folder
+- [x] Even loudness, HDR clips converted to SDR, one-picture scene preview (`outreel-studio preview`) and an optional AI label (`--ai-label`)
 - [x] Agent: lead store with state history and CSV import (`outreel-agent leads`)
 - [x] Agent: intro drafting and review queue (`outreel-agent draft | review | approve | reject | edit`)
 - [x] Agent: suppression list (`outreel-agent unsubscribe`, `suppressions list`)
@@ -222,6 +223,7 @@ Why these: [ADR-0008](meta/adr/0008-pydantic-ai-gateway.md) (Pydantic AI gateway
 - [ ] Agent: rate-limited email with unsubscribe
 - [x] Agent: triage of pasted replies (`outreel-agent triage`)
 - [x] Agent: to-do list, funnel numbers and CSV export (`outreel-agent todo`, `stats`, `leads export`)
+- [x] Agent: lead corrections, store backup and LLM cost per lead (`leads set-email`, `leads reopen`, `backup`, `stats`)
 - [x] Prompt evaluation set (`outreel-agent eval --yes`, real billed calls)
 - [ ] Web UI
 - [x] Subtitle fonts on macOS, Linux and Windows (`OUTREEL_FONTS_DIR`, `OUTREEL_SUBTITLE_FONT`)

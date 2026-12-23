@@ -1,6 +1,6 @@
 [project]
 name = "outreel-llm"
-version = "0.5.0"
+version = "0.6.0"
 description = "One interface over several LLM providers (Anthropic, OpenRouter, any OpenAI-compatible API), built on Pydantic AI, with per-task routing, fallbacks, validated structured output and a cost ledger."
 requires-python = ">=3.11"
 license = "MIT"

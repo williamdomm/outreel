@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-23
+
 ### Added
 
 - `outreel-llm`: a time limit for each request to a model (FR-L10), `[timeouts] request_seconds` in `config/llm.toml` (default 180, also for files without the table) with overrides per route in `[timeouts.tasks]`. A provider that hangs no longer blocks a command for up to 30 minutes: the next model on the route is tried. `outreel-llm check` shows the limits.
@@ -163,7 +165,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - First version of the uv workspace: `outreel-llm` (one call interface for every task, per-task routes with fallbacks across providers, a JSONL cost ledger and the `outreel-llm check` / `usage` commands), `outreel-studio` (product brief to script, Edge TTS voiceover, word-by-word subtitles and a 1080×1920 H.264/AAC video with the bundled ffmpeg; `script`, `render` and `make` commands) and a README-only `apps/agent` skeleton.
 
-[Unreleased]: https://github.com/williamdomm/outreel/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/williamdomm/outreel/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/williamdomm/outreel/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/williamdomm/outreel/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/williamdomm/outreel/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/williamdomm/outreel/compare/v0.2.0...v0.3.0

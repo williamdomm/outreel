@@ -1,6 +1,6 @@
 # Agent pipeline (`apps/agent`): design
 
-Status (0.5.0): implemented are the lead store and CSV import (FR-A1, FR-A9 store and history), website enrichment (FR-A2), the lead rules (FR-A3), scoring (FR-A4), demos (FR-A5), intro drafting (FR-A6), the review queue (FR-A7), message files for sending by hand (part of FR-A8), recording what happened then (FR-A9) and sorting pasted replies (FR-A10). Not implemented: sending from outreel. Requirements FR-A1…A10.
+Status (0.6.0): implemented are the lead store and CSV import (FR-A1, FR-A9 store, history, to-do list and backup), website enrichment (FR-A2), the lead rules (FR-A3), scoring (FR-A4), demos (FR-A5), intro drafting (FR-A6), the review queue (FR-A7), message files for sending by hand (part of FR-A8), recording what happened then (FR-A9) and sorting pasted replies (FR-A10). Not implemented: sending from outreel. Requirements FR-A1…A10.
 
 ## Shape: a pipeline, not a free-roaming agent
 
