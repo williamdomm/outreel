@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `--no-logo` on `outreel-studio render`, `make` and `batch` leaves out the logo a brief names for one run (FR-S22); together with `--logo` it is a usage error.
 - `outreel-studio` brings the sound of every video to about -14 LUFS with limited peaks, so videos with different voices and music are equally loud (FR-S24). The sound is now 48 kHz stereo. `batch` keeps finished videos; use `--force` to level them too.
 - Client clips in HDR (HLG or PQ, as phones record) are converted to SDR in the scene, its backdrop and the cover instead of looking washed out (FR-S25). SDR clips render as before.
+- `outreel-studio preview <product.json> <script.json> [-o file]` writes one JPG with the frame, headline and logo of every scene at the chosen aspect or platform, without a voiceover or a render (FR-S26). It never overwrites a source file.
 
 ### Changed
 

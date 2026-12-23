@@ -5,11 +5,12 @@ from __future__ import annotations
 import logging
 import shutil
 from collections.abc import Iterable
+from dataclasses import dataclass
 from pathlib import Path
 
 from . import ffmpeg, loudness, subtitles, tts, visuals
 from .footage import check_media, is_clip, tone_map
-from .layout import Aspect, layout_for
+from .layout import Aspect, Layout, layout_for
 from .logo import Logo, PlacedLogo, place_logo
 from .models import Script
 from .music import fingerprint as music_fingerprint
@@ -55,7 +56,7 @@ def _work_path(out: Path) -> Path:
     return out.with_suffix("").with_name(out.stem + "_work")
 
 
-def _same_file(a: Path, b: Path) -> bool:
+def same_file(a: Path, b: Path) -> bool:
     """Whether two paths name one existing file, also through links or other letter case."""
     try:
         return a.samefile(b)
@@ -77,8 +78,8 @@ def check_output(out: Path, sources: Iterable[Path]) -> None:
     written = (out, cover_path(out), _part_path(out))
     work = _work_path(out)
     for source in sources:
-        if any(_same_file(source, path) for path in written) or any(
-            _same_file(parent, work) for parent in source.absolute().parents
+        if any(same_file(source, path) for path in written) or any(
+            same_file(parent, work) for parent in source.absolute().parents
         ):
             raise ValueError(
                 f"rendering {out} would overwrite its own source {source}; rename the source "
@@ -105,7 +106,7 @@ def video_comment(logo: Logo | None = None, music: Path | None = None) -> str | 
     return " ".join(parts) or None
 
 
-def _burn_filter(ass: str, fonts_dir: Path, logo: PlacedLogo | None) -> str:
+def burn_filter(ass: str, fonts_dir: Path, logo: PlacedLogo | None) -> str:
     """The ffmpeg video filter that draws the logo and an ASS file on the picture.
 
     Args:
@@ -117,6 +118,49 @@ def _burn_filter(ass: str, fonts_dir: Path, logo: PlacedLogo | None) -> str:
     if logo is None:
         return text
     return f"null[v];movie={logo.file.name}[logo];[v][logo]overlay={logo.x}:{logo.y},{text}"
+
+
+@dataclass(frozen=True)
+class SceneFrame:
+    """The still frame of one product image.
+
+    Attributes:
+        path: The composed JPEG, without text or logo.
+        box: Where the product sits on it.
+        tone_map: Filters that convert an HDR clip to SDR; ``""`` for a photo or SDR clip.
+    """
+
+    path: Path
+    box: visuals.Box
+    tone_map: str = ""
+
+
+def compose_frames(
+    script: Script, images: list[Path], layout: Layout, work: Path
+) -> dict[int, SceneFrame]:
+    """Composes the frame of every image the script uses.
+
+    Args:
+        script: The script.
+        images: Product photos and clips, by index.
+        layout: Frame geometry.
+        work: Folder for the frames.
+
+    Returns:
+        The frames by image index.
+
+    Raises:
+        RuntimeError: ffmpeg could not take a still from a clip.
+    """
+    frames: dict[int, SceneFrame] = {}
+    for idx in sorted({s.image for s in script.scenes}):
+        path, photo, to_sdr = work / f"frame_{idx:02d}.jpg", images[idx], ""
+        if is_clip(photo):
+            to_sdr = tone_map(photo)
+            photo = work / f"still_{idx:02d}.png"
+            visuals.extract_still(images[idx], photo, to_sdr)
+        frames[idx] = SceneFrame(path, visuals.compose_frame(photo, path, layout), to_sdr)
+    return frames
 
 
 def render(
@@ -187,30 +231,21 @@ def render(
         )
 
         logger.info("2/4 Product clips…")
-        frames: dict[int, Path] = {}
-        boxes: dict[int, visuals.Box] = {}
-        tone_maps: dict[int, str] = {}
-        for idx in sorted({s.image for s in script.scenes}):
-            frames[idx] = work / f"frame_{idx:02d}.jpg"
-            photo = images[idx]
-            if is_clip(photo):
-                photo = work / f"still_{idx:02d}.png"
-                tone_maps[idx] = tone_map(images[idx])
-                visuals.extract_still(images[idx], photo, tone_maps[idx])
-            boxes[idx] = visuals.compose_frame(photo, frames[idx], layout)
-
+        frames = compose_frames(script, images, layout, work)
         clip_list = work / "clips.txt"
         with clip_list.open("w") as f:
             for i, (scene, audio) in enumerate(zip(script.scenes, scene_audio, strict=True)):
                 clip = work / f"clip_{i:02d}.mp4"
                 source, frame = images[scene.image], frames[scene.image]
                 if is_clip(source):
-                    box = boxes[scene.image]
-                    to_sdr = tone_maps[scene.image]
-                    visuals.make_footage_clip(source, frame, box, audio.duration, clip, to_sdr)
+                    visuals.make_footage_clip(
+                        source, frame.path, frame.box, audio.duration, clip, frame.tone_map
+                    )
                 else:
                     zoom_in = i % 2 == 0
-                    visuals.make_clip(frame, audio.duration, clip, zoom_in=zoom_in, layout=layout)
+                    visuals.make_clip(
+                        frame.path, audio.duration, clip, zoom_in=zoom_in, layout=layout
+                    )
                 f.write(f"file '{clip.name}'\n")
 
         logger.info("3/4 Subtitles…")
@@ -222,8 +257,8 @@ def render(
         cover = work / "cover.jpg"
         subtitles.write_cover_ass(headlines[0], work / "cover.ass", settings.subtitle_font, layout)
         visuals.make_cover(
-            frames[script.scenes[0].image],
-            _burn_filter("cover.ass", fonts_dir, placed),
+            frames[script.scenes[0].image].path,
+            burn_filter("cover.ass", fonts_dir, placed),
             cover,
             cwd=work,
         )
@@ -243,7 +278,7 @@ def render(
             args += ["-metadata", f"comment={comment}"]
         args += [
             "-vf",
-            f"{_burn_filter('subs.ass', fonts_dir, placed)},format=yuv420p",
+            f"{burn_filter('subs.ass', fonts_dir, placed)},format=yuv420p",
             "-c:v",
             "libx264",
             "-preset",

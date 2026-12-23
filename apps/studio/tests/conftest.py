@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from PIL import Image
+from PIL import Image, ImageFont
 from pydantic_ai.messages import ModelMessage, ModelResponse, ToolCallPart
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 
@@ -91,6 +91,22 @@ def write_hdr_clip() -> Callable[..., Path]:
         return path
 
     return write
+
+
+@pytest.fixture
+def aileron(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
+    """Makes the font bundled with Pillow the subtitle font, for tests that look at text.
+
+    A CI machine may have no fonts at all, and libass then draws nothing.
+    """
+    font = ImageFont.load_default(20)
+    assert isinstance(font, ImageFont.FreeTypeFont)
+    folder = tmp_path / "fonts"
+    folder.mkdir()
+    (folder / "aileron.ttf").write_bytes(font.font_bytes)
+    monkeypatch.setenv("OUTREEL_FONTS_DIR", str(folder))
+    monkeypatch.setenv("OUTREEL_SUBTITLE_FONT", "Aileron")
+    return folder
 
 
 REPO_CONFIG = Path(__file__).resolve().parents[3] / "config" / "llm.toml"

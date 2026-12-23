@@ -33,6 +33,7 @@ Status: ✅ done · 🚧 in progress · ⏳ planned. Priority: **M** must · **S
 | FR-S23 | Platform presets: `--platform tiktok\|reels\|shorts\|feed\|youtube` on `render`, `make` and `batch` picks the aspect ratio (`--aspect` wins) and warns when the video, or the `--dry-run` estimate, is longer than the preset's limit. The limits are editable working defaults in one table, not verified platform rules | S | ✅ |
 | FR-S24 | Even loudness: the voice, with or without music, is brought to about -14 LUFS integrated (EBU R128, measured with ffmpeg's `loudnorm`) by one constant gain, with peaks limited to -1.5 dBTP before AAC encoding, so videos from different voices and tracks are equally loud; timing and subtitles are not affected. The target is one constant (`loudness.TARGET_LUFS`), a working default and not a verified platform rule | S | ✅ |
 | FR-S25 | Client clips in HDR (HLG or PQ, as phones record) are converted to SDR BT.709 in the scene, the still behind it and the cover, keeping mid-tones and compressing highlights; if the bundled ffmpeg lacks the `zscale` or `tonemap` filter, a warning is logged and the clip is used as it is. SDR clips are not touched | S | ✅ |
+| FR-S26 | Scene preview: `preview <product.json> <script.json> [-o file]` writes one JPG contact sheet with the frame of every scene in the video's layout, with its headline and the logo and without subtitles, at the chosen `--aspect` or `--platform`; no TTS, network or full render; same input checks as `render`, and a source file is never overwritten | S | ✅ |
 
 ### LLM gateway
 

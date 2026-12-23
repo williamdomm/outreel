@@ -1,4 +1,4 @@
-"""Command line: ``outreel-studio brief | script | render | batch | make | voices``.
+"""Command line: ``outreel-studio brief | script | preview | render | batch | make | voices``.
 
 Result paths go to stdout; progress and diagnostics are log records on stderr.
 """
@@ -34,6 +34,7 @@ from .models import Product, Script
 from .music import MusicError, check_music, pick_music
 from .plan import plan_scenes
 from .platforms import Platform, length_warning, pick_aspect
+from .preview import check_preview_output, preview
 from .render import check_output, cover_path, render, srt_path
 from .scriptgen import MAX_VARIANTS, generate_script, generate_variants
 from .voices import Gender, VoiceListError, fetch_voices, filter_voices
@@ -263,6 +264,20 @@ def _load_product(brief: Path) -> tuple[Product, list[Path]]:
     for warning in warnings:
         logger.warning(warning)
     return product, paths
+
+
+def _load_script(path: Path) -> Script:
+    """Loads ``script.json``.
+
+    Raises:
+        typer.Exit: The file is missing or invalid (status 1).
+    """
+    try:
+        return Script.load(path)
+    except UnicodeDecodeError as e:
+        raise _fail(_not_utf8(path)) from e
+    except (OSError, ValidationError) as e:
+        raise _fail(f"Invalid script {path}:\n{e}") from e
 
 
 def _find_logo(product: Product, brief: Path, options: LogoOptions) -> Logo | None:
@@ -700,6 +715,43 @@ def script(
         _write_variants(product, variants, out or brief.parent)
 
 
+@app.command("preview")
+def preview_cmd(
+    brief: BriefArg,
+    script: Annotated[Path, typer.Argument(help="script.json", show_default=False)],
+    out: Annotated[
+        Path | None,
+        typer.Option("-o", "--out", help="preview.jpg (default: next to the brief)."),
+    ] = None,
+    aspect: AspectOpt = None,
+    platform: PlatformOpt = None,
+    logo: LogoOpt = None,
+    logo_corner: LogoCornerOpt = None,
+    logo_opacity: LogoOpacityOpt = None,
+    no_logo: NoLogoOpt = False,
+) -> None:
+    """Write one JPG with the frame of every scene, for a quick review.
+
+    Each frame has its headline and the logo, as in the video; subtitles are left out. No
+    voiceover or video is made and no network is needed.
+    """
+    options = _logo_options(logo, logo_corner, logo_opacity, no_logo)
+    if out is not None and out.suffix and out.suffix.lower() not in (".jpg", ".jpeg"):
+        raise _fail(f"-o {out}: the preview is always a JPG; use a .jpg name or none.")
+    product, images = _load_product(brief)
+    brand = _load_logo(product, brief, options)
+    loaded = _load_script(script)
+    sheet = out or brief.with_name("preview.jpg")
+    try:
+        check_preview_output(sheet, [brief, script])
+        preview(loaded, images, sheet, aspect=pick_aspect(aspect, platform), logo=brand)
+    except ValueError as e:
+        raise _fail(str(e)) from e
+    except RuntimeError as e:
+        raise _fail(f"Preview failed: {_reason(e)}") from e
+    typer.echo(f"Preview: {sheet}")
+
+
 @app.command("render")
 def render_cmd(
     brief: BriefArg,
@@ -744,13 +796,7 @@ def render_cmd(
     track = _load_music(music, product)
     video = out or brief.with_name("video.mp4")
     _check_sources(video, images, track, brand)
-    try:
-        loaded = Script.load(script)
-    except UnicodeDecodeError as e:
-        raise _fail(_not_utf8(script)) from e
-    except (OSError, ValidationError) as e:
-        raise _fail(f"Invalid script {script}:\n{e}") from e
-    loaded = _override_voice(loaded, voice, rate)
+    loaded = _override_voice(_load_script(script), voice, rate)
     if dry_run:
         _show_plan(loaded, images, pick_aspect(aspect, platform), platform)
         return

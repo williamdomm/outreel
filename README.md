@@ -60,6 +60,7 @@ uv run outreel-llm ping       # one tiny real (billed) request: which model answ
 uv run outreel-studio brief https://shop.example/product -o products/bottle   # drafts product.json + photos from a public page
 uv run outreel-studio script apps/studio/examples/demo/product.json   # writes script.json for you to review
 uv run outreel-studio script apps/studio/examples/demo/product.json --variants 3   # or script.v1..v3.json, three different hooks
+uv run outreel-studio preview apps/studio/examples/demo/product.json apps/studio/examples/demo/script.json   # one picture of every scene, no render
 uv run outreel-studio batch products --jobs 2   # renders every script under products/ that changed since its video
 ```
 
@@ -129,7 +130,7 @@ outreel/
 │   ├── src/outreel_llm/         config · settings · models · gateway · ledger · log · cli
 │   └── tests/                   TestModel / FunctionModel tests, no network or keys
 ├── apps/studio/                 outreel-studio: brief + photos → 9:16 video
-│   ├── src/outreel_studio/      models · webpage · robots · briefgen · scriptgen · tts · visuals · subtitles · ffmpeg · render · plan · voices · cli
+│   ├── src/outreel_studio/      models · webpage · robots · briefgen · scriptgen · tts · visuals · subtitles · ffmpeg · render · preview · plan · voices · cli
 │   ├── tests/                   models, subtitles, frames, script generation, CLI
 │   └── examples/demo/           sample brief, script and image generator
 ├── apps/agent/                  outreel-agent: outreach pipeline (from CSV import to sorted reply; sending is by hand)
