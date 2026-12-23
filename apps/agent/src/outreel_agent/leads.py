@@ -14,7 +14,15 @@ from enum import StrEnum
 from urllib.parse import urlsplit
 
 import idna
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    EmailStr,
+    Field,
+    TypeAdapter,
+    ValidationError,
+    field_validator,
+)
 
 
 class LeadState(StrEnum):
@@ -55,8 +63,41 @@ TRANSITIONS: dict[LeadState, frozenset[LeadState]] = {
 ``new -> drafted`` lets the operator draft an intro for a lead picked by hand, without the
 enrich, filter, score and demo stages; a demo made by hand can be attached to the draft.
 ``approved -> unsubscribed`` takes an approved, not yet sent lead out of the send queue when
-its address or domain is put on the suppression list.
+its address or domain is put on the suppression list. ``skipped`` has no way on in the pipeline;
+only the operator can take a lead back out of it (`outreel_agent.store.LeadStore.reopen`).
 """
+
+EMAIL_STATES = frozenset(
+    {
+        LeadState.NEW,
+        LeadState.ENRICHED,
+        LeadState.SKIPPED,
+        LeadState.QUALIFIED,
+        LeadState.DEMOED,
+        LeadState.DRAFTED,
+        LeadState.APPROVED,
+    }
+)
+"""States in which a lead's email address may be changed: nobody was written to yet.
+
+After sending it stays as it was, so that an opt-out from the address still finds its lead.
+"""
+
+_EMAIL: TypeAdapter[str] = TypeAdapter(EmailStr)
+
+
+def parse_email(value: str) -> str:
+    """Checks an email address as the importer does (syntax only, no lookup).
+
+    Raises:
+        ValueError: It is not an email address; the message is one line.
+    """
+    try:
+        return _EMAIL.validate_python(value.strip())
+    except ValidationError as exc:
+        reason = exc.errors()[0]["msg"].removeprefix("value is not a valid email address: ")
+        raise ValueError(f"{value.strip()!r} is not an email address: {reason}") from exc
+
 
 _SPACES = re.compile(r"[^\S\n\r\v\f\x1c-\x1e\x85\u2028\u2029]+")
 """A run of whitespace that does not break a line (spaces, tabs, non-breaking spaces)."""

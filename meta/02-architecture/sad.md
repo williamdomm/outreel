@@ -174,7 +174,7 @@ sequenceDiagram
     T->>Op: buying signals escalated
 ```
 
-Lead states: `new → enriched → qualified → demoed → drafted → approved → sent → replied → won | lost | unsubscribed`, with `rejected` and `skipped` as exits. `outreel-agent draft` may also move a lead picked by hand straight from `new` to `drafted`. An `approved` lead whose address or domain is suppressed before sending moves to `unsubscribed`.
+Lead states: `new → enriched → qualified → demoed → drafted → approved → sent → replied → won | lost | unsubscribed`, with `rejected` and `skipped` as exits. `outreel-agent draft` may also move a lead picked by hand straight from `new` to `drafted`. The operator can reopen a `skipped` lead (`leads reopen`). An `approved` lead whose address or domain is suppressed before sending moves to `unsubscribed`.
 
 ### 5.3 Provider failure
 

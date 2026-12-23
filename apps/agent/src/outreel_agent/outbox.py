@@ -12,10 +12,11 @@ import logging
 import mimetypes
 import unicodedata
 from datetime import UTC, datetime
+from email import message_from_bytes
 from email.headerregistry import Address
 from email.message import EmailMessage
 from email.policy import EmailPolicy
-from email.utils import make_msgid
+from email.utils import make_msgid, parseaddr
 from pathlib import Path
 from urllib.parse import quote
 
@@ -191,6 +192,24 @@ def _attach(message: EmailMessage, demo: Path) -> None:
 def file_name(lead: LeadRecord) -> str:
     """Name of a lead's message file, e.g. ``lead-3-shop.example.eml``."""
     return f"lead-{lead.id}-{lead.domain}.eml"
+
+
+def addressed_elsewhere(path: Path, lead: LeadRecord) -> bool:
+    """Whether a message file names a recipient that is not the lead's email address now.
+
+    A file without a readable ``To`` header does not count.
+
+    Raises:
+        OSError: The file cannot be read.
+    """
+    to = message_from_bytes(path.read_bytes())["To"]
+    if to is None or lead.email is None:
+        return False
+    try:
+        wanted = ascii_address(lead.email)
+    except ValueError:
+        return False
+    return parseaddr(str(to))[1].casefold() != wanted.casefold()
 
 
 def write_message(message: EmailMessage, path: Path) -> None:

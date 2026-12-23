@@ -47,8 +47,9 @@ def funnel(
 ) -> dict[LeadState, StateStats]:
     """Counts, per state, the leads that entered it and how they went on.
 
-    No lead enters a state twice (`TRANSITIONS` has no cycle), and a move out of a state is
-    counted with the entry into it, whenever it happened, so no share is above 100 %.
+    A lead counts once per state: one that was skipped and reopened entered the same state
+    twice, and its last entry says how it went on. A move out of a state is counted with the
+    entry into it, whenever it happened, so no share is above 100 %.
 
     Args:
         histories: The history of each lead, oldest entry first.
@@ -59,14 +60,18 @@ def funnel(
     """
     stats = {state: StateStats(state) for state in LeadState}
     for history in histories:
-        for index, entry in enumerate(history):
-            if since is not None and entry.at.date() < since:
-                continue
-            row = stats[entry.to_state]
+        # An entry that keeps the state records another change, such as a new email address.
+        moves = [entry for entry in history if entry.from_state is not entry.to_state]
+        next_states: dict[LeadState, LeadState | None] = {}
+        for index, entry in enumerate(moves):
+            if since is None or entry.at.date() >= since:
+                after = moves[index + 1].to_state if index + 1 < len(moves) else None
+                next_states[entry.to_state] = after
+        for state, after in next_states.items():
+            row = stats[state]
             row.entered += 1
-            if index + 1 < len(history):
-                if history[index + 1].to_state in DROPPED:
-                    row.dropped += 1
-                else:
-                    row.moved_on += 1
+            if after in DROPPED:
+                row.dropped += 1
+            elif after is not None:
+                row.moved_on += 1
     return stats

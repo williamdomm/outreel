@@ -10,6 +10,8 @@ uv run outreel-agent leads list                    # table of every lead
 uv run outreel-agent leads list --state new        # only leads in one state
 uv run outreel-agent leads list --sort score        # best score first
 uv run outreel-agent leads show 3                  # one lead and its full state history
+uv run outreel-agent leads set-email 3 info@shop.example         # set or correct the address by hand
+uv run outreel-agent leads reopen 3 --reason "address found"     # skipped -> new or enriched again
 uv run outreel-agent leads export leads-out.csv     # every lead with state and score, for a spreadsheet
 uv run outreel-agent --db other.db leads list      # another store (or set OUTREEL_AGENT_DB)
 uv run outreel-agent --version                     # prints e.g. "outreel-agent 0.5.0" and exits
@@ -20,6 +22,7 @@ uv run outreel-agent --version                     # prints e.g. "outreel-agent 
 - **Suppressed** rows (email address, website domain or email domain on the suppression list, see below) are skipped and counted.
 - **Duplicates** are found by the website's domain (`https://www.Shop.example/about` = `shop.example`), against the store and earlier rows of the same file. **Invalid** rows (no name, a website without a domain name, a malformed email) are skipped; each skipped row is logged with its line number. Valid rows are added in one transaction.
 - **Store:** `data/agent.db` in the working directory by default (`--db` or `OUTREEL_AGENT_DB` to change), SQLite through the SQLAlchemy ORM ([ADR-0010](../../meta/adr/0010-sqlite-sqlalchemy-lead-store.md)). Every lead starts in `new`; each state change is appended to its history and never edited or deleted. Commands on the same store take turns (each transaction takes SQLite's write lock with `BEGIN IMMEDIATE`); one that waits more than 10 seconds exits 1 with `The lead store <path> is busy: …`.
+- **Corrections:** `set-email` works until the lead's message is sent. `reopen` takes back a `skipped` lead only; rejected, won, lost and unsubscribed leads stay as they are. Both are kept in the history and refused for a lead on the suppression list.
 - **Exit codes:** `0` success (also when some rows were skipped); `1` a CSV that cannot be read, is not UTF-8 or not valid CSV, or lacks a required column (nothing is imported), an import that loses a race with another command for one of its domains (nothing is imported; run it again), a busy store, or `leads show` with an unknown id; `2` usage errors, such as an unknown `--state`.
 
 ## Website enrichment
@@ -31,7 +34,7 @@ uv run outreel-agent enrich --all-new    # every new lead; ends with "Enriched 8
 
 - **What it reads:** the one page the lead was imported with, through the same guarded fetcher as `outreel-studio brief`, and only if the site's `robots.txt` allows it. No LLM is called.
 - **What it stores:** title, description, a text excerpt without email addresses, products from the page's structured data, photo URLs, and a business mailbox (`info@…` at the lead's domain or one named after the business; an address that looks like a person's is left out). The mailbox becomes the lead's email if it had none. `leads show` prints it.
-- **States:** `new` → `enriched`, or `skipped` with the reason (final). A site that cannot be reached now leaves the lead `new` and the command exits 1; run it again later, or add `--skip-unreachable`.
+- **States:** `new` → `enriched`, or `skipped` with the reason (undo with `leads reopen`). A site that cannot be reached now leaves the lead `new` and the command exits 1; run it again later, or add `--skip-unreachable`.
 
 ## Lead rules
 
@@ -40,7 +43,7 @@ uv run outreel-agent qualify --niche skincare --niche drinkware --dry-run   # on
 uv run outreel-agent qualify                                                # niches from OUTREEL_ALLOWED_NICHES, else any
 ```
 
-Each `enriched` lead moves to `qualified`, or to `skipped` with every reason in its history (final). It needs an allowed niche (when a list is given), an email address, no entry on the suppression list, and no other lead of the same business (same address, or a parent or sub domain) that is being worked on, was contacted or was rejected.
+Each `enriched` lead moves to `qualified`, or to `skipped` with every reason in its history (after a correction, `leads reopen` and qualify again). It needs an allowed niche (when a list is given), an email address, no entry on the suppression list, and no other lead of the same business (same address, or a parent or sub domain) that is being worked on, was contacted or was rejected.
 
 ## Scoring
 

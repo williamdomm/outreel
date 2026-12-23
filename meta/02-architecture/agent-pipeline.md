@@ -14,6 +14,8 @@ stateDiagram-v2
     new --> skipped: page refused, missing or not HTML
     enriched --> qualified: rules pass
     enriched --> skipped: rules fail
+    skipped --> new: leads reopen (by hand)
+    skipped --> enriched: leads reopen (by hand)
     qualified --> demoed: score + review script + render demo
     demoed --> drafted: draft intro
     drafted --> approved: operator approves/edits
@@ -60,6 +62,8 @@ Implemented in `outreel_agent.store` ([ADR-0010](../adr/0010-sqlite-sqlalchemy-l
 
 `state`, `from_state` and `to_state` hold the state names of the diagram above (`new`, `enriched`, `skipped`, `qualified`, `demoed`, `drafted`, `approved`, `rejected`, `sent`, `replied`, `won`, `lost`, `unsubscribed`), checked by a CHECK constraint. `LeadStore.transition` only allows the moves the diagram shows (`outreel_agent.leads.TRANSITIONS`) and writes the new current state and its history row in one transaction. Imported leads start in `new` with a history entry `imported from <file>`.
 
+**Corrections by hand.** `LeadStore.set_email` (`leads set-email`) changes the address until the message is sent; its history row keeps the state and names the old and new address. After sending the address is fixed, so an opt-out from it still finds the lead. `LeadStore.reopen` (`leads reopen --reason`) is the only way out of `skipped`: the lead returns to the state it was skipped from and `qualify` applies its rules again. Both refuse a suppressed lead, `set_email` with either address, so neither gets around an opt-out.
+
 Leads are identified by their website's domain: scheme, `www.`, port, path, query and letter case are dropped and international names converted to their ASCII form (IDNA 2008, so `straße.example` is not `strasse.example`; leads stored by 0.5.0 or older are corrected when the store is opened), so `https://www.Shop.example/about` and `shop.example` are the same lead. A website that is an IP address, a single label such as `localhost`, not `http`/`https`, or contains a user name or password is invalid. Optional emails are checked with `email-validator` (syntax only, no DNS lookup).
 
 **Locking.** Every store transaction, reads included, starts with `BEGIN IMMEDIATE` (SQLAlchemy's pysqlite recipe: the `sqlite3` driver's own `BEGIN` is turned off on connect and the `begin` event emits the statement), so it holds SQLite's write lock from its first read to its commit. Two `outreel-agent` commands on one file take turns: the second waits up to 10 seconds (`BUSY_TIMEOUT`, the driver's busy timeout) and then sees what the first committed, so an `approve` and a `reject` of the same draft decide it once and the other fails with `not pending`. A wait that times out raises `StoreBusyError`; a domain another command added between the duplicate check and the insert raises `DuplicateLeadError` (also when only the unique index catches it).
@@ -77,7 +81,7 @@ The text of replies is not stored.
 1. A suppressed lead is skipped without a request.
 2. The page is fetched with `outreel_studio.webpage` (public addresses only, size limits, no cookies). `outreel_studio.robots` checks every request, redirects included, against the host's `robots.txt` as in RFC 9309 (longest match, wildcards; no file means allowed, an unreadable one means not now).
 3. Stored are the title, meta description, the first 4,000 characters of text, JSON-LD products (name, description, brand, price, photos), photo URLs and a business mailbox. Control characters and email addresses are removed from the title, the texts and the product fields. Only a role mailbox at the lead's domain, or a mailbox that is the business name (alone or with a word such as `shop`, `official` or a role), is kept; other addresses may be a person's. The mailbox becomes the lead's email if it had none.
-4. The lead moves to `enriched`, or to `skipped` with the reason. `skipped` is final, so a site that cannot be reached now (DNS, connection, timeout, HTTP 429 or 5xx) leaves the lead `new`: being offline must not discard a list. `--skip-unreachable` skips those too.
+4. The lead moves to `enriched`, or to `skipped` with the reason. A `skipped` lead only comes back by hand (`leads reopen`), so a site that cannot be reached now (DNS, connection, timeout, HTTP 429 or 5xx) leaves the lead `new`: being offline must not discard a list. `--skip-unreachable` skips those too.
 
 ## Lead rules (FR-A3)
 
@@ -122,6 +126,7 @@ The operator then works through `outreel-agent review`, which prints every pendi
 - **Sender.** `From` is `OUTREEL_SENDER_NAME` and `OUTREEL_SENDER_EMAIL`. A draft that names another sender or postal address than the settings is refused.
 - **Opt-out.** `%UNSUBSCRIBE_URL%` becomes `reply "unsubscribe" or write to <sender email>`, and `List-Unsubscribe` holds a `mailto:` URL. There is no web link, so the operator must watch that mailbox and run `unsubscribe`. A mail client may drop the header when it sends the file; the line in the body stays.
 - **Suppression.** Checked again when exporting. A file written earlier whose lead has since been suppressed or left `approved` is named, with a request to delete it.
+- **Corrected address.** A file already written for another address of the lead is kept but named, with a request not to send it; `--force` writes it again.
 - **Header injection.** A line break or control character in a subject, name, address or attachment name refuses the message. The `To` header holds the address only.
 - **Opening a file.** `X-Unsent: 1` asks clients that know it (Outlook) to open the file as a draft; others may show it as a received message, to be resent or copied.
 
@@ -144,7 +149,7 @@ The operator checks, edits and sends every answer by hand. The reply and the ans
 
 ## Funnel numbers
 
-`outreel-agent stats [--since DATE]` is computed from `state_changes` alone (`outreel_agent.stats`). Each row takes the leads that entered a state in the period and follows them to their next state, whenever that happened. So a lead drafted straight from `new` distorts no row and no conversion is above 100 %, but recent leads that still wait lower it. The reply rate is the share of `sent` leads that moved to `replied`; an opt-out reply handled by `triage` moves `sent` to `unsubscribed` and counts as dropped, not as a reply.
+`outreel-agent stats [--since DATE]` is computed from `state_changes` alone (`outreel_agent.stats`). Each row takes the leads that entered a state in the period and follows them to their next state, whenever that happened. A lead counts once per state, with its last entry when it was reopened. So a lead drafted straight from `new` distorts no row and no conversion is above 100 %, but recent leads that still wait lower it. The reply rate is the share of `sent` leads that moved to `replied`; an opt-out reply handled by `triage` moves `sent` to `unsubscribed` and counts as dropped, not as a reply.
 
 ## Guardrails
 

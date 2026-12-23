@@ -3,9 +3,10 @@
 Seven tables:
 
 - ``leads``: one row per lead (public business contact data only) with its current state.
-- ``state_changes``: every state a lead has entered, with a UTC timestamp and a note. Rows
-  are only ever added; SQLite triggers abort any ``UPDATE`` or ``DELETE`` on this table, so
-  the history of each lead stays auditable (FR-A9).
+- ``state_changes``: every state a lead has entered, with a UTC timestamp and a note. A change
+  of the email address by hand is a row that leaves the state as it is. Rows are only ever
+  added; SQLite triggers abort any ``UPDATE`` or ``DELETE`` on this table, so the history of
+  each lead stays auditable (FR-A9).
 - ``drafts``: intro messages waiting for, or done with, review (FR-A6, FR-A7).
 - ``suppressions``: email addresses and domains that must never be contacted (FR-A3), for
   example after an unsubscribe request. A suppressed lead cannot be drafted or approved.
@@ -59,6 +60,7 @@ from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
 
 from .leads import (
+    EMAIL_STATES,
     TRANSITIONS,
     LeadInput,
     LeadState,
@@ -66,6 +68,7 @@ from .leads import (
     ascii_domain,
     legacy_domain,
     normalise_domain,
+    parse_email,
 )
 
 logger = logging.getLogger(__name__)
@@ -583,20 +586,27 @@ def _move(session: Session, row: Lead, to_state: LeadState, note: str | None) ->
     if to_state not in TRANSITIONS[from_state]:
         possible = ", ".join(sorted(state.value for state in TRANSITIONS[from_state]))
         options = f"possible: {possible}" if possible else f"{from_state.value} is final"
+        if from_state is LeadState.SKIPPED:
+            options = "only `leads reopen` takes a lead out of skipped"
         raise InvalidTransitionError(
             f"Lead {row.id} cannot move from {from_state.value} to {to_state.value} ({options})."
         )
+    _append(session, row, to_state, note)
+    return from_state
+
+
+def _append(session: Session, row: Lead, to_state: LeadState, note: str | None) -> None:
+    """Sets the state of ``row`` and appends the history entry, without checking the move."""
     session.add(
         StateChange(
             lead_id=row.id,
-            from_state=from_state,
+            from_state=row.state,
             to_state=to_state,
             at=_utcnow(),
             note=note[:MAX_NOTE] if note else note,
         )
     )
     row.state = to_state
-    return from_state
 
 
 def _log_move(lead_id: int, from_state: LeadState, to_state: LeadState, note: str | None) -> None:
@@ -897,6 +907,91 @@ class LeadStore:
             from_state = _move(session, row, to_state, note)
             record = LeadRecord.model_validate(row)
         _log_move(lead_id, from_state, to_state, note)
+        return record
+
+    def set_email(self, lead_id: int, email: str) -> LeadRecord:
+        """Sets or replaces a lead's email address by hand; its state stays.
+
+        The history gets an entry with the old and the new address. Nothing is written when
+        the lead has this address already.
+
+        Args:
+            lead_id: The lead, in one of `outreel_agent.leads.EMAIL_STATES`.
+            email: The public business address.
+
+        Returns:
+            The lead with its new address.
+
+        Raises:
+            ValueError: ``email`` is not an email address.
+            LeadNotFoundError: No lead has this id.
+            WrongStateError: The lead was written to, or has left the pipeline for good.
+            SuppressedLeadError: The lead is on the suppression list, with its old or its new
+                address; another address must not get around an opt-out.
+        """
+        address = parse_email(email)
+        with self._transaction() as session:
+            row = session.get(Lead, lead_id)
+            if row is None:
+                raise LeadNotFoundError(f"No lead with id {lead_id}.")
+            if row.state not in EMAIL_STATES:
+                raise WrongStateError(
+                    f"Lead {lead_id} is {row.state.value}; its email address can only be "
+                    "changed before a message was sent."
+                )
+            _refuse_suppressed(session, row)
+            if row.email == address:
+                return LeadRecord.model_validate(row)
+            note = f"email set by hand: {row.email or 'none'} -> {address}"
+            row.email = address
+            _refuse_suppressed(session, row)
+            _append(session, row, row.state, note)
+            record = LeadRecord.model_validate(row)
+        logger.info("Lead %d: email address set by hand", lead_id)
+        return record
+
+    def reopen(self, lead_id: int, reason: str) -> LeadRecord:
+        """Takes a skipped lead back to the state it was skipped from.
+
+        Args:
+            lead_id: The lead, in state ``skipped``.
+            reason: Why, kept in the lead's history.
+
+        Returns:
+            The lead, ``new`` or ``enriched`` again.
+
+        Raises:
+            ValueError: ``reason`` is blank.
+            LeadNotFoundError: No lead has this id.
+            WrongStateError: The lead is not ``skipped``; other final states stay final.
+            SuppressedLeadError: The lead is on the suppression list.
+        """
+        if not reason.strip():
+            raise ValueError("a reason is needed to reopen a lead")
+        note = f"reopened: {reason.strip()}"
+        with self._transaction() as session:
+            row = session.get(Lead, lead_id)
+            if row is None:
+                raise LeadNotFoundError(f"No lead with id {lead_id}.")
+            if row.state is not LeadState.SKIPPED:
+                raise WrongStateError(
+                    f"Lead {lead_id} is {row.state.value}; only skipped leads can be reopened."
+                )
+            _refuse_suppressed(session, row)
+            query = (
+                select(StateChange.from_state)
+                .where(
+                    StateChange.lead_id == lead_id,
+                    StateChange.to_state == LeadState.SKIPPED,
+                    StateChange.from_state != LeadState.SKIPPED,
+                )
+                .order_by(StateChange.id.desc())
+                .limit(1)
+            )
+            to_state = session.scalars(query).first() or LeadState.NEW
+            _append(session, row, to_state, note)
+            record = LeadRecord.model_validate(row)
+        _log_move(lead_id, LeadState.SKIPPED, to_state, note)
         return record
 
     def sent_today(self) -> int:

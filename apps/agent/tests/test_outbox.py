@@ -109,6 +109,19 @@ def test_existing_files_are_kept_unless_forced(store: LeadStore, tmp_path: Path)
     assert read(path)["To"] == "info@acme.example"
 
 
+def test_exported_file_for_a_corrected_address_is_named(store: LeadStore, tmp_path: Path) -> None:
+    out = tmp_path / "out"
+    approve(store, email="info@bücher.example")
+    _run(store, "export", str(out))
+    path = out / "lead-1-acme.example.eml"
+    assert "Do not send" not in _run(store, "export", str(out)).stdout
+    store.set_email(1, "sales@acme.example")
+    assert f"Do not send {path}: lead 1 has another" in _run(store, "export", str(out)).stdout
+    assert read(path)["To"] == "info@xn--bcher-kva.example"
+    _run(store, "export", "--force", str(out))
+    assert read(path)["To"] == "sales@acme.example"
+
+
 def test_only_approved_unsuppressed_leads_are_exported(store: LeadStore, tmp_path: Path) -> None:
     out = tmp_path / "out"
     for name in ("acme", "sent", "gone"):

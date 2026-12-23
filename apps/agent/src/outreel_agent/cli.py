@@ -39,7 +39,14 @@ from .evals.command import eval_cmd
 from .exporter import export_csv
 from .importer import CsvFormatError, import_csv
 from .leads import TRANSITIONS, LeadState
-from .outbox import ExportError, MailSender, build_message, file_name, write_message
+from .outbox import (
+    ExportError,
+    MailSender,
+    addressed_elsewhere,
+    build_message,
+    file_name,
+    write_message,
+)
 from .qualify import parse_niches, qualify
 from .score import score_lead
 from .settings import load_agent_settings
@@ -322,6 +329,52 @@ def show_cmd(
             Text(entry.note or ""),
         )
     Console().print(table)
+
+
+@leads_app.command("set-email")
+def set_email_cmd(
+    ctx: typer.Context,
+    lead_id: Annotated[int, typer.Argument(help="Lead id from `leads list`.", show_default=False)],
+    email: Annotated[
+        str, typer.Argument(help="Business address the lead publishes itself.", show_default=False)
+    ],
+) -> None:
+    """Set or correct a lead's email address by hand; its state stays.
+
+    Works until its message is sent. The history keeps the old and the new address. Refused
+    for a lead on the suppression list. Nothing is sent.
+    """
+    with _store(ctx) as store:
+        try:
+            lead = store.set_email(lead_id, email)
+        except (LeadNotFoundError, StoreBusyError, SuppressedLeadError, WrongStateError) as exc:
+            raise _fail(str(exc)) from exc
+        except ValueError as exc:
+            raise _fail(f"Not changed: {exc}") from exc
+    typer.echo(f"Lead {lead.id} ({lead.name}): email is now {lead.email}.")
+
+
+@leads_app.command("reopen")
+def reopen_cmd(
+    ctx: typer.Context,
+    lead_id: Annotated[int, typer.Argument(help="Lead id from `leads list`.", show_default=False)],
+    reason: Annotated[
+        str, typer.Option("--reason", help="Why, kept in the lead's history.", show_default=False)
+    ],
+) -> None:
+    """Take a skipped lead back to where it was skipped: new or enriched.
+
+    A lead on the suppression list is refused, and rejected, won, lost and unsubscribed leads
+    stay as they are. `qualify` applies its rules again.
+    """
+    if not reason.strip():
+        raise typer.BadParameter("must not be blank.", param_hint="--reason")
+    with _store(ctx) as store:
+        try:
+            lead = store.reopen(lead_id, reason)
+        except (LeadNotFoundError, StoreBusyError, SuppressedLeadError, WrongStateError) as exc:
+            raise _fail(str(exc)) from exc
+    typer.echo(f"Lead {lead.id} ({lead.name}) is {lead.state.value} again.")
 
 
 def _count(number: int, noun: str) -> str:
@@ -899,6 +952,11 @@ def export_cmd(
                 if path.exists() and not force:
                     kept += 1
                     logger.info("%s exists; kept (use --force to write it again)", path)
+                    if addressed_elsewhere(path, lead):
+                        typer.echo(
+                            f"Do not send {path}: lead {lead.id} has another email address "
+                            "now. Write it again with --force."
+                        )
                     continue
                 write_message(message, path)
                 written += 1
