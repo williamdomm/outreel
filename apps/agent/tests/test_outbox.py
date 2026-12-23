@@ -118,8 +118,37 @@ def test_exported_file_for_a_corrected_address_is_named(store: LeadStore, tmp_pa
     store.set_email(1, "sales@acme.example")
     assert f"Do not send {path}: lead 1 has another" in _run(store, "export", str(out)).stdout
     assert read(path)["To"] == "info@xn--bcher-kva.example"
-    _run(store, "export", "--force", str(out))
+    assert "Do not send" not in _run(store, "export", "--force", str(out)).stdout
     assert read(path)["To"] == "sales@acme.example"
+
+
+@pytest.mark.parametrize("force", [(), ("--force",)])
+@pytest.mark.parametrize("why", ["daily cap", "no demo", "held back", "not ASCII"])
+def test_file_for_a_corrected_address_is_named_when_nothing_is_written(
+    store: LeadStore,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    why: str,
+    force: tuple[str, ...],
+) -> None:
+    out, demo = tmp_path / "out", tmp_path / "video.mp4"
+    demo.write_bytes(b"video")
+    approve(store, "first")
+    approve(store, demo=demo)
+    _run(store, "export", str(out))
+    store.set_email(2, "jürgen@acme.example" if why == "not ASCII" else "new@acme.example")
+    if why == "daily cap":
+        store.transition(1, LeadState.SENT)
+    if why in ("daily cap", "held back"):
+        monkeypatch.setenv("OUTREEL_DAILY_SEND_CAP", "1")
+    if why == "no demo":
+        demo.unlink()
+    result = _run(store, "export", *force, str(out))
+    assert result.exit_code == (1 if why == "daily cap" else 0), result.output
+    path = out / "lead-2-acme.example.eml"
+    assert result.stdout.count(f"Do not send {path}: lead 2 has another email address now.") == 1
+    assert "first" not in "".join(x for x in result.stdout.splitlines() if "Do not send" in x)
+    assert read(path)["To"] == "info@acme.example"
 
 
 def test_only_approved_unsuppressed_leads_are_exported(store: LeadStore, tmp_path: Path) -> None:

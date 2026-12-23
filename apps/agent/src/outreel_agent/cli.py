@@ -18,6 +18,7 @@ import importlib.metadata
 import logging
 import shlex
 import sys
+from collections.abc import Iterable
 from datetime import UTC, datetime
 from enum import StrEnum
 from itertools import groupby
@@ -954,6 +955,17 @@ def _warn_stale(store: LeadStore, folder: Path) -> None:
             typer.echo(f"Delete {path}: lead {lead.id} is {lead.state.value}.")
 
 
+def _warn_readdressed(leads: Iterable[LeadRecord], folder: Path) -> None:
+    """Names the message files in ``folder`` written for an earlier address of their lead."""
+    for lead in leads:
+        path = folder / file_name(lead)
+        if path.is_file() and addressed_elsewhere(path, lead):
+            typer.echo(
+                f"Do not send {path}: lead {lead.id} has another email address now. "
+                "Write it again with --force."
+            )
+
+
 @app.command("export")
 def export_cmd(
     ctx: typer.Context,
@@ -984,6 +996,11 @@ def export_cmd(
             _warn_stale(store, folder)
             items = store.approved_drafts()
             left = cap - store.sent_today()
+            # With --force, a file is named only if it is not written again below.
+            waiting = {item.lead.id: item.lead for item in items if not item.suppressed}
+            if not force or left <= 0:
+                _warn_readdressed(waiting.values(), folder)
+                waiting.clear()
             if items and left <= 0:
                 raise _fail(
                     f"Nothing exported: the daily cap of {cap} is reached. "
@@ -1007,15 +1024,11 @@ def export_cmd(
                 if path.exists() and not force:
                     kept += 1
                     logger.info("%s exists; kept (use --force to write it again)", path)
-                    if addressed_elsewhere(path, lead):
-                        typer.echo(
-                            f"Do not send {path}: lead {lead.id} has another email address "
-                            "now. Write it again with --force."
-                        )
                     continue
                 write_message(message, path)
                 written += 1
                 typer.echo(f"Message: {path}")
+            _warn_readdressed(waiting.values(), folder)
         except StoreBusyError as exc:
             raise _fail(str(exc)) from exc
         except OSError as exc:

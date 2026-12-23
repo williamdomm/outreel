@@ -208,7 +208,7 @@ def addressed_elsewhere(path: Path, lead: LeadRecord) -> bool:
     try:
         wanted = ascii_address(lead.email)
     except ValueError:
-        return False
+        return True  # no message can be written to the address the lead has now
     return parseaddr(str(to))[1].casefold() != wanted.casefold()
 
 
