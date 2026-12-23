@@ -27,6 +27,14 @@ uv run outreel-agent --version                     # prints e.g. "outreel-agent 
 - **Corrections:** `set-email` works until the lead's message is sent. `reopen` takes back a `skipped` lead only; rejected, won, lost and unsubscribed leads stay as they are. Both are kept in the history and refused for a lead on the suppression list.
 - **Exit codes:** `0` success (also when some rows were skipped); `1` a CSV that cannot be read, is not UTF-8 or not valid CSV, or lacks a required or mapped column (nothing is imported), an import that loses a race with another command for one of its domains (nothing is imported; run it again), a busy store, or `leads show` with an unknown id; `2` usage errors, such as an unknown `--state`.
 
+### Backups
+
+```bash
+uv run outreel-agent backup data/agent-2026-12-23.db   # the folder must exist; --force replaces a file
+```
+
+The copy is consistent also while other commands run, and is checked before it is kept. It holds the lead store only, not the `demos/` folder, and the same contact data as the store, so keep it as safe (`data/` is not tracked by git). To restore, copy it back to `data/agent.db` while no command runs. Opt-outs and sent messages recorded after the backup are then missing: add the opt-outs again with `unsubscribe` before you write to anyone.
+
 ## Website enrichment
 
 ```bash
@@ -160,7 +168,7 @@ uv run outreel-agent suppressions list                                         #
 - **State changes:** matching leads in `approved` (approved but not sent), `sent` or `replied` move to `unsubscribed` with a history note `unsubscribed: <value> (<reason>)`. Matching leads in other states keep their state; each is logged. Adding a value twice keeps the first entry.
 - **Values:** anything with `@` is an email address (stored lower-cased, an international domain in its `xn--` form; either spelling matches); anything else is a domain or website, normalised like lead websites (`https://www.Shop.example/` = `shop.example`). Other values exit 1 with `Not suppressed: …`. Nothing is sent by these commands.
 
-Modules: `leads` (states, allowed transitions, domain normalisation, `LeadInput`), `store` (`LeadStore`, drafts, the suppression list), `importer` (`import_csv`), `enrich` (`read_site`, `pick_email`), `qualify` (the lead rules), `score` (`LeadScore`, `score_lead`), `demo` (`prepare_demo`, `render_demo`), `drafts` (`IntroDraft`, `draft_intro`, the template and edit checks), `outbox` (the `.eml` files), `triage` (`find_opt_out`, `triage_reply`), `todo` (the operator's next steps), `stats` (`funnel`), `evals` (evaluation cases, checks and runner), `exporter` (`export_csv`), `settings` (`AgentSettings`), `cli`.
+Modules: `leads` (states, allowed transitions, domain normalisation, `LeadInput`), `store` (`LeadStore`, drafts, the suppression list), `importer` (`import_csv`), `enrich` (`read_site`, `pick_email`), `qualify` (the lead rules), `score` (`LeadScore`, `score_lead`), `demo` (`prepare_demo`, `render_demo`), `drafts` (`IntroDraft`, `draft_intro`, the template and edit checks), `outbox` (the `.eml` files), `triage` (`find_opt_out`, `triage_reply`), `todo` (the operator's next steps), `stats` (`funnel`), `evals` (evaluation cases, checks and runner), `exporter` (`export_csv`), `backup` (`back_up`), `settings` (`AgentSettings`), `cli`.
 
 Tests live in `apps/agent/tests/` and use a SQLite file in a temporary folder and a Pydantic AI `FunctionModel` in place of the LLM; no network. From the repository root: `uv run pytest apps/agent/tests`.
 

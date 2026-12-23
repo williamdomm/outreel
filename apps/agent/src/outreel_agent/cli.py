@@ -7,7 +7,7 @@ operator decide on each one; ``export`` writes the approved ones as ``.eml`` fil
 operator to send, and ``mark-sent``, ``mark-replied``, ``won`` and ``lost`` record what
 happened then; ``triage`` sorts a pasted reply. ``todo`` lists what waits for the
 operator. ``unsubscribe`` and ``suppressions list`` keep the addresses and domains that are
-never contacted. Nothing is sent from here.
+never contacted. ``backup`` copies the lead store. Nothing is sent from here.
 
 Results go to stdout; progress and diagnostics are log records on stderr.
 """
@@ -35,6 +35,7 @@ from outreel_llm import ConfigError, LLMError, LogLevel, configure_logging, echo
 from outreel_llm.settings import SettingsError, load_settings
 from outreel_studio.webpage import FetchError, TemporaryFetchError, open_client
 
+from .backup import BackupError, back_up
 from .demo import DemoError, demo_folder, prepare_demo, render_demo
 from .drafts import Message, Sender, draft_intro, from_editable, to_editable
 from .enrich import read_site
@@ -1293,6 +1294,25 @@ def todo_cmd(
                 typer.echo(f"    {program} {command}")
         typer.echo("")
     typer.echo(f"{_count(len(steps), 'lead')} waiting for you." if steps else "Nothing to do.")
+
+
+@app.command("backup")
+def backup_cmd(
+    ctx: typer.Context,
+    file: Annotated[
+        Path, typer.Argument(help="File to write.", dir_okay=False, show_default=False)
+    ],
+    force: Annotated[bool, typer.Option("--force", help="Replace an existing file.")] = False,
+) -> None:
+    """Copy the lead store to a file, safely also while other commands use it.
+
+    The copy is checked before it takes its place. The live store is never overwritten.
+    """
+    try:
+        leads = back_up(ctx.find_root().obj, file, force=force)
+    except (BackupError, StoreBusyError) as exc:
+        raise _fail(str(exc)) from exc
+    typer.echo(f"Backed up {_count(leads, 'lead')} to {file}")
 
 
 @suppressions_app.command("list")

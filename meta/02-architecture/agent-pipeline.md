@@ -74,6 +74,8 @@ The text of replies is not stored.
 
 **Upgrades.** New data goes into new tables. Opening a store creates the tables it lacks, so a file from 0.4.0 keeps working without a migration (tested with a dump of a 0.4.0 store).
 
+**Backups.** `outreel-agent backup <file>` (`outreel_agent.backup`) copies the store with SQLite's online backup API in one step, so the copy is one committed state even while another command writes. The copy goes to a temporary file, must pass `PRAGMA integrity_check` and then replaces the target. The live store is opened without the upgrade above, so it can be backed up before a new version touches it.
+
 ## Enrichment (FR-A2)
 
 `outreel-agent enrich <id>` or `--all-new` reads one page per `new` lead, the website it was imported with (`https` first, then `http`, when no scheme was given), with no LLM call:

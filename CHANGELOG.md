@@ -20,6 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `outreel-agent leads set-email <id> <email>` sets or corrects a lead's address by hand until its message is sent, and `outreel-agent leads reopen <id> --reason TEXT` takes a skipped lead back to where it was. Both are kept in the history and refused for a suppressed lead; `export` names files written for an earlier address.
 - `outreel-agent todo [--follow-up-days N]` lists what waits for you, lead by lead, with the commands to run: replies to answer, approved messages to send, drafts and demos to review, and sent leads without a reply.
 - `outreel-agent leads import --map FIELD=HEADER` reads CSV exports whose headers differ, for example `--map name="Shop name" --map website=URL`. A missing column is reported with the headers the file has.
+- `outreel-agent backup <file> [--force]` makes a consistent, integrity-checked copy of the lead store while other commands may use it, and never overwrites the live store.
 
 ### Changed
 
