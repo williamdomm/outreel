@@ -6,6 +6,7 @@ The outreach pipeline. **The lead store, CSV import, website enrichment, lead ru
 
 ```bash
 uv run outreel-agent leads import leads.csv        # prints e.g. "Imported 12, duplicates 3, suppressed 0, invalid 1."
+uv run outreel-agent leads import export.csv --map name="Shop name" --map website=URL   # other headers
 uv run outreel-agent leads list                    # table of every lead
 uv run outreel-agent leads list --state new        # only leads in one state
 uv run outreel-agent leads list --sort score        # best score first
@@ -18,12 +19,13 @@ uv run outreel-agent --version                     # prints e.g. "outreel-agent 
 ```
 
 - **CSV format:** a header row with `name` and `website`; `email` and `niche` are optional. Header names ignore case and spaces; a UTF-8 byte order mark (Excel) is fine. Cells may be separated by commas, semicolons or tabs (as Excel saves in locales with a decimal comma, or as tab-separated text); the delimiter is detected from the first 8 KB of the file, and commas are assumed when it cannot be told. Other columns are not stored (a warning names them).
+- **Exports with other headers** (such as those of analytics tools): name the column of each field with `--map FIELD=HEADER`, for `name`, `website`, `email` or `niche`. A header the file does not have is an error that lists the ones it has. The file must be UTF-8 CSV with the headers in its first row.
 - **Public business contact data only.** The store keeps a business name, its website, an optional business email and an optional niche, plus the website data described below. Import only contact details the business publishes itself.
 - **Suppressed** rows (email address, website domain or email domain on the suppression list, see below) are skipped and counted.
 - **Duplicates** are found by the website's domain (`https://www.Shop.example/about` = `shop.example`), against the store and earlier rows of the same file. **Invalid** rows (no name, a website without a domain name, a malformed email) are skipped; each skipped row is logged with its line number. Valid rows are added in one transaction.
 - **Store:** `data/agent.db` in the working directory by default (`--db` or `OUTREEL_AGENT_DB` to change), SQLite through the SQLAlchemy ORM ([ADR-0010](../../meta/adr/0010-sqlite-sqlalchemy-lead-store.md)). Every lead starts in `new`; each state change is appended to its history and never edited or deleted. Commands on the same store take turns (each transaction takes SQLite's write lock with `BEGIN IMMEDIATE`); one that waits more than 10 seconds exits 1 with `The lead store <path> is busy: …`.
 - **Corrections:** `set-email` works until the lead's message is sent. `reopen` takes back a `skipped` lead only; rejected, won, lost and unsubscribed leads stay as they are. Both are kept in the history and refused for a lead on the suppression list.
-- **Exit codes:** `0` success (also when some rows were skipped); `1` a CSV that cannot be read, is not UTF-8 or not valid CSV, or lacks a required column (nothing is imported), an import that loses a race with another command for one of its domains (nothing is imported; run it again), a busy store, or `leads show` with an unknown id; `2` usage errors, such as an unknown `--state`.
+- **Exit codes:** `0` success (also when some rows were skipped); `1` a CSV that cannot be read, is not UTF-8 or not valid CSV, or lacks a required or mapped column (nothing is imported), an import that loses a race with another command for one of its domains (nothing is imported; run it again), a busy store, or `leads show` with an unknown id; `2` usage errors, such as an unknown `--state`.
 
 ## Website enrichment
 
@@ -172,7 +174,7 @@ Tests live in `apps/agent/tests/` and use a SQLite file in a temporary folder an
 
 | Step | How | LLM task in `config/llm.toml` |
 |---|---|---|
-| 1. Lead sources | CSV import (done), exports from analytics tools, search APIs. No scraping of sites whose terms forbid it. | none |
+| 1. Lead sources | CSV import, also of exports with other headers (done). Planned: search APIs. No scraping of sites whose terms forbid it. | none |
 | 2. Enrich | Fetch the lead's public website, extract products, photos and contact (done) | none |
 | 3. Filter | Hard rules: niche, has contact, not contacted before, not suppressed (done) | none |
 | 4. Score | Rank leads and pick the product to demo (done) | `lead_score` |

@@ -74,6 +74,30 @@ def test_import_bad_file_exits_1(db: Path, tmp_path: Path) -> None:
     assert result.stdout == ""
 
 
+def test_import_with_mapped_columns(db: Path, tmp_path: Path) -> None:
+    path = write_csv(tmp_path / "l.csv", "Shop name,URL,a=b\nAcme,acme.example,tea\n")
+    base = ["--db", str(db), "leads", "import", str(path)]
+    unknown = runner.invoke(cli.app, [*base, "--map", "name=Shop", "--map", "website=URL"])
+    assert unknown.exit_code == 1
+    assert "has no 'Shop' column. Its columns are: 'Shop name', 'URL', 'a=b'." in unknown.stderr
+    args = [*base, "--map", "name=Shop name", "--map", "Website=url", "--map", "niche=a=b"]
+    result = runner.invoke(cli.app, args)
+    assert result.exit_code == 0, result.output
+    with LeadStore(db) as store:
+        assert (store.get(1).name, store.get(1).niche) == ("Acme", "tea")
+
+
+@pytest.mark.parametrize(
+    "values", [["name"], ["phone=Tel"], ["name="], ["=URL"], ["name=A", "name=B"]]
+)
+def test_import_refuses_a_bad_mapping(db: Path, tmp_path: Path, values: list[str]) -> None:
+    path = write_csv(tmp_path / "l.csv", CSV)
+    options = [part for value in values for part in ("--map", value)]
+    result = runner.invoke(cli.app, ["--db", str(db), "leads", "import", str(path), *options])
+    assert result.exit_code == 2
+    assert not db.exists()
+
+
 def test_import_race_with_another_command_exits_1(
     db: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

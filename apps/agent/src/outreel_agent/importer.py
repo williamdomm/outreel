@@ -3,7 +3,8 @@
 The file needs a header row with ``name`` and ``website`` columns; ``email`` and ``niche`` are
 optional. Header names ignore case and surrounding spaces, and a UTF-8 byte order mark (as
 Excel writes) is accepted. Other columns are not stored: the store keeps public business
-contact data only.
+contact data only. A file with other header names, such as an export of an analytics tool, is
+read with a mapping from our field names to its headers.
 
 Cells may be separated by commas, semicolons (Excel in locales with a decimal comma) or tabs.
 The delimiter is detected with `csv.Sniffer` from the start of the file; when it cannot be
@@ -21,6 +22,7 @@ from __future__ import annotations
 import csv
 import io
 import logging
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -37,6 +39,11 @@ REQUIRED_COLUMNS = ("name", "website")
 OPTIONAL_COLUMNS = ("email", "niche")
 """Columns read when present."""
 
+FIELDS = (*REQUIRED_COLUMNS, *OPTIONAL_COLUMNS)
+"""Every field a column can be mapped to."""
+
+MAX_HEADERS_SHOWN = 40
+"""Most header names listed in an error message."""
 
 SNIFF_BYTES = 8192
 """How much of the file (in characters) is used to detect the delimiter."""
@@ -116,7 +123,48 @@ def _reason(error: ValidationError) -> str:
     return "; ".join(parts)
 
 
-def import_csv(path: Path, store: LeadStore) -> ImportReport:
+def _header_names(header: Sequence[str]) -> str:
+    """The columns of a file for an error message, each quoted."""
+    names = [repr(cell.strip()) for cell in header if cell.strip()]
+    more = len(names) - MAX_HEADERS_SHOWN
+    listed = ", ".join(names[:MAX_HEADERS_SHOWN]) or "none"
+    return f"{listed} and {more} more" if more > 0 else listed
+
+
+def _find_columns(path: Path, header: Sequence[str], mapping: Mapping[str, str]) -> dict[str, int]:
+    """Finds the column of each field.
+
+    Args:
+        path: The file, for messages.
+        header: Its header row.
+        mapping: Header names by field; a field without one is found under its own name.
+
+    Returns:
+        The column number by field, for the fields the file has.
+
+    Raises:
+        CsvFormatError: A mapped header or a required column is not in the file.
+    """
+    columns = [column.strip().lower() for column in header]
+    unknown = [name for name in mapping.values() if name.strip().lower() not in columns]
+    if unknown:
+        raise CsvFormatError(
+            f"{path} has no {' or '.join(map(repr, unknown))} column. "
+            f"Its columns are: {_header_names(header)}."
+        )
+    wanted = {name: mapping.get(name, name).strip().lower() for name in FIELDS}
+    missing = [name for name in REQUIRED_COLUMNS if wanted[name] not in columns]
+    if missing:
+        raise CsvFormatError(
+            f"{path} has no {' or '.join(missing)} column. Its columns are: "
+            f"{_header_names(header)}. Name the right one with --map {missing[0]}=HEADER."
+        )
+    return {name: columns.index(column) for name, column in wanted.items() if column in columns}
+
+
+def import_csv(
+    path: Path, store: LeadStore, mapping: Mapping[str, str] | None = None
+) -> ImportReport:
     """Imports leads from a CSV file into the store.
 
     The delimiter (comma, semicolon or tab) is detected from the start of the file.
@@ -124,13 +172,16 @@ def import_csv(path: Path, store: LeadStore) -> ImportReport:
     Args:
         path: The CSV file.
         store: Where the leads go.
+        mapping: Header names of the file by field (`FIELDS`), for a file whose headers
+            differ, e.g. ``{"website": "URL"}``. Letter case and surrounding spaces do not
+            matter.
 
     Returns:
         The imported leads and the rows that were skipped, with reasons.
 
     Raises:
         CsvFormatError: The file cannot be read, is not UTF-8 text, has no header, or lacks
-            a required column. Nothing is imported.
+            a required or mapped column. Nothing is imported.
     """
     try:
         text = path.read_text(encoding="utf-8-sig")
@@ -149,20 +200,10 @@ def import_csv(path: Path, store: LeadStore) -> ImportReport:
     if first is None:
         raise CsvFormatError(f"{path} is empty; expected a header row with name and website.")
     header = first[1]
-    columns = [column.strip().lower() for column in header]
-    missing = [column for column in REQUIRED_COLUMNS if column not in columns]
-    if missing:
-        raise CsvFormatError(f"{path} has no {' or '.join(missing)} column.")
-    index = {
-        column: columns.index(column)
-        for column in (*REQUIRED_COLUMNS, *OPTIONAL_COLUMNS)
-        if column in columns
-    }
-
+    index = _find_columns(path, header, mapping or {})
+    used = {header[i].strip().lower() for i in index.values()}
     report = ImportReport(
-        ignored_columns=[
-            header[i].strip() for i, column in enumerate(columns) if column not in index
-        ]
+        ignored_columns=[cell.strip() for cell in header if cell.strip().lower() not in used]
     )
     if report.ignored_columns:
         logger.warning(

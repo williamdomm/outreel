@@ -151,3 +151,46 @@ def test_format_errors_import_nothing(
 def test_missing_file(tmp_path: Path, store: LeadStore) -> None:
     with pytest.raises(CsvFormatError, match="Cannot read"):
         import_csv(tmp_path / "missing.csv", store)
+
+
+EXPORT = (
+    "Rank;Shop name;URL;Contact mail;Category;Name\n"
+    "1;Acme Shop;https://acme.example/;info@acme.example;skincare;row one\n"
+    "2;Bolt;bolt.example;;;row two\n"
+)
+
+
+def test_mapped_headers(tmp_path: Path, store: LeadStore) -> None:
+    path = write_csv(tmp_path / "export.csv", EXPORT)
+    mapping = {"name": " shop NAME ", "website": "URL", "email": "Contact mail"}
+    report = import_csv(path, store, mapping)
+    assert [(lead.name, lead.domain, lead.email, lead.niche) for lead in report.imported] == [
+        ("Acme Shop", "acme.example", "info@acme.example", None),
+        ("Bolt", "bolt.example", None, None),
+    ]
+    assert report.ignored_columns == ["Rank", "Category", "Name"]
+
+
+def test_unmapped_fields_keep_their_own_names(tmp_path: Path, store: LeadStore) -> None:
+    path = write_csv(tmp_path / "l.csv", "name,URL,niche\nShop,shop.example,tea\n")
+    (lead,) = import_csv(path, store, {"website": "url"}).imported
+    assert (lead.name, lead.niche) == ("Shop", "tea")
+
+
+def test_unknown_mapped_header_lists_the_headers(tmp_path: Path, store: LeadStore) -> None:
+    path = write_csv(tmp_path / "l.csv", EXPORT)
+    with pytest.raises(CsvFormatError) as error:
+        import_csv(path, store, {"name": "Shop name", "website": "Domain"})
+    assert str(error.value) == (
+        f"{path} has no 'Domain' column. Its columns are: "
+        "'Rank', 'Shop name', 'URL', 'Contact mail', 'Category', 'Name'."
+    )
+    with pytest.raises(CsvFormatError, match=r"no website column.*'URL'.*--map website=HEADER"):
+        import_csv(path, store)
+    assert store.leads() == []
+
+
+def test_many_headers_are_cut(tmp_path: Path, store: LeadStore) -> None:
+    path = write_csv(tmp_path / "l.csv", ",".join(f"c{n}" for n in range(60)) + "\n")
+    with pytest.raises(CsvFormatError, match=r"'c39' and 20 more\."):
+        import_csv(path, store)

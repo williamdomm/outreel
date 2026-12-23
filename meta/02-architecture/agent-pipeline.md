@@ -1,6 +1,6 @@
 # Agent pipeline (`apps/agent`): design
 
-Status (0.5.0): implemented are the lead store and CSV import (FR-A1 CSV part, FR-A9 store and history), website enrichment (FR-A2), the lead rules (FR-A3), scoring (FR-A4), demos (FR-A5), intro drafting (FR-A6), the review queue (FR-A7), message files for sending by hand (part of FR-A8), recording what happened then (FR-A9) and sorting pasted replies (FR-A10). Not implemented: import from analytics tools and sending from outreel. Requirements FR-A1…A10.
+Status (0.5.0): implemented are the lead store and CSV import (FR-A1, FR-A9 store and history), website enrichment (FR-A2), the lead rules (FR-A3), scoring (FR-A4), demos (FR-A5), intro drafting (FR-A6), the review queue (FR-A7), message files for sending by hand (part of FR-A8), recording what happened then (FR-A9) and sorting pasted replies (FR-A10). Not implemented: sending from outreel. Requirements FR-A1…A10.
 
 ## Shape: a pipeline, not a free-roaming agent
 
@@ -34,7 +34,7 @@ stateDiagram-v2
 
 | Stage | Implementation | LLM task | Input size |
 |---|---|---|---|
-| Import | CSV parser → lead store (implemented: `outreel_agent.importer`); export parsers planned | — | — |
+| Import | CSV parser → lead store (implemented: `outreel_agent.importer`); headers of other exports are mapped with `--map` | — | — |
 | Enrich | HTTP fetch, HTML parsing, product and image extraction, public contact (implemented: `outreel_agent.enrich`, `outreel-agent enrich`) | — | — |
 | Filter | Rules: niche, contact present, not seen before, not unsubscribed (implemented: `outreel_agent.qualify`, `outreel-agent qualify`, and the suppression list, `outreel-agent unsubscribe`) | — | — |
 | Score | Rank and choose the product to demo (implemented: `outreel_agent.score`, `outreel-agent score`) | `lead_score` | ~1–2k tokens |

@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Optional AI disclosure, off by default (FR-S27, NFR-7): `ai_label` in `product.json`, or `--ai-label TEXT` on `outreel-studio render`, `make`, `batch` and `preview`, shows a small label below the subtitles of the video and on the cover, and adds a line to the caption file. `outreel-agent demo --render` shows the brief's label too. When a label is required depends on the platform and the law and is your decision.
 - `outreel-agent leads set-email <id> <email>` sets or corrects a lead's address by hand until its message is sent, and `outreel-agent leads reopen <id> --reason TEXT` takes a skipped lead back to where it was. Both are kept in the history and refused for a suppressed lead; `export` names files written for an earlier address.
 - `outreel-agent todo [--follow-up-days N]` lists what waits for you, lead by lead, with the commands to run: replies to answer, approved messages to send, drafts and demos to review, and sent leads without a reply.
+- `outreel-agent leads import --map FIELD=HEADER` reads CSV exports whose headers differ, for example `--map name="Shop name" --map website=URL`. A missing column is reported with the headers the file has.
 
 ### Changed
 

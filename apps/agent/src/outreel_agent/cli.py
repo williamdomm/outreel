@@ -40,7 +40,7 @@ from .drafts import Message, Sender, draft_intro, from_editable, to_editable
 from .enrich import read_site
 from .evals.command import eval_cmd
 from .exporter import export_csv
-from .importer import CsvFormatError, import_csv
+from .importer import FIELDS, CsvFormatError, import_csv
 from .leads import TRANSITIONS, LeadState
 from .outbox import (
     ExportError,
@@ -176,6 +176,28 @@ def _store(ctx: typer.Context) -> LeadStore:
         raise _fail(str(exc)) from exc
 
 
+def _column_mapping(values: list[str]) -> dict[str, str]:
+    """Reads ``--map FIELD=HEADER`` values.
+
+    Raises:
+        typer.BadParameter: One is not of that form, or names an unknown field or one twice
+            (status 2).
+    """
+    mapping: dict[str, str] = {}
+    for value in values:
+        name, _, header = (part.strip() for part in value.partition("="))
+        name = name.lower()
+        if name not in FIELDS or not header:
+            raise typer.BadParameter(
+                f"{value!r} is not FIELD=HEADER with FIELD one of {', '.join(FIELDS)}.",
+                param_hint="--map",
+            )
+        if name in mapping:
+            raise typer.BadParameter(f"{name} is mapped twice.", param_hint="--map")
+        mapping[name] = header
+    return mapping
+
+
 @leads_app.command("import")
 def import_cmd(
     ctx: typer.Context,
@@ -186,11 +208,25 @@ def import_cmd(
             show_default=False,
         ),
     ],
+    column_map: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--map",
+            metavar="FIELD=HEADER",
+            help="Read a field from the column with this header, e.g. --map website=URL; "
+            "repeat it per field (name, website, email, niche).",
+            show_default=False,
+        ),
+    ] = None,
 ) -> None:
-    """Import leads from a CSV file, skipping invalid, suppressed and known-domain rows."""
+    """Import leads from a CSV file, skipping invalid, suppressed and known-domain rows.
+
+    For an export with other headers, name them with --map. Other columns are not stored.
+    """
+    mapping = _column_mapping(column_map or [])
     with _store(ctx) as store:
         try:
-            report = import_csv(csv_file, store)
+            report = import_csv(csv_file, store, mapping)
         except (CsvFormatError, StoreBusyError) as exc:
             raise _fail(str(exc)) from exc
         except DuplicateLeadError as exc:
