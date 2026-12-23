@@ -9,11 +9,8 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
 
-from .leads import LeadState
+from .leads import IDLE_STATES, LeadState
 from .store import LeadRecord, Qualification, SuppressionList
-
-IDLE_STATES = frozenset({LeadState.NEW, LeadState.ENRICHED, LeadState.SKIPPED})
-"""States in which a lead was neither chosen for outreach nor contacted."""
 
 CONTACTED_STATES = frozenset(
     {LeadState.SENT, LeadState.REPLIED, LeadState.WON, LeadState.LOST, LeadState.UNSUBSCRIBED}

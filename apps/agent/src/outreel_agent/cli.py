@@ -57,6 +57,7 @@ from .score import score_lead
 from .settings import load_agent_settings
 from .stats import funnel
 from .store import (
+    AddressInUseError,
     DraftNotFoundError,
     DraftNotPendingError,
     DraftRecord,
@@ -387,12 +388,19 @@ def set_email_cmd(
     """Set or correct a lead's email address by hand; its state stays.
 
     Works until its message is sent. The history keeps the old and the new address. Refused
-    for a lead on the suppression list. Nothing is sent.
+    for a lead on the suppression list and, once the lead is qualified, for the address of
+    another lead that was chosen, contacted or rejected. Nothing is sent.
     """
     with _store(ctx) as store:
         try:
             lead = store.set_email(lead_id, email)
-        except (LeadNotFoundError, StoreBusyError, SuppressedLeadError, WrongStateError) as exc:
+        except (
+            AddressInUseError,
+            LeadNotFoundError,
+            StoreBusyError,
+            SuppressedLeadError,
+            WrongStateError,
+        ) as exc:
             raise _fail(str(exc)) from exc
         except ValueError as exc:
             raise _fail(f"Not changed: {exc}") from exc

@@ -61,6 +61,7 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sess
 
 from .leads import (
     EMAIL_STATES,
+    IDLE_STATES,
     TRANSITIONS,
     LeadInput,
     LeadState,
@@ -565,6 +566,10 @@ class SuppressedLeadError(ValueError):
     """The lead's email address or domain is on the suppression list, so it is not contacted."""
 
 
+class AddressInUseError(ValueError):
+    """Another lead with this email address was chosen for outreach, contacted or rejected."""
+
+
 class SendCapError(ValueError):
     """As many messages as allowed per day are marked as sent already."""
 
@@ -659,6 +664,23 @@ def _refuse_suppressed(session: Session, lead: Lead) -> None:
             f"Lead {lead.id} is suppressed ({match} is on the suppression list); "
             "it must not be contacted."
         )
+
+
+def _refuse_address_in_use(session: Session, lead: Lead, address: str) -> None:
+    """Raises `AddressInUseError` when another lead with ``address`` is not idle."""
+    wanted = _ascii_email(address)
+    query = (
+        select(Lead)
+        .where(Lead.id != lead.id, Lead.email.is_not(None), Lead.state.not_in(IDLE_STATES))
+        .order_by(Lead.id)
+    )
+    for other in session.scalars(query):
+        if other.email is not None and _ascii_email(other.email) == wanted:
+            raise AddressInUseError(
+                f"Lead {lead.id} is {lead.state.value} and lead {other.id} "
+                f"({other.state.value}) has the same email address; "
+                "one business is not contacted twice."
+            )
 
 
 def _sent_today(session: Session) -> int:
@@ -913,7 +935,8 @@ class LeadStore:
         """Sets or replaces a lead's email address by hand; its state stays.
 
         The history gets an entry with the old and the new address. Nothing is written when
-        the lead has this address already.
+        the lead has this address already. An idle lead may share an address with another one:
+        `outreel_agent.qualify` still looks at it. A lead past that step may not.
 
         Args:
             lead_id: The lead, in one of `outreel_agent.leads.EMAIL_STATES`.
@@ -928,6 +951,8 @@ class LeadStore:
             WrongStateError: The lead was written to, or has left the pipeline for good.
             SuppressedLeadError: The lead is on the suppression list, with its old or its new
                 address; another address must not get around an opt-out.
+            AddressInUseError: The lead is ``qualified`` or further, and another lead with the
+                new address was chosen for outreach, contacted or rejected.
         """
         address = parse_email(email)
         with self._transaction() as session:
@@ -943,6 +968,8 @@ class LeadStore:
             if row.email == address:
                 return LeadRecord.model_validate(row)
             note = f"email set by hand: {row.email or 'none'} -> {address}"
+            if row.state not in IDLE_STATES:
+                _refuse_address_in_use(session, row, address)
             row.email = address
             _refuse_suppressed(session, row)
             _append(session, row, row.state, note)

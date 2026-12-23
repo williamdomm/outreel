@@ -67,6 +67,9 @@ its address or domain is put on the suppression list. ``skipped`` has no way on 
 only the operator can take a lead back out of it (`outreel_agent.store.LeadStore.reopen`).
 """
 
+IDLE_STATES = frozenset({LeadState.NEW, LeadState.ENRICHED, LeadState.SKIPPED})
+"""States in which a lead was neither chosen for outreach nor contacted."""
+
 EMAIL_STATES = frozenset(
     {
         LeadState.NEW,

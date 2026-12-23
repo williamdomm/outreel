@@ -90,6 +90,50 @@ def test_set_email_only_before_sending(leads: LeadStore, state: LeadState) -> No
             leads.set_email(2, "new@bolt.example")
 
 
+def _share_address(store: LeadStore, state: LeadState, other: LeadState) -> Result:
+    """Gives lead 2, in ``state``, the address of lead 3, in ``other``."""
+    store.add_many([LeadInput(name="Cup", website="cup.example", email="info@bücher.example")])
+    with sqlite3.connect(store.path) as db:
+        db.execute("UPDATE leads SET state = ? WHERE id = 3", (other.value,))
+    db.close()
+    _put_in(store, state)
+    return _run(store, "leads", "set-email", "2", "Info@xn--bcher-kva.example")
+
+
+@pytest.mark.parametrize(
+    ("state", "other"),
+    [
+        (LeadState.QUALIFIED, LeadState.REJECTED),
+        (LeadState.DEMOED, LeadState.SENT),
+        (LeadState.DRAFTED, LeadState.LOST),
+        (LeadState.APPROVED, LeadState.APPROVED),
+    ],
+)
+def test_set_email_cannot_get_around_the_same_business_rule(
+    leads: LeadStore, state: LeadState, other: LeadState
+) -> None:
+    result = _share_address(leads, state, other)
+    assert result.exit_code == 1
+    assert f"lead 3 ({other.value}) has the same email address" in result.stderr
+    assert leads.get(2).email == "old@bolt.example"
+    assert len(leads.history(2)) == 1
+
+
+@pytest.mark.parametrize(
+    ("state", "other", "after_the_rules"),
+    [
+        (LeadState.ENRICHED, LeadState.REJECTED, LeadState.SKIPPED),
+        (LeadState.QUALIFIED, LeadState.SKIPPED, LeadState.QUALIFIED),
+    ],
+)
+def test_set_email_shares_an_address_while_the_rules_still_apply(
+    leads: LeadStore, state: LeadState, other: LeadState, after_the_rules: LeadState
+) -> None:
+    assert _share_address(leads, state, other).exit_code == 0
+    leads.qualify(lambda rows, listed: qualify(rows, listed, frozenset()))
+    assert leads.get(2).state is after_the_rules
+
+
 def test_reopened_lead_goes_through_the_rules_again(leads: LeadStore) -> None:
     leads.enrich(1, SiteData(url="https://acme.example/"))
     _run(leads, "qualify")
