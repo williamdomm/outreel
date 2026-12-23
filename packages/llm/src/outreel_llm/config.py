@@ -158,6 +158,23 @@ class LimitsConfig(_Strict):
         return self.daily_usd is not None or bool(self.tasks)
 
 
+Seconds = Annotated[float, Field(gt=0, allow_inf_nan=False)]
+"""A positive, finite number of seconds."""
+
+
+class TimeoutsConfig(_Strict):
+    """The ``[timeouts]`` table: how long one request to one model may take, in seconds.
+
+    Attributes:
+        request_seconds: Limit for every request. The default leaves room for a reply of
+            ``max_tokens`` (8000) at about 45 tokens per second.
+        tasks: Limit for the requests of one task's route, by task name.
+    """
+
+    request_seconds: Seconds = 180.0
+    tasks: dict[str, Seconds] = Field(default_factory=dict)
+
+
 class LLMConfig(_Strict):
     """The whole ``config/llm.toml`` file, validated.
 
@@ -167,6 +184,7 @@ class LLMConfig(_Strict):
         routes: Ordered model aliases by task name; ``"default"`` is required.
         ledger: Where the cost ledger is written.
         limits: Daily spending caps, checked against the ledger before each call.
+        timeouts: Time limits for requests; without the table the defaults apply.
     """
 
     providers: dict[str, ProviderConfig]
@@ -174,6 +192,7 @@ class LLMConfig(_Strict):
     routes: dict[str, list[str]]
     ledger: LedgerConfig = Field(default_factory=LedgerConfig)
     limits: LimitsConfig = Field(default_factory=LimitsConfig)
+    timeouts: TimeoutsConfig = Field(default_factory=TimeoutsConfig)
 
     @model_validator(mode="before")
     @classmethod
@@ -212,6 +231,12 @@ class LLMConfig(_Strict):
             raise ValueError(
                 f"limits.tasks: no route for {', '.join(map(repr, unknown))}; "
                 "a task cap needs a [routes] entry with the same name"
+            )
+        unknown = sorted(set(self.timeouts.tasks) - set(self.routes))
+        if unknown:
+            raise ValueError(
+                f"timeouts.tasks: no route for {', '.join(map(repr, unknown))}; "
+                "a task time limit needs a [routes] entry with the same name"
             )
         return self
 
@@ -255,6 +280,19 @@ class LLMConfig(_Strict):
         """
         aliases = self.routes.get(task) or self.routes[DEFAULT_ROUTE]
         return [self.models[a] for a in aliases]
+
+    def timeout(self, task: str) -> float:
+        """Returns the time limit for each request made for ``task``.
+
+        Args:
+            task: Task name; like in `route`, one without a route of its own is treated as
+                the default route.
+
+        Returns:
+            Seconds: the route's own limit if it has one, else ``timeouts.request_seconds``.
+        """
+        name = task if task in self.routes else DEFAULT_ROUTE
+        return self.timeouts.tasks.get(name, self.timeouts.request_seconds)
 
 
 def find_config(start: Path | None = None) -> Path:

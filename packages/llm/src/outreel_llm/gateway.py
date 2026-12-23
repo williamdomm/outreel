@@ -23,6 +23,7 @@ from pydantic_ai.messages import ModelMessage, ModelResponse
 from pydantic_ai.models import Model
 from pydantic_ai.models.fallback import FallbackModel
 from pydantic_ai.output import OutputSpec
+from pydantic_ai.settings import ModelSettings
 
 from . import ledger
 from .config import DEFAULT_ROUTE, LLMConfig, ModelConfig, ProviderConfig, find_config
@@ -39,7 +40,8 @@ TEST_PROVIDER = "test"
 """Provider name recorded in the ledger for calls served by a model override."""
 
 FALLBACK_ON = (ModelAPIError, ContentFilterError, OutputTokenLimitExceeded)
-"""Model failures that move a route on to its next model: API errors, refusals, cut-off output."""
+"""Model failures that move a route on to its next model: API errors, among them a request that
+ran out of time (``ModelRequestTimeout``), refusals and cut-off output."""
 
 
 PING_INSTRUCTIONS = "You are a connectivity check. Reply with the single word: pong"
@@ -179,7 +181,8 @@ class LLM:
     ) -> T:
         """Asks the models routed to ``task`` for one validated ``output_type`` object.
 
-        Models whose provider has no key are skipped; on a model failure the next one runs.
+        Models whose provider has no key are skipped; on a model failure, or when a request
+        takes longer than the route's ``[timeouts]`` limit, the next one runs.
         Invalid output is sent back to the model with the validation errors, up to
         ``output_retries`` times.
 
@@ -245,11 +248,15 @@ class LLM:
             # Each model's profile carries its own output mode, so the plain type is passed.
             model = FallbackModel(*(c.model for c in candidates), fallback_on=FALLBACK_ON)
             output = output_type
+        limit = self.config.timeout(task)
         agent = Agent(
             model,
             output_type=output,
             instructions=instructions,
             retries={"output": output_retries},
+            # request_timeout is the limit: one clock per model over all SDK retries. timeout only
+            # keeps the SDK's own limit of one attempt (10 minutes) from ending a longer one early.
+            model_settings=ModelSettings(request_timeout=limit, timeout=limit),
         )
         started = time.monotonic()
         try:

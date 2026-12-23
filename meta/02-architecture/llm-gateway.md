@@ -35,7 +35,7 @@ For tests, `LLM.load(model_override=TestModel())` (or a `FunctionModel`) serves 
 | Module | Role |
 |---|---|
 | `__init__.py` | The public surface: `LLM`, `BudgetExceeded`, `ConfigError`, `LLMError`, `LogFormat`, `LogLevel`, `NoProviderAvailable`, `UsageRecord`, `configure_logging`, `echo_error` |
-| `config.py` | Pydantic v2 models of `config/llm.toml`: `LLMConfig`, `ProviderConfig`, `ModelConfig`, `Price`, `LedgerConfig`, `LimitsConfig`; unknown keys rejected; models checked against providers and routes against models; `find_config()`; `ConfigError` for a missing or invalid file |
+| `config.py` | Pydantic v2 models of `config/llm.toml`: `LLMConfig`, `ProviderConfig`, `ModelConfig`, `Price`, `LedgerConfig`, `LimitsConfig`, `TimeoutsConfig`; unknown keys rejected; models checked against providers, routes against models, task caps and time limits against routes; `find_config()`; `ConfigError` for a missing or invalid file |
 | `settings.py` | `Settings` (pydantic-settings, `OUTREEL_` prefix, `.env`): `llm_config`, `log_level` (a `LogLevel`), `log_format` (a `LogFormat`); `load_settings()` turns a bad value into a one-line `SettingsError`; `resolve_api_key()` reads the variable named by `api_key_env` from the environment, then the repository-root and working-directory `.env`, as a `SecretStr` |
 | `models.py` | Model factory: `AnthropicModel` + `AnthropicProvider`, `OpenRouterModel` + `OpenRouterProvider`, or `OpenAIChatModel` + `OpenAIProvider`, each given `base_url` and `api_key` explicitly; per-model settings; output-mode mapping |
 | `errors.py` | `LLMError`, the base error, in its own module so `ledger.py` can raise `LedgerError` without importing the gateway |
@@ -76,6 +76,8 @@ classDiagram
       models
       routes (default required)
       ledger
+      limits
+      timeouts
     }
     Provider "1" <-- "*" Model : served by
     Route "*" --> "*" Model : tries in order
@@ -98,12 +100,19 @@ none  -> raise NoProviderAvailable (lists each skipped model and its env var)
 one   -> Agent(build_model(m), output_type=NativeOutput | ToolOutput | PromptedOutput(output_type))
 many  -> Agent(FallbackModel(*models, fallback_on=FALLBACK_ON), output_type=output_type)
          # each model's profile carries its own output mode (default_structured_output_mode)
+         # both with request_timeout = timeouts.tasks[route] or timeouts.request_seconds
 result = agent.run_sync(prompt)
 alias  = the route model whose name matches result.response.model_name (exact, then substring)
 log one INFO line; ledger.append(UsageRecord(...)) (an OSError -> log ERROR, keep going); return result.output
 ```
 
-`FALLBACK_ON` is `ModelAPIError` (network, HTTP error, rate limit), `ContentFilterError` (refusal) and `OutputTokenLimitExceeded` (cut-off output): each moves `FallbackModel` to the next model. When every model fails, the `FallbackExceptionGroup` becomes one `LLMError` listing each model's error. Any other Pydantic AI run error (for example output that is still invalid after the retries) also becomes an `LLMError` naming the route's models.
+`FALLBACK_ON` is `ModelAPIError` (network, HTTP error, rate limit, time limit), `ContentFilterError` (refusal) and `OutputTokenLimitExceeded` (cut-off output): each moves `FallbackModel` to the next model. When every model fails, the `FallbackExceptionGroup` becomes one `LLMError` listing each model's error. Any other Pydantic AI run error (for example output that is still invalid after the retries) also becomes an `LLMError` naming the route's models.
+
+## Time limits
+
+`[timeouts]` in `config/llm.toml` is optional (FR-L10): `request_seconds` (default 180) for every task and `[timeouts.tasks]` for single routes; a task without a route uses the limit of `default`, as it uses its models. Values must be positive and finite, and a `[timeouts.tasks]` name needs a `[routes]` entry.
+
+The limit is passed to the agent as Pydantic AI's `request_timeout`: one clock around one request to one model, over every attempt of the provider SDK (without it, an SDK waits up to 10 minutes per attempt and tries three times). When it runs out the request is cancelled and raises `ModelRequestTimeout`, a `ModelAPIError`, so the next model runs with a fresh clock; with no model left the caller gets an `LLMError`. A call can therefore take the limit times the number of models, and again for each corrective retry. A provider may still bill a request that was cancelled; like every failed request it is not in the ledger.
 
 ## Structured output and retries
 

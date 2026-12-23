@@ -106,7 +106,7 @@ def _main(
 
 @app.command()
 def check() -> None:
-    """Show providers, whether their keys are set, and each task's route."""
+    """Show providers, whether their keys are set, each task's route and the time limits."""
     llm = _load()
     typer.echo("Providers:")
     for name, p in llm.config.providers.items():
@@ -118,6 +118,9 @@ def check() -> None:
             a + ("" if llm.has_key(llm.config.models[a].provider) else " (no key)") for a in aliases
         ]
         typer.echo(f"  {task:18} " + " -> ".join(marks))
+    timeouts = llm.config.timeouts
+    own = "".join(f", {task} {seconds:g} s" for task, seconds in timeouts.tasks.items())
+    typer.echo(f"\nTime limit per request: {timeouts.request_seconds:g} s{own}")
 
 
 @app.command()

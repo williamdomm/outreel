@@ -45,6 +45,7 @@ Status: ✅ done · 🚧 in progress · ⏳ planned. Priority: **M** must · **S
 | FR-L7 | Batch mode for non-urgent bulk work at discounted rates | C | ⏳ |
 | FR-L8 | Spending cap per day / per task; `usage --today` shows today's spending against each cap | S | ✅ |
 | FR-L9 | Check that keys work with one tiny real request through a task's route, showing the model that answered, latency, tokens and cost (`outreel-llm ping`) | C | ✅ |
+| FR-L10 | Time limit per request to a model, set in the config file for all tasks and per route; when it runs out the next model is tried | S | ✅ |
 
 FR-L6 note: providers with `kind = "openrouter"` are built as Pydantic AI's `OpenRouterModel`, which puts OpenRouter's `usage.cost` into `provider_details["cost"]`; the ledger records that charge (plus the upstream charge for BYOK keys) for each response that carries one. Every other response, from any provider, is priced from `config/llm.toml` with its own token usage and the price of the model that produced it; the call's cost is the sum over all its requests.
 
@@ -70,7 +71,7 @@ FR-L6 note: providers with `kind = "openrouter"` are built as Pydantic AI's `Ope
 | NFR-1 Cost | LLM cost per lead through the full pipeline | ≤ $0.01 at default routes |
 | NFR-2 Performance | Render time for a 30 s video on an Apple-silicon laptop | ≤ 60 s |
 | NFR-3 Portability | Runs without GPU or a system ffmpeg install | `uv sync` is the only setup |
-| NFR-4 Resilience | One provider down must not stop a task | Automatic fallback along the route |
+| NFR-4 Resilience | One provider down must not stop a task | Automatic fallback along the route, also when a provider does not answer in time (FR-L10) |
 | NFR-5 Vendor independence | Changing provider or model | Config edit only |
 | NFR-6 Privacy | Prompts sent only to providers the operator configured; OpenRouter set to providers that do not train on prompts; keys only in `.env` | Reviewed in config |
 | NFR-7 Compliance | No re-upload of third-party video; no automated social DMs; email meets CAN-SPAM; AI-content labels where required | Enforced by design ([ADR-0006](../adr/0006-human-in-the-loop-and-compliance.md)) |

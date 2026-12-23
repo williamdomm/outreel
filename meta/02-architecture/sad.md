@@ -178,7 +178,7 @@ Lead states: `new → enriched → qualified → demoed → drafted → approved
 
 ### 5.3 Provider failure
 
-A model API error (network, HTTP error, rate limit), a refusal or cut-off output moves Pydantic AI's `FallbackModel` to the next model in the route. A model whose key is missing is skipped without a call. If no model has a key the caller gets `NoProviderAvailable` naming the missing variables; if all fail it gets an `LLMError` listing each failure. Output that fails Pydantic validation is re-asked once with the validation errors.
+A model API error (network, HTTP error, rate limit, no answer within the `[timeouts]` limit), a refusal or cut-off output moves Pydantic AI's `FallbackModel` to the next model in the route. A model whose key is missing is skipped without a call. If no model has a key the caller gets `NoProviderAvailable` naming the missing variables; if all fail it gets an `LLMError` listing each failure. Output that fails Pydantic validation is re-asked once with the validation errors.
 
 ## 6. Deployment view
 

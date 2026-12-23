@@ -22,6 +22,11 @@
 #   the call that crosses a cap still completes. Caps need a [ledger] path.
 #   `uv run outreel-llm usage --today` shows today's spending against each cap.
 #
+# - timeouts (optional): how long one request to one model may take, in seconds, all of the
+#   provider SDK's own retries included. Then the next model on the route is tried.
+#   request_seconds applies to every task (180 when not set); [timeouts.tasks] overrides it for
+#   single tasks, each of which must have a [routes] entry.
+#
 # Prices were copied by hand in Dec 2026 and change often: check the provider's pricing page.
 
 [ledger]
@@ -32,6 +37,11 @@ path = "data/llm_usage.jsonl"
 # daily_usd = 5.0
 # [limits.tasks]
 # video_script = 2.0
+
+[timeouts]
+request_seconds = 180
+# [timeouts.tasks]
+# reply_triage = 60
 
 # ---------------- providers ----------------
 

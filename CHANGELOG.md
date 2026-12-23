@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `outreel-llm`: a time limit for each request to a model (FR-L10), `[timeouts] request_seconds` in `config/llm.toml` (default 180, also for files without the table) with overrides per route in `[timeouts.tasks]`. A provider that hangs no longer blocks a command for up to 30 minutes: the next model on the route is tried. `outreel-llm check` shows the limits.
+
 ### Changed
 
 - The test suite runs in parallel with pytest-xdist (`pytest -n auto`, at most 4 processes) in `make test`, `make cov`, `make check` and CI; plain `pytest` still runs in one process.

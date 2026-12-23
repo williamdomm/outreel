@@ -43,6 +43,14 @@ def test_check_without_keys() -> None:
     assert "beta         anthropic no key (set TEST_B_KEY)" in result.output
     assert "default            cheap (no key) -> smart (no key)" in result.output
     assert "solo               smart (no key)" in result.output
+    assert "Time limit per request: 180 s\n" in result.output
+
+
+def test_check_shows_the_time_limits(config_path: Path) -> None:
+    with config_path.open("a", encoding="utf-8") as f:
+        f.write("[timeouts]\nrequest_seconds = 90.5\n[timeouts.tasks]\nsolo = 30\n")
+    result = runner.invoke(app, ["check"])
+    assert "Time limit per request: 90.5 s, solo 30 s\n" in result.output
 
 
 def test_check_with_one_key(monkeypatch: pytest.MonkeyPatch) -> None:

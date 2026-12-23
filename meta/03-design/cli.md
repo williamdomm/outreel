@@ -34,7 +34,7 @@ The command lines are [Typer](https://typer.tiangolo.com/) apps ([ADR-0009](../a
 | `outreel-agent suppressions list` | Table of the suppression list (id, kind, value, reason, date added), oldest first, then `N entries.` |
 | `outreel-llm [-v/--log-level LEVEL] <command>` | Global option: logging level for this run |
 | `outreel-llm --version` | Print `outreel-llm X.Y.Z` and exit 0; works without valid settings or config |
-| `outreel-llm check` | Providers, keys and routes at a glance |
+| `outreel-llm check` | Providers, keys, routes and the time limit per request at a glance |
 | `outreel-llm ping [TASK]` | Send one tiny **real, billed** request through TASK's route (default `default`) and print which model answered, latency, tokens and cost; it is written to the ledger |
 | `outreel-llm usage [--by task\|model\|provider] [--today \| --since YYYY-MM-DD] [--json]` | Cost and token totals from the ledger (default `--by task`); `--today` keeps only today's (UTC) calls and adds today's spending against each `[limits]` cap; `--since` keeps calls on or after that UTC day (inclusive); `--json` prints the same totals as one JSON object (`by`, `since`, `day`, `groups`, `total`, `caps`) |
 

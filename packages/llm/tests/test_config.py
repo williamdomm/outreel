@@ -201,3 +201,44 @@ def test_task_cap_must_name_a_route(config_path: Path) -> None:
     data["limits"] = {"tasks": {"slo": 1.0}}
     with pytest.raises(ValidationError, match=r"limits.tasks: no route for 'slo'"):
         LLMConfig.model_validate(data)
+
+
+def test_timeouts_default_without_the_table(config_path: Path) -> None:
+    cfg = LLMConfig.from_toml(config_path)
+    assert cfg.timeout("default") == cfg.timeout("solo") == cfg.timeout("no_route") == 180
+
+
+def test_timeouts_per_route(config_path: Path) -> None:
+    data = _raw(config_path)
+    data["timeouts"] = {"request_seconds": 90, "tasks": {"solo": 30}}
+    cfg = LLMConfig.model_validate(data)
+    assert (cfg.timeout("default"), cfg.timeout("solo")) == (90, 30)
+    data["timeouts"]["tasks"]["default"] = 45
+    # A task without a route runs on the default route, so it gets that route's limit.
+    assert LLMConfig.model_validate(data).timeout("no_route") == 45
+
+
+@pytest.mark.parametrize(
+    "timeouts",
+    [
+        {"request_seconds": 0},
+        {"request_seconds": -1},
+        {"request_seconds": float("inf")},
+        {"request_seconds": float("nan")},
+        {"request_seconds": "soon"},
+        {"tasks": {"solo": 0}},
+        {"seconds": 9},
+    ],
+)
+def test_bad_timeouts_rejected(config_path: Path, timeouts: dict[str, Any]) -> None:
+    data = _raw(config_path)
+    data["timeouts"] = timeouts
+    with pytest.raises(ValidationError):
+        LLMConfig.model_validate(data)
+
+
+def test_task_timeout_must_name_a_route(config_path: Path) -> None:
+    data = _raw(config_path)
+    data["timeouts"] = {"tasks": {"slo": 30}}
+    with pytest.raises(ValidationError, match=r"timeouts.tasks: no route for 'slo'"):
+        LLMConfig.model_validate(data)

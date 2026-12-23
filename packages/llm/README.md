@@ -3,7 +3,7 @@
 One interface over several LLM providers, built on [Pydantic AI](https://ai.pydantic.dev/). Callers name a **task**; `config/llm.toml` decides which models serve it, in which order, at what price. Design: [meta/02-architecture/llm-gateway.md](../../meta/02-architecture/llm-gateway.md), decisions: [ADR-0002](../../meta/adr/0002-provider-agnostic-llm-gateway.md), [ADR-0008](../../meta/adr/0008-pydantic-ai-gateway.md).
 
 - Anthropic through Pydantic AI's Anthropic model (official `anthropic` SDK), and any OpenAI-compatible API (OpenRouter, DeepSeek, local servers) through its OpenAI chat model.
-- Per-task routes with fallback: models without a key are skipped, failures move to the next model (Pydantic AI `FallbackModel`).
+- Per-task routes with fallback: models without a key are skipped, failures and requests that take too long move to the next model (Pydantic AI `FallbackModel`).
 - Structured output validated by Pydantic, with a corrective retry on invalid output.
 - A JSON Lines cost ledger: tokens, USD and seconds per call.
 
@@ -68,6 +68,7 @@ Use `pydantic_ai.models.function.FunctionModel` when a test needs to control the
 | `[routes]` | task = ordered list of model aliases; `default` is required |
 | `[ledger]` | `path` of the JSON Lines ledger, relative to the repository root |
 | `[limits]` (optional) | `daily_usd`: cap on today's (UTC) total cost; `[limits.tasks]`: `task = USD` caps for single tasks (each task needs a `[routes]` entry). Checked against the ledger before each call; needs `[ledger] path` |
+| `[timeouts]` (optional) | `request_seconds` (default 180): how long one request to one model may take, SDK retries included, before the next model is tried; `[timeouts.tasks]`: `task = seconds` for single routes (each task needs a `[routes]` entry) |
 
 Unknown keys are errors. `base_url` is always passed to the client, so `ANTHROPIC_BASE_URL` or `OPENAI_BASE_URL` set in the shell never change where requests go.
 
@@ -76,7 +77,7 @@ Settings (environment or `.env`): `OUTREEL_LLM_CONFIG` (config path), `OUTREEL_L
 ## Command line
 
 ```bash
-uv run outreel-llm check                  # providers, whether their keys are set, each task's route
+uv run outreel-llm check                  # providers, whether their keys are set, each task's route, time limits
 uv run outreel-llm usage --by task        # calls, tokens and USD from the ledger; also --by model / provider
 uv run outreel-llm usage --today          # only today's (UTC) calls, plus spending against each [limits] cap
 uv run outreel-llm usage --since 2026-12-01  # only calls on or after that UTC day (inclusive)
