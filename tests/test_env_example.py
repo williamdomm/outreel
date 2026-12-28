@@ -14,11 +14,11 @@ from pydantic_settings import BaseSettings
 
 ROOT = Path(__file__).resolve().parents[1]
 EXAMPLE = ROOT / ".env.example"
-PACKAGES = ("outreel_llm", "outreel_studio", "outreel_agent")
+PACKAGES = ("outreel_llm", "outreel_studio", "outreel_agent", "outreel_web")
 
 
 def _settings_classes() -> list[type[BaseSettings]]:
-    """Every settings class defined in any module of the three packages."""
+    """Every settings class defined in any module of the packages."""
     found: dict[str, type[BaseSettings]] = {}
     for package in PACKAGES:
         root = importlib.import_module(package)

@@ -55,7 +55,7 @@ class LogFormat(_Choice):
     JSON = "json"
 
 
-_OWN_LOGGERS = ("outreel_llm", "outreel_studio", "outreel_agent")
+_OWN_LOGGERS = ("outreel_llm", "outreel_studio", "outreel_agent", "outreel_web")
 _MIN_SECRET = 8
 _secrets: set[str] = set()
 

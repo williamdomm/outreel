@@ -14,6 +14,7 @@ PYPROJECTS = [
     ROOT / "packages" / "llm" / "pyproject.toml",
     ROOT / "apps" / "studio" / "pyproject.toml",
     ROOT / "apps" / "agent" / "pyproject.toml",
+    ROOT / "apps" / "web" / "pyproject.toml",
 ]
 
 

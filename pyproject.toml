@@ -4,7 +4,7 @@ version = "0.6.0"
 description = "AI product videos plus an outreach agent that finds clients and sends them a demo."
 requires-python = ">=3.11"
 license = "MIT"
-dependencies = ["outreel-llm", "outreel-studio", "outreel-agent"]
+dependencies = ["outreel-llm", "outreel-studio", "outreel-agent", "outreel-web"]
 
 [tool.uv]
 package = false
@@ -16,6 +16,7 @@ members = ["packages/*", "apps/*"]
 outreel-llm = { workspace = true }
 outreel-studio = { workspace = true }
 outreel-agent = { workspace = true }
+outreel-web = { workspace = true }
 
 [dependency-groups]
 dev = [
@@ -32,7 +33,7 @@ dev = [
 [tool.ruff]
 target-version = "py311"
 line-length = 100
-src = ["packages/llm/src", "apps/studio/src", "apps/agent/src"]
+src = ["packages/llm/src", "apps/studio/src", "apps/agent/src", "apps/web/src"]
 extend-exclude = [".venv"]
 
 [tool.ruff.lint]
@@ -48,7 +49,7 @@ convention = "google"
 "apps/studio/src/outreel_studio/subtitles.py" = ["E501"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["outreel_llm", "outreel_studio", "outreel_agent"]
+known-first-party = ["outreel_llm", "outreel_studio", "outreel_agent", "outreel_web"]
 
 [tool.mypy]
 python_version = "3.11"
@@ -61,9 +62,11 @@ files = [
     "apps/studio/tests",
     "apps/agent/src",
     "apps/agent/tests",
+    "apps/web/src",
+    "apps/web/tests",
     "tests",
 ]
-mypy_path = ["packages/llm/src", "apps/studio/src", "apps/agent/src"]
+mypy_path = ["packages/llm/src", "apps/studio/src", "apps/agent/src", "apps/web/src"]
 explicit_package_bases = true
 
 [[tool.mypy.overrides]]
@@ -76,6 +79,7 @@ testpaths = [
     "packages/llm/tests",
     "apps/studio/tests",
     "apps/agent/tests",
+    "apps/web/tests",
     # Repository-wide checks (release metadata).
     "tests",
 ]
@@ -90,7 +94,7 @@ markers = [
 ]
 
 [tool.coverage.run]
-source = ["outreel_llm", "outreel_studio", "outreel_agent"]
+source = ["outreel_llm", "outreel_studio", "outreel_agent", "outreel_web"]
 branch = true
 # The Edge TTS call in tts.py needs network; render.py is covered by test_render_e2e.py.
 omit = ["*/outreel_studio/tts.py"]
