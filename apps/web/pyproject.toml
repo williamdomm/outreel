@@ -18,6 +18,9 @@ dependencies = [
     "uvicorn>=0.58.0",
 ]
 
+[project.scripts]
+outreel-web = "outreel_web.cli:app"
+
 [tool.uv.sources]
 outreel-agent = { workspace = true }
 outreel-llm = { workspace = true }
