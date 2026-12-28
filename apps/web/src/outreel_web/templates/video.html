@@ -1,0 +1,141 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icon, job_panel with context %}
+{% block title %}{{ product.name }} · Outreel{% endblock %}
+{% macro media_item(index) %}
+{% set name, clip, version = media[index] %}
+{% if clip %}<video src="{{ project.url }}/files/{{ name | urlencode }}?v={{ version }}" muted preload="metadata" playsinline></video>
+{% else %}<img src="{{ project.url }}/files/{{ name | urlencode }}?v={{ version }}" alt="">{% endif %}
+{% endmacro %}
+{% macro scene_row(text, headline, image) %}
+<li class="scene">
+  <button type="button" class="thumb" data-next-image title="{{ t('Show another photo') }}" aria-label="{{ t('Show another photo') }}">{% if image < media | length %}{{ media_item(image) }}{% endif %}</button>
+  <input type="hidden" name="image" value="{{ image }}">
+  <div class="scene-text">
+    <input name="headline" value="{{ headline }}" placeholder="{{ t('Big text on screen') }}" aria-label="{{ t('Big text on screen') }}" maxlength="80">
+    <textarea name="text" rows="2" required placeholder="{{ t('What the voice says') }}" aria-label="{{ t('What the voice says') }}">{{ text }}</textarea>
+  </div>
+  <div class="scene-tools">
+    <output></output>
+    <button type="button" class="tool" data-move="-1" aria-label="{{ t('Move up') }}">{{ icon("up") }}</button>
+    <button type="button" class="tool" data-move="1" aria-label="{{ t('Move down') }}">{{ icon("down") }}</button>
+    <button type="button" class="tool" data-remove aria-label="{{ t('Remove scene') }}">{{ icon("remove") }}</button>
+  </div>
+</li>
+{% endmacro %}
+{% block main %}
+<div class="head">
+  <div>
+    <a class="up" href="{{ '/leads/%d' % project.lead_id if project.lead_id else '/videos' }}">{{ t("Back to the lead") if project.lead_id else t("Videos") }}</a>
+    <h1>{{ product.name }}</h1>
+  </div>
+</div>
+{{ job_panel(job, t) }}
+<div class="workspace">
+<div class="work">
+
+<section class="panel" id="photos">
+  <h2>{{ t("Photos and clips") }}</h2>
+  {% if media %}
+  <ul class="media" id="media">
+    {% for item in media %}
+    <li><span class="thumb">{{ media_item(loop.index0) }}</span>
+      <form method="post" action="{{ project.url }}/photos/{{ loop.index0 }}/remove" data-confirm="{{ t('Take this photo out of the video?') }}"><button class="tool" aria-label="{{ t('Remove photo {n}', n=loop.index) }}">{{ icon("remove") }}</button></form></li>
+    {% endfor %}
+  </ul>
+  {% else %}<p class="empty">{{ t("Add at least one product photo. Photos of 1000 pixels or more look best.") }}</p>{% endif %}
+  <form method="post" action="{{ project.url }}/photos" enctype="multipart/form-data" class="inline">
+    <label>{{ t("Add photos or clips") }}<input name="photos" type="file" multiple required accept=".jpg,.jpeg,.png,.webp,.mp4,.mov,.webm"></label>
+    <button>{{ t("Add") }}</button>
+  </form>
+</section>
+
+<details class="panel" id="product" {% if not script %}open{% endif %}>
+  <summary><h2>{{ t("Product details") }}</h2></summary>
+  <form method="post" action="{{ project.url }}/product" class="stack">
+    <label>{{ t("Product name") }}<input name="name" value="{{ product.name }}" required maxlength="200"></label>
+    <label>{{ t("What it is and does") }}<textarea name="description" rows="4" required maxlength="5000">{{ product.description }}</textarea></label>
+    <label>{{ t("Selling points, one per line") }}<textarea name="features" rows="4">{{ product.features | join("\n") }}</textarea></label>
+    <div class="fields">
+      <label>{{ t("Price") }}<input name="price" value="{{ product.price }}"></label>
+      <label>{{ t("Offer") }}<input name="offer" value="{{ product.offer }}"></label>
+      <label>{{ t("Who it is for") }}<input name="audience" value="{{ product.audience }}"></label>
+      <label>{{ t("Language of the video") }}<input name="language" value="{{ product.language }}" list="spoken"></label>
+      <label>{{ t("Length in seconds") }}<input name="target_seconds" type="number" min="10" max="90" value="{{ [[product.target_seconds, 10] | max, 90] | min }}"></label>
+    </div>
+    <datalist id="spoken"><option>Vietnamese</option><option>English</option></datalist>
+    <button>{{ t("Save details") }}</button>
+  </form>
+</details>
+
+<section class="panel" id="script">
+  <h2>{{ t("Script") }}</h2>
+  {% if not script %}
+  <p>{{ t("Each scene shows one photo while the voice reads its text.") }}</p>
+  <div class="actions">
+    <form method="post" action="{{ project.url }}/script/new"><input type="hidden" name="with_ai" value="true"><button class="{{ 'primary' if has_ai }}" {% if not has_ai or not media %}disabled{% endif %}>{{ t("Write it with AI") }}</button></form>
+    <form method="post" action="{{ project.url }}/script/new"><button class="{{ '' if has_ai else 'primary' }}" {% if not media %}disabled{% endif %}>{{ t("Start from the product details") }}</button></form>
+  </div>
+  {% if not media %}<p class="hint">{{ t("Add a photo first.") }}</p>
+  {% elif not has_ai %}<p class="hint">{{ t("Writing with AI needs a key.") }} <a href="/settings">{{ t("Settings") }}</a></p>{% endif %}
+  {% else %}
+  <form method="post" action="{{ project.url }}/script" enctype="multipart/form-data" id="editor" data-wps="{{ words_per_second }}" data-gap="{{ gap_seconds }}" data-max="{{ max_scenes }}" data-seconds="{{ t('about {n} s') }}">
+    <ol class="scenes">
+      {% for scene in script.scenes %}{{ scene_row(scene.text, scene.headline, scene.image) }}{% endfor %}
+    </ol>
+    <template id="empty-scene">{{ scene_row("", "", 0) }}</template>
+    <div class="actions"><button type="button" data-add>{{ icon("add") }}{{ t("Add scene") }}</button><span id="total" class="hint"></span></div>
+
+    <h3>{{ t("Voice and look") }}</h3>
+    <div class="fields">
+      <label>{{ t("Voice") }}<select name="voice">{% for id, label in voices.items() %}<option value="{{ id }}" {% if id == script.voice %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
+      <label>{{ t("Speed") }}<select name="rate">{% for rate in speeds %}<option {% if rate == script.rate %}selected{% endif %}>{{ rate }}</option>{% endfor %}</select></label>
+      {% if not project.lead_id %}
+      <label>{{ t("Made for") }}<select name="platform">{% for id, aspect in platforms.items() %}<option value="{{ id }}" {% if id == options.platform.value %}selected{% endif %}>{{ t("platform:" ~ id) }} ({{ aspect }})</option>{% endfor %}</select></label>
+      <label>{{ t("Background music") }}<input name="music" type="file" accept=".mp3,.m4a,.aac,.wav,.ogg,.opus,.flac"></label>
+      {% endif %}
+      <label>{{ t("Brand logo") }}<input name="logo" type="file" accept=".png,.webp,.jpg,.jpeg"></label>
+      <label>{{ t("Logo corner") }}<select name="logo_corner">{% for corner in corners %}<option value="{{ corner }}" {% if corner == product.logo_corner.value %}selected{% endif %}>{{ t(corner) }}</option>{% endfor %}</select></label>
+      <label>{{ t("AI label on the video") }}<input name="ai_label" value="{{ product.ai_label }}" maxlength="40" placeholder="{{ t('for example: Made with AI') }}"></label>
+    </div>
+    {% if options.music and not project.lead_id %}<label class="check"><input type="checkbox" name="remove_music" value="true">{{ t("Take out the current music") }}</label>{% endif %}
+    {% if product.logo %}<label class="check"><input type="checkbox" name="remove_logo" value="true">{{ t("Take out the current logo") }}</label>{% endif %}
+    {% if not project.lead_id %}<p class="hint">{{ t("Use only music you have the rights to.") }}</p>{% endif %}
+
+    <h3>{{ t("Post text") }}</h3>
+    <label>{{ t("Caption") }}<textarea name="caption" rows="3">{{ script.caption }}</textarea></label>
+    <label>{{ t("Hashtags") }}<input name="hashtags" value="{{ script.hashtags | join(' ') }}"></label>
+
+    <div class="actions savebar">
+      <button class="primary" name="then" value="render">{{ t("Make the video") }}</button>
+      <button name="then" value="preview">{{ t("Preview the scenes") }}</button>
+      <button name="then" value="save" class="quiet">{{ t("Save") }}</button>
+    </div>
+  </form>
+  {% if has_ai %}<form method="post" action="{{ project.url }}/script/new" data-confirm="{{ t('Replace the whole script with a new one from AI?') }}"><input type="hidden" name="with_ai" value="true"><button class="quiet">{{ t("Write a new script with AI") }}</button></form>{% endif %}
+  {% endif %}
+</section>
+{% if not project.lead_id %}
+<form method="post" action="{{ project.url }}/discard" data-confirm="{{ t('Move this video to the trash folder?') }}"><button class="quiet danger">{{ t("Delete this video") }}</button></form>
+{% endif %}
+</div>
+
+<aside class="result" id="result">
+  {% if outputs.video %}
+  <video class="screen" controls playsinline preload="metadata" {% if outputs.cover %}poster="{{ project.url }}/files/{{ outputs.cover }}?v={{ project.version(outputs.cover) }}"{% endif %} src="{{ project.url }}/files/{{ outputs.video }}?v={{ project.version(outputs.video) }}"></video>
+  {% if project.outdated %}<p class="notice warn">{{ t("You changed something after this video was made. Make it again to see the change.") }}</p>{% endif %}
+  <div class="actions">
+    <a class="button primary" href="{{ project.url }}/files/{{ outputs.video }}?download=1">{{ t("Download video") }}</a>
+    {% if outputs.cover %}<a class="button" href="{{ project.url }}/files/{{ outputs.cover }}?download=1">{{ t("Cover") }}</a>{% endif %}
+    {% if outputs.subtitles %}<a class="button" href="{{ project.url }}/files/{{ outputs.subtitles }}?download=1">{{ t("Subtitles") }}</a>{% endif %}
+  </div>
+  {% if caption %}<div class="caption"><pre id="caption">{{ caption | trim }}</pre><button type="button" data-copy="caption" data-done="{{ t('Copied') }}">{{ t("Copy post text") }}</button></div>{% endif %}
+  {% else %}
+  <div class="screen blank"><p>{{ t("Your video shows up here.") }}</p></div>
+  {% endif %}
+  {% if preview %}
+  <h3>{{ t("Preview") }}</h3>
+  <a href="{{ project.url }}/files/{{ preview }}?v={{ project.version(preview) }}" target="_blank" rel="noopener"><img class="sheet" src="{{ project.url }}/files/{{ preview }}?v={{ project.version(preview) }}" alt="{{ t('All scenes in one picture') }}"></a>
+  {% endif %}
+</aside>
+</div>
+{% endblock %}

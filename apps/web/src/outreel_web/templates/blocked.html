@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block title %}{{ t("Do-not-contact list") }} · Outreel{% endblock %}
+{% block main %}
+<div class="head"><div><a class="up" href="/leads">{{ t("Leads") }}</a><h1>{{ t("Do-not-contact list") }}</h1></div></div>
+<section class="panel"><form method="post" action="/leads/blocked" class="inline" data-confirm="{{ t('Add it? This cannot be undone here.') }}">
+  <label>{{ t("Email address or website") }}<input name="value" required></label><label>{{ t("Reason") }}<input name="reason"></label><button>{{ t("Add") }}</button></form></section>
+{% if entries %}<div class="table"><table><thead><tr><th>{{ t("Address or website") }}</th><th>{{ t("Reason") }}</th><th>{{ t("Added") }}</th></tr></thead><tbody>
+{% for entry in entries %}<tr><td>{{ entry.value }}</td><td>{{ entry.reason or "–" }}</td><td>{{ (entry.created_at | local).strftime("%d/%m/%Y") }}</td></tr>{% endfor %}</tbody></table></div>
+{% else %}<p class="empty">{{ t("Nobody is on the list.") }}</p>{% endif %}
+{% endblock %}

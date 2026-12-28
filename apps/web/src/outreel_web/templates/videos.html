@@ -1,0 +1,8 @@
+{% extends "base.html" %}
+{% from "_macros.html" import cards as card_list %}
+{% block title %}{{ t("Videos") }} · Outreel{% endblock %}
+{% block main %}
+<div class="head"><div><h1>{{ t("Videos") }}</h1></div><a class="button primary" href="/videos/new">{{ t("New video") }}</a></div>
+{% if cards %}{{ card_list(cards, t) }}{% else %}
+<p class="empty">{{ t("No videos yet. Start with a product link or a few photos.") }}</p>{% endif %}
+{% endblock %}

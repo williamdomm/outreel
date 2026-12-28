@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% from "_macros.html" import cards as card_list, state %}
+{% block main %}
+<div class="head">
+  <div><h1>{{ t("Home") }}</h1></div>
+  <a class="button primary" href="/videos/new">{{ t("New video") }}</a>
+</div>
+{% if not has_ai or not has_sender %}
+<section class="panel setup">
+  <h2>{{ t("Finish setting up") }}</h2>
+  <ul class="plain">
+    {% if not has_ai %}<li><strong>{{ t("No AI key yet.") }}</strong> {{ t("You can already make videos by writing the script yourself. Scoring leads, drafting messages and writing scripts for you need a key.") }}</li>{% endif %}
+    {% if not has_sender %}<li><strong>{{ t("No sender yet.") }}</strong> {{ t("Messages to leads must carry your name and postal address.") }}</li>{% endif %}
+  </ul>
+  <a href="/settings">{{ t("See how in Settings") }}</a>
+</section>
+{% endif %}
+<section>
+  <h2>{{ t("Waiting for you") }}{% if waiting %} <span class="count">{{ waiting }}</span>{% endif %}</h2>
+  {% if groups %}
+  <div class="queue">
+    {% for kind, steps in groups %}
+    <div class="panel">
+      <h3>{{ t(kind.value) }} <span class="count">{{ steps | length }}</span></h3>
+      <ul class="plain rows">
+        {% for step in steps[:6] %}<li><a href="/leads/{{ step.lead.id }}"><strong>{{ step.lead.name }}</strong><span>{{ step.lead.domain }}</span></a></li>{% endfor %}
+      </ul>
+      {% if steps | length > 6 %}<a href="/leads">{{ t("And {n} more.", n=steps | length - 6) }}</a>{% endif %}
+    </div>
+    {% endfor %}
+  </div>
+  {% elif lead_count %}
+  <p class="empty">{{ t("Nothing is waiting. New work shows up here when a draft, a demo or a reply needs you.") }}</p>
+  {% else %}
+  <p class="empty">{{ t("No leads yet. Import a list of shops to start reaching out.") }} <a href="/leads">{{ t("Go to Leads") }}</a></p>
+  {% endif %}
+</section>
+<section>
+  <h2>{{ t("Latest videos") }}</h2>
+  {% if cards %}{{ card_list(cards, t) }}{% else %}
+  <p class="empty">{{ t("No videos yet. Start with a product link or a few photos.") }} <a href="/videos/new">{{ t("New video") }}</a></p>{% endif %}
+</section>
+{% endblock %}

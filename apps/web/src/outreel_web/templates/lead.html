@@ -1,0 +1,155 @@
+{% extends "base.html" %}
+{% from "_macros.html" import job_panel, state, button with context %}
+{% block title %}{{ lead.name }} · Outreel{% endblock %}
+{% set url = "/leads/%d" % lead.id %}
+{% set stage = lead.state.value %}
+{% macro move(to, text, kind="") %}<form method="post" action="{{ url }}/move"><input type="hidden" name="to" value="{{ to }}"><button class="{{ kind }}">{{ text }}</button></form>{% endmacro %}
+{% macro needs_ai() %}<p class="hint">{{ t("This needs an AI key.") }} <a href="/settings">{{ t("Settings") }}</a></p>{% endmacro %}
+{% macro demo_video() %}
+{% if project and project.file("video.mp4") %}<video class="screen small" controls playsinline preload="metadata" src="{{ project.url }}/files/video.mp4?v={{ project.version('video.mp4') }}"></video>{% endif %}
+{% endmacro %}
+{% macro by_hand(open) %}
+<details {% if open %}open{% endif %}><summary>{{ t("Write it yourself") }}</summary>
+<form method="post" action="{{ url }}/draft/by-hand" class="stack">
+  <label>{{ t("Subject") }}<input name="subject" required maxlength="120"></label>
+  <label>{{ t("Greeting") }}<input name="opening" required maxlength="300" value="Hi {{ lead.name }} team,"></label>
+  <label>{{ t("Two or three sentences, one per line") }}<textarea name="text" rows="4" required></textarea></label>
+  <button>{{ t("Save as draft") }}</button>
+</form></details>
+{% endmacro %}
+{% macro reply_form() %}
+<form method="post" action="{{ url }}/reply" class="stack">
+  <label>{{ t("Paste their reply") }}<textarea name="reply" rows="5" required></textarea></label>
+  <button {% if ai.reply_triage %}class="primary"{% endif %}>{{ t("Sort it and suggest an answer") }}</button>
+  <p class="hint">{% if ai.reply_triage %}{{ t("The text goes to your AI provider without email addresses and is not stored.") }}{% else %}{{ t("Without an AI key, only a clear request to stop is recognised.") }}{% endif %}</p>
+</form>
+{% endmacro %}
+{% block main %}
+<div class="head"><div><a class="up" href="/leads">{{ t("Leads") }}</a><h1>{{ lead.name }}</h1>
+<p class="lead"><a href="{{ lead.website if '://' in lead.website else 'https://' ~ lead.domain }}" target="_blank" rel="noopener noreferrer">{{ lead.domain }}</a> {{ state(stage, t) }}</p></div></div>
+{{ job_panel(job, t) }}
+{% if job and job.status.value == "done" and job.result and job.title == "Reading the reply" %}
+<section class="panel answer">
+  <h2>{{ t("reply:" ~ job.result.category.value) }}</h2>
+  {% if job.result.opted_out %}<p>{{ t("They asked not to be contacted. They are on the do-not-contact list now; do not answer.") }}</p>
+  {% else %}
+  {% if job.result.urgent %}<p><strong>{{ t("They are interested: answer soon.") }}</strong></p>{% endif %}
+  <p>{{ job.result.summary }}</p>
+  {% if job.result.answer %}<h3>{{ t("Suggested answer") }}</h3><pre id="answer">{{ job.result.answer }}</pre><button type="button" data-copy="answer" data-done="{{ t('Copied') }}">{{ t("Copy") }}</button>{% endif %}
+  {% if job.result.category.value == "unsubscribe" %}<p>{{ t("This reads like a request to stop. If it is one, do not answer and block this lead.") }}</p>{% endif %}
+  {% endif %}
+</section>
+{% endif %}
+<div class="workspace">
+<div class="work">
+<section class="panel next">
+{% if blocked %}
+  <h2>{{ t("Do not contact") }}</h2><p>{{ t("This business is on the do-not-contact list.") }}</p>
+  {% if draft %}<form method="post" action="{{ url }}/draft/{{ draft.id }}"><input type="hidden" name="subject" value="-"><input type="hidden" name="body" value="-"><button name="then" value="reject">{{ t("Reject the draft") }}</button></form>{% endif %}
+{% elif stage == "new" %}
+  <h2>{{ t("Next: read their website") }}</h2>
+  <p>{{ t("Outreel looks for products, photos and a public business email.") }}</p>
+  {{ button(url ~ "/read", t("Read the website"), "primary") }}
+{% elif stage == "enriched" %}
+  <h2>{{ t("Next: check against your rules") }}</h2>
+  <p>{{ t("A lead needs an email address and one of your niches, and must not have been contacted before. This checks every lead whose website was read.") }}</p>
+  {{ button("/leads/check", t("Check now"), "primary") }}
+{% elif stage == "qualified" %}
+  <h2>{{ t("Next: make a demo video") }}</h2>
+  {% if project and has_script %}
+  <p>{{ t("The demo is prepared. Check its script, then make the video.") }}</p>
+  <a class="button primary" href="{{ project.url }}">{{ t("Open the demo") }}</a>
+  {% else %}
+  {% if not score %}
+  <p>{{ t("AI can score this lead and pick the product. You can also pick one yourself.") }}</p>
+  <form method="post" action="{{ url }}/score"><button {% if not ai.lead_score %}disabled{% endif %}>{{ t("Score with AI") }}</button></form>
+  {% if not ai.lead_score %}{{ needs_ai() }}{% endif %}
+  {% endif %}
+  {% if site and site.products %}
+  <form method="post" action="{{ url }}/demo" class="inline">
+    <label>{{ t("Product to show") }}<select name="product">{% for item in site.products %}<option {% if score and score.product == item.name %}selected{% endif %}>{{ item.name }}</option>{% endfor %}</select></label>
+    {% if project %}<input type="hidden" name="force" value="true">{% endif %}
+    <button class="primary">{{ t("Prepare the demo") }}</button>
+  </form>
+  {% else %}
+  <p>{{ t("Their website lists no products that can be read.") }}</p>
+  <form method="post" action="{{ url }}/demo" class="inline"><label>{{ t("Product to show, as named on their page") }}<input name="product" required></label><button class="primary">{{ t("Prepare the demo") }}</button></form>
+  {% endif %}
+  {% if project and not project.product().images %}<p class="hint">{{ t("No usable photos were found.") }} <a href="{{ project.url }}">{{ t("Add photos by hand") }}</a></p>{% endif %}
+  {% endif %}
+{% elif stage == "demoed" %}
+  <h2>{{ t("Next: write the intro") }}</h2>
+  {{ demo_video() }}
+  <p><a href="{{ project.url if project else url }}">{{ t("Change the demo") }}</a></p>
+  {% if not has_sender %}<p class="notice warn">{{ t("Set your name and postal address first; Settings shows how.") }} <a href="/settings">{{ t("Settings") }}</a></p>{% else %}
+  <form method="post" action="{{ url }}/draft"><button class="primary" {% if not ai.outreach_message %}disabled{% endif %}>{{ t("Draft with AI") }}</button></form>
+  {% if not ai.outreach_message %}{{ needs_ai() }}{% endif %}
+  {{ by_hand(not ai.outreach_message) }}{% endif %}
+{% elif stage == "drafted" and draft %}
+  <h2>{{ t("Next: check the message") }}</h2>
+  {% if edited %}<p class="notice error" role="alert">{{ t("Not saved: {reason}", reason=t(edited[2])) }}</p>{% endif %}
+  <form method="post" action="{{ url }}/draft/{{ draft.id }}" class="stack">
+    <p class="hint">{{ t("To") }}: {{ lead.email or t("no email address") }}</p>
+    <label>{{ t("Subject") }}<input name="subject" value="{{ edited[0] if edited else draft.subject }}" required maxlength="200"></label>
+    <label>{{ t("Message") }}<textarea name="body" rows="14" required>
+{{ edited[1] if edited else draft.body }}</textarea></label>
+    <p class="hint">{{ t("Keep the line that starts with Sent by and the text %UNSUBSCRIBE_URL%: it becomes the opt-out line.") }}</p>
+    <div class="actions">
+      <button class="primary" name="then" value="approve">{{ t("Approve") }}</button>
+      <button name="then" value="save">{{ t("Save") }}</button>
+      <button class="quiet danger" name="then" value="reject" data-confirm="{{ t('Reject? This lead is then never contacted.') }}">{{ t("Reject") }}</button>
+    </div>
+  </form>
+  {{ demo_video() }}
+{% elif stage == "approved" %}
+  <h2>{{ t("Next: send it yourself") }}</h2>
+  <p>{{ t("Outreel sends nothing. Open the file in your mail app, send it, then record it here.") }}</p>
+  {% if not lead.email %}<p class="notice warn">{{ t("No email address yet. Add one on the right, or copy the text by hand.") }}</p>
+  {% elif not has_mailbox %}<p class="notice warn">{{ t("Set the address you send from first.") }} <a href="/settings">{{ t("Settings") }}</a></p>{% endif %}
+  <div class="actions">
+    {% if lead.email and has_mailbox %}<a class="button primary" href="{{ url }}/message.eml">{{ t("Open in mail app") }}</a>{% endif %}
+    {{ move("sent", t("I have sent it")) }}
+  </div>
+  <p class="hint">{{ t("Sent today: {n} of {cap}", n=sent_today, cap=cap) }}</p>
+  {% if message %}<h3>{{ message.subject }}</h3><pre>{{ message.body }}</pre>{% endif %}
+{% elif stage == "sent" %}
+  <h2>{{ t("Waiting for a reply") }}</h2>
+  {{ reply_form() }}
+  <div class="actions">{{ move("replied", t("They replied")) }}{{ move("lost", t("No reply, close it"), "quiet") }}</div>
+{% elif stage == "replied" %}
+  <h2>{{ t("Next: answer them") }}</h2>
+  {{ reply_form() }}
+  <div class="actions">{{ move("won", t("Became a client")) }}{{ move("lost", t("Said no"), "quiet") }}</div>
+{% elif stage == "skipped" %}
+  <h2>{{ t("Left out") }}</h2>
+  <p>{{ history[0].note or "" }}</p>
+  <form method="post" action="{{ url }}/reopen" class="inline"><label>{{ t("Why take it back?") }}<input name="reason" required></label><button>{{ t("Take it back") }}</button></form>
+{% else %}
+  <h2>{{ t("Closed") }}</h2><p>{{ history[0].note or t("Nothing more to do here.") }}</p>
+{% endif %}
+</section>
+{% if site %}
+<section class="panel">
+  <h2>{{ t("From their website") }}</h2>
+  {% if site.description or site.title %}<p>{{ site.description or site.title }}</p>{% endif %}
+  {% if site.products %}<ul class="plain rows">{% for item in site.products %}<li><span><strong>{{ item.name }}</strong></span><span>{{ item.price }}</span></li>{% endfor %}</ul>{% endif %}
+</section>
+{% endif %}
+</div>
+<aside class="facts">
+  {% if score %}<section class="panel"><h2>{{ t("Score") }}</h2><p class="score">{{ score.score }}<small>/100</small></p><p>{{ score.reason }}</p></section>{% endif %}
+  <section class="panel">
+    <h2>{{ t("Contact") }}</h2>
+    {% if can_edit_email and not blocked %}
+    <form method="post" action="{{ url }}/email" class="stack"><label>{{ t("Public business email") }}<input name="email" type="email" value="{{ lead.email or '' }}" required></label><button>{{ t("Save") }}</button></form>
+    {% else %}<p>{{ lead.email or t("no email address") }}</p>{% endif %}
+    <p class="hint">{{ t("Niche") }}: {{ lead.niche or "–" }}{% if cost is not none %}<br>{{ t("AI cost") }}: ${{ "%.4f" | format(cost) }}{% endif %}</p>
+    {% if not blocked %}{{ button(url ~ "/block", t("Never contact again"), "quiet danger", t("Put this business on the do-not-contact list? This cannot be undone here.")) }}{% endif %}
+  </section>
+  <section class="panel">
+    <h2>{{ t("History") }}</h2>
+    <ol class="history">{% for entry in history %}<li><time datetime="{{ (entry.at | local).isoformat() }}">{{ (entry.at | local).strftime("%d/%m %H:%M") }}</time><span>{{ state(entry.to_state.value, t) }}{% if entry.note %}<small>{{ entry.note }}</small>{% endif %}</span></li>{% endfor %}</ol>
+  </section>
+</aside>
+</div>
+{% endblock %}

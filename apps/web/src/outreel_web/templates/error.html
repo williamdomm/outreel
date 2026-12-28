@@ -1,0 +1,6 @@
+{% extends "base.html" %}
+{% block main %}
+<h1>{{ t("This did not work") if detail else t("Nothing here") }}</h1>
+<p class="lead">{{ t(detail) if detail else t("The page does not exist, or what it showed was moved.") }}</p>
+<p><a class="button" href="/">{{ t("Go to the start page") }}</a></p>
+{% endblock %}

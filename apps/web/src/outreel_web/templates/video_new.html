@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% from "_macros.html" import job_panel with context %}
+{% block title %}{{ t("New video") }} · Outreel{% endblock %}
+{% block main %}
+<div class="head"><div><h1>{{ t("New video") }}</h1></div></div>
+{{ job_panel(job, t) }}
+<div class="split">
+  <section class="panel">
+    <h2>{{ t("From a product link") }}</h2>
+    <p>{{ t("Outreel reads the page and takes over the name, description, price and photos.") }}</p>
+    <form method="post" action="/videos/from-link" class="stack">
+      <label>{{ t("Product page") }}<input name="url" type="text" inputmode="url" required placeholder="https://shop.vn/san-pham"></label>
+      <button class="primary">{{ t("Read the page") }}</button>
+      {% if not has_ai %}<p class="hint">{{ t("Without an AI key, only what the page states in its product data is taken over.") }}</p>{% endif %}
+    </form>
+  </section>
+  <section class="panel">
+    <h2>{{ t("From your own photos") }}</h2>
+    <form method="post" action="/videos" enctype="multipart/form-data" class="stack">
+      <label>{{ t("Product name") }}<input name="name" required maxlength="200"></label>
+      <label>{{ t("What it is and does") }}<textarea name="description" required rows="4" maxlength="5000"></textarea></label>
+      <div class="fields">
+        <label>{{ t("Price") }}<input name="price" maxlength="100"></label>
+        <label>{{ t("Language of the video") }}<select name="language"><option value="Vietnamese" {% if lang == "vi" %}selected{% endif %}>Tiếng Việt</option><option value="English" {% if lang == "en" %}selected{% endif %}>English</option></select></label>
+      </div>
+      <label>{{ t("Photos and clips") }}<input name="photos" type="file" multiple accept=".jpg,.jpeg,.png,.webp,.mp4,.mov,.webm"></label>
+      <button class="primary">{{ t("Create the video") }}</button>
+    </form>
+  </section>
+</div>
+{% endblock %}

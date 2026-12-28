@@ -1,0 +1,40 @@
+{% macro icon(name) %}
+<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+{%- if name == "home" %}<path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/>
+{%- elif name == "video" %}<rect x="6" y="3" width="12" height="18" rx="2.5"/><path d="M10.5 9.5v5l4-2.5z"/>
+{%- elif name == "leads" %}<circle cx="9" cy="8" r="3.5"/><path d="M3 20c0-4 2.5-6 6-6s6 2 6 6M16 5.2a3.5 3.5 0 010 5.6M17.5 14.4c2.3.8 3.5 2.7 3.5 5.6"/>
+{%- elif name == "settings" %}<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>
+{%- elif name == "up" %}<path d="M6 14l6-6 6 6"/>
+{%- elif name == "down" %}<path d="M6 10l6 6 6-6"/>
+{%- elif name == "remove" %}<path d="M6 6l12 12M18 6L6 18"/>
+{%- elif name == "add" %}<path d="M12 5v14M5 12h14"/>
+{%- endif %}
+</svg>
+{% endmacro %}
+
+{% macro job_panel(job, t) %}
+{% if job and (job.active or job.error or job.notes) %}
+<div id="job" {% if job.active %}data-job="{{ job.id }}"{% endif %} aria-live="polite">{% include "_job.html" %}</div>
+{% endif %}
+{% endmacro %}
+
+{% macro cards(items, t) %}
+<ul class="reels">
+  {% for card in items %}
+  <li><a class="reel" href="{{ card.project.url }}">
+    <span class="frame">
+      {% if card.picture %}<img src="{{ card.project.url }}/files/{{ card.picture | urlencode }}?v={{ card.project.version(card.picture) }}" alt="" loading="lazy">{% endif %}
+      <span class="tag {{ card.stage }}">{{ t({"video": "Finished", "script": "Has a script", "brief": "Needs a script", "broken": "Cannot be read"}[card.stage]) }}</span>
+    </span>
+    <strong>{{ card.name }}</strong>
+    <small>{{ card.changed.strftime("%d/%m/%Y %H:%M") }}</small>
+  </a></li>
+  {% endfor %}
+</ul>
+{% endmacro %}
+
+{% macro state(value, t) %}<span class="state {{ value }}">{{ t("state:" ~ value) }}</span>{% endmacro %}
+
+{% macro button(url, text, kind="", confirm="") %}
+<form method="post" action="{{ url }}" {% if confirm %}data-confirm="{{ confirm }}"{% endif %}><button class="{{ kind }}">{{ text }}</button></form>
+{% endmacro %}

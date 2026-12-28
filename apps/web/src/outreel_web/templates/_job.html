@@ -1,0 +1,16 @@
+{% if job.active %}
+<div class="notice busy">
+  <strong>{{ t(job.title) }}…</strong>
+  {% if job.steps %}
+  <progress max="{{ job.steps }}" value="{{ job.step - 0.5 if job.step else 0 }}"></progress>
+  <span>{{ t("Step {step} of {steps}", step=job.step, steps=job.steps) }}</span>
+  {% else %}<progress></progress>{% endif %}
+</div>
+{% elif job.error %}
+<div class="notice error" role="alert"><strong>{{ t("Did not work: {title}", title=t(job.title)) }}</strong><p>{{ t(job.error) }}</p>
+{% for note in job.notes %}<p>{{ note }}</p>{% endfor %}</div>
+{% elif job.notes %}
+<div class="notice warn"><strong>{{ t("Finished, with remarks: {title}", title=t(job.title)) }}</strong>
+{% for note in job.notes[:12] %}<p>{{ note }}</p>{% endfor %}
+{% if job.notes | length > 12 %}<p>{{ t("And {n} more.", n=job.notes | length - 12) }}</p>{% endif %}</div>
+{% endif %}

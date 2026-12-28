@@ -1,0 +1,36 @@
+{% from "_macros.html" import icon %}
+<!doctype html>
+<html lang="{{ lang }}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>{% block title %}Outreel{% endblock %}</title>
+  <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/app.css">
+  <script src="/static/app.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">{{ t("Skip to content") }}</a>
+<header class="nav">
+  <a class="brand" href="/"><span class="brand-mark" aria-hidden="true"></span>Outreel</a>
+  <nav aria-label="{{ t('Main') }}">
+    {% for url, name, picture in [("/", "Home", "home"), ("/videos", "Videos", "video"), ("/leads", "Leads", "leads"), ("/settings", "Settings", "settings")] %}
+    <a href="{{ url }}" {% if path == url or (url != "/" and path.startswith(url)) %}aria-current="page"{% endif %}>{{ icon(picture) }}<span>{{ t(name) }}</span></a>
+    {% endfor %}
+  </nav>
+  <form class="language" method="post" action="/language">
+    <input type="hidden" name="back" value="{{ path }}">
+    {% for code, name in languages.items() %}
+    <button name="code" value="{{ code }}" lang="{{ code }}" {% if code == lang %}aria-pressed="true"{% else %}aria-pressed="false"{% endif %}>{{ name }}</button>
+    {% endfor %}
+  </form>
+</header>
+<main id="main">
+  {% if flash %}
+  <div class="notice {{ flash[0] }}" role="{{ 'alert' if flash[0] == 'error' else 'status' }}">{{ flash[1] }}</div>
+  {% endif %}
+  {% block main %}{% endblock %}
+</main>
+</body>
+</html>

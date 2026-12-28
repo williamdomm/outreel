@@ -1,0 +1,65 @@
+{% extends "base.html" %}
+{% from "_macros.html" import job_panel, state, button with context %}
+{% block title %}{{ t("Leads") }} · Outreel{% endblock %}
+{% block main %}
+<div class="head"><div><h1>{{ t("Leads") }}</h1></div><a href="/leads/blocked">{{ t("Do-not-contact list") }}</a></div>
+{{ job_panel(job, t) }}
+{% if total %}
+<dl class="numbers">
+  <div><dt>{{ t("Leads") }}</dt><dd>{{ total }}</dd></div>
+  <div><dt>{{ t("Messages sent") }}</dt><dd>{{ sent }}</dd></div>
+  <div><dt>{{ t("Reply rate") }}</dt><dd>{{ "%.0f%%" | format(reply_rate * 100) if reply_rate is not none else "–" }}</dd></div>
+  <div><dt>{{ t("Clients won") }}</dt><dd>{{ won }}</dd></div>
+  <div><dt>{{ t("AI cost per lead") }}</dt><dd>{{ "$%.4f" | format(cost) if cost is not none else "–" }}</dd></div>
+</dl>
+{% if to_read or to_check or to_score %}
+<section class="panel">
+  <h2>{{ t("Next for the whole list") }}</h2>
+  <div class="actions">
+    {% if to_read %}{{ button("/leads/read", t("Read new websites ({n})", n=to_read)) }}{% endif %}
+    {% if to_check %}{{ button("/leads/check", t("Check against your rules ({n})", n=to_check)) }}{% endif %}
+    {% if to_score %}<form method="post" action="/leads/score" data-confirm="{{ t('Score with AI? Paid calls: {n}.', n=to_score) }}"><button {% if not has_ai %}disabled{% endif %}>{{ t("Score with AI ({n})", n=to_score) }}</button></form>{% endif %}
+  </div>
+</section>
+{% endif %}
+<nav class="tabs" aria-label="{{ t('Stage') }}">
+  <a href="/leads" {% if not group %}aria-current="page"{% endif %}>{{ t("All") }} <span>{{ total }}</span></a>
+  {% for name, number in counts.items() %}<a href="/leads?group={{ name }}" {% if group == name %}aria-current="page"{% endif %}>{{ t("group:" ~ name) }} <span>{{ number }}</span></a>{% endfor %}
+</nav>
+<form class="search" role="search"><input type="hidden" name="group" value="{{ group }}"><input type="search" name="q" value="{{ q }}" placeholder="{{ t('Search name, website or niche') }}" aria-label="{{ t('Search name, website or niche') }}"><button>{{ t("Search") }}</button></form>
+{% if leads %}
+<div class="table leads"><table>
+  <thead><tr><th>{{ t("Business") }}</th><th>{{ t("Email") }}</th><th>{{ t("Niche") }}</th><th class="number">{{ t("Score") }}</th><th>{{ t("Stage") }}</th></tr></thead>
+  <tbody>
+  {% for lead in leads %}
+  <tr><td><a href="/leads/{{ lead.id }}"><strong>{{ lead.name }}</strong></a><small>{{ lead.domain }}</small></td><td>{{ lead.email or "–" }}</td><td>{{ lead.niche or "–" }}</td><td class="number">{{ scores[lead.id].score if lead.id in scores else "–" }}</td><td>{{ state(lead.state.value, t) }}</td></tr>
+  {% endfor %}
+  </tbody>
+</table></div>
+{% else %}<p class="empty">{{ t("No lead matches.") }}</p>{% endif %}
+{% else %}
+<p class="empty">{{ t("No leads yet. Import a list of shops to start reaching out.") }}</p>
+{% endif %}
+<div class="split">
+  <section class="panel">
+    <h2>{{ t("Import a list") }}</h2>
+    <p>{{ t("A CSV file with the columns name and website; email and niche are optional.") }}</p>
+    <form method="post" action="/leads/import" enctype="multipart/form-data" class="stack">
+      <label>{{ t("CSV file") }}<input type="file" name="file" accept=".csv,text/csv" required></label>
+      <button class="{{ '' if total else 'primary' }}">{{ t("Import") }}</button>
+    </form>
+  </section>
+  <section class="panel">
+    <h2>{{ t("Add one lead") }}</h2>
+    <form method="post" action="/leads" class="stack">
+      <div class="fields">
+        <label>{{ t("Business name") }}<input name="name" required maxlength="200"></label>
+        <label>{{ t("Website") }}<input name="website" required inputmode="url"></label>
+        <label>{{ t("Public business email") }}<input name="email" type="email"></label>
+        <label>{{ t("Niche") }}<input name="niche" maxlength="100"></label>
+      </div>
+      <button>{{ t("Add") }}</button>
+    </form>
+  </section>
+</div>
+{% endblock %}
