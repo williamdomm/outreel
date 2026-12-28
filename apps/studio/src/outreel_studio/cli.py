@@ -35,7 +35,7 @@ from .music import MusicError, check_music, pick_music
 from .plan import plan_scenes
 from .platforms import Platform, length_warning, pick_aspect
 from .preview import check_preview_output, preview
-from .render import check_output, cover_path, render, srt_path
+from .render import check_output, cover_path, render, srt_path, write_post
 from .scriptgen import MAX_VARIANTS, generate_script, generate_variants
 from .voices import Gender, VoiceListError, fetch_voices, filter_voices
 
@@ -460,25 +460,7 @@ def _render(
     typer.echo(f"Video: {out}")
     typer.echo(f"Subtitles: {srt_path(out)}")
     typer.echo(f"Cover: {cover_path(out)}")
-    typer.echo(f"Caption: {_write_post(script, out, label)}")
-
-
-def _write_post(script: Script, out: Path, label: str) -> Path:
-    """Writes the caption, the AI label if any and the hashtags next to the video.
-
-    Args:
-        script: The rendered script.
-        out: The video file; the post text goes to the same name with ``.txt``.
-        label: The AI disclosure, or ``""``.
-
-    Returns:
-        The written text file.
-    """
-    tags = " ".join("#" + t.lstrip("#").replace(" ", "") for t in script.hashtags)
-    post = out.with_suffix(".txt")
-    parts = [script.caption, label, tags] if label else [script.caption, tags]
-    post.write_text("\n\n".join(parts) + "\n", encoding="utf-8")
-    return post
+    typer.echo(f"Caption: {write_post(script, out, label)}")
 
 
 def _show_plan(
@@ -946,7 +928,7 @@ def _render_job(
             logo=logo,
             label=label,
         )
-        _write_post(script, job.out, label)
+        write_post(script, job.out, label)
     except Exception as e:  # one failed video must not stop the batch
         reason = _reason(e)
         logger.error("Failed %s: %s", job.script, reason)

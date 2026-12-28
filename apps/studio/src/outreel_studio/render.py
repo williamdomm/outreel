@@ -46,6 +46,24 @@ def cover_path(out: Path) -> Path:
     return out.with_suffix(".cover.jpg")
 
 
+def write_post(script: Script, out: Path, label: str) -> Path:
+    """Writes the caption, the AI label if any and the hashtags next to the video.
+
+    Args:
+        script: The rendered script.
+        out: The video file; the post text goes to the same name with ``.txt``.
+        label: The AI disclosure, or ``""``.
+
+    Returns:
+        The written text file.
+    """
+    tags = " ".join("#" + t.lstrip("#").replace(" ", "") for t in script.hashtags)
+    post = out.with_suffix(".txt")
+    parts = [script.caption, label, tags] if label else [script.caption, tags]
+    post.write_text("\n\n".join(parts) + "\n", encoding="utf-8")
+    return post
+
+
 def _part_path(out: Path) -> Path:
     """Where ffmpeg writes the video before it replaces ``out``."""
     return out.with_name(f"{out.stem}.part{out.suffix}")
