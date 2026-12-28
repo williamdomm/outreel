@@ -22,6 +22,7 @@ FALLBACKS = ("Arial Bold", "Noto Sans Bold", "DejaVu Sans Bold", "Liberation San
 """Fonts to use, in this order, when the chosen one lacks letters of the text."""
 
 _PROBE_SIZE = 200
+_MEASURE_SIZE = 1000
 _WIDE_LETTER = 0.62
 """Width of an upper-case letter as a share of the ASS font size, for a font not found."""
 _MIN_ONE_LINE = 0.6
@@ -29,16 +30,17 @@ _MIN_ONE_LINE = 0.6
 
 
 @lru_cache(maxsize=16)
-def _load(path: Path) -> ImageFont.FreeTypeFont | None:
+def _load(path: Path, size: int) -> ImageFont.FreeTypeFont | None:
     try:
-        return ImageFont.truetype(str(path), _PROBE_SIZE)
+        # The basic engine is in every Pillow build, so all computers get the same result.
+        return ImageFont.truetype(str(path), size, layout_engine=ImageFont.Layout.BASIC)
     except (OSError, ValueError):
         return None
 
 
 def _lacks(path: Path, letters: str) -> int:
     """How many of the letters a font file has no glyph for; 0 if it cannot be read."""
-    font = _load(path)
+    font = _load(path, _PROBE_SIZE)
     if font is None:
         return 0
     missing = bytes(font.getmask("\U0010fffe"))
@@ -59,11 +61,13 @@ class Typeface:
 
     def width(self, text: str, size: float) -> float:
         """Width in pixels of one line of text at an ASS font size."""
-        font = _load(self.path) if self.path is not None else None
+        font = _load(self.path, _MEASURE_SIZE) if self.path is not None else None
         if font is None:
             return len(text) * _WIDE_LETTER * size
         # An ASS font size is the height from ascent to descent, not the em square.
-        return font.getlength(text) * size / sum(font.getmetrics())
+        # Letter by letter, because libass does not move pairs such as "AV" together.
+        length = sum(font.getlength(letter) for letter in text)
+        return length * size / sum(font.getmetrics())
 
     def fit(self, lines: list[str], size: int, room: int) -> tuple[list[str], int]:
         """Makes text fit a width: smaller, or on two lines if it would get too small.

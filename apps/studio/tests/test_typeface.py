@@ -50,6 +50,12 @@ def test_long_headline_stays_inside_the_frame(
     assert bottom <= layout.headline_bottom
 
 
+def test_width_is_measured_without_kerning(aileron_face: Typeface) -> None:
+    """The renderer does not kern; Pillow may, depending on how it was built."""
+    pair = aileron_face.width("A", 100) + aileron_face.width("V", 100)
+    assert aileron_face.width("AV" * 10, 100) == pytest.approx(10 * pair)
+
+
 def test_short_text_is_untouched(aileron_face: Typeface) -> None:
     assert aileron_face.fit(["COLD"], 96, 900) == (["COLD"], 96)
     assert Typeface("Unknown").fit(["COLD"], 96, 900) == (["COLD"], 96)

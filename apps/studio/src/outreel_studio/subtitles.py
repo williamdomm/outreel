@@ -107,7 +107,7 @@ def _headline(text: str, typeface: Typeface, layout: Layout) -> str:
     """A headline as ASS text that fits between the side margins, or ``""``."""
     lines = _clean(text, breaks=True).split(r"\N")
     style = layout.headline
-    room = layout.width - 2 * (layout.margin_h + style.outline)
+    room = layout.width - 2 * (layout.margin_h + style.outline + style.shadow)
     lines, size = typeface.fit(lines, style.size, room)
     joined = r"\N".join(lines)
     return joined if size == style.size else rf"{{\fs{size}}}{joined}"
@@ -116,7 +116,7 @@ def _headline(text: str, typeface: Typeface, layout: Layout) -> str:
 def _group_size(words: list[str], typeface: Typeface, layout: Layout) -> str:
     """The tag that makes a group of spoken words fit the width, or ``""``."""
     style = layout.subtitle
-    room = layout.width - 2 * (layout.margin_h + style.outline)
+    room = layout.width - 2 * (layout.margin_h + style.outline + style.shadow)
     # The spoken word is drawn 10% larger; the longest one decides.
     text = " ".join(words)
     grown = max(typeface.width(word, style.size) for word in words) * 0.1
