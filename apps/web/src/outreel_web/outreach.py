@@ -25,6 +25,7 @@ from outreel_agent.drafts import (
     to_editable,
 )
 from outreel_agent.enrich import read_site
+from outreel_agent.exporter import export_csv
 from outreel_agent.importer import ImportReport, import_csv
 from outreel_agent.leads import TRANSITIONS, LeadInput, LeadState
 from outreel_agent.outbox import MailSender, build_message
@@ -141,6 +142,15 @@ def import_leads(data: bytes, filename: str) -> ImportReport:
                 return import_csv(path, store)
         except ValueError as exc:
             raise ValueError(str(exc).replace(str(path), filename)) from exc
+
+
+def leads_csv() -> bytes:
+    """Every lead with its state and score as a CSV file for a spreadsheet."""
+    with tempfile.TemporaryDirectory(prefix="outreel-export-") as folder:
+        path = Path(folder) / "leads.csv"
+        with open_store() as store:
+            export_csv(store.leads(), store.scores(), path)
+        return path.read_bytes()
 
 
 def add_lead(name: str, website: str, email: str, niche: str) -> LeadRecord:

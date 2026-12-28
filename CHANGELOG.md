@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `outreel-web`: a web interface on your own computer, in Vietnamese and English, over the same files and lead store as the command lines. Make a video from a product link or photos, edit its scenes, preview, render and download it; take leads from a CSV file to a reply, one next step at a time. Works without an AI key, except for the steps that need a model. New setting `OUTREEL_PROJECTS_DIR`.
 - `outreel-web`: copy a video to try another script or look; the original and its rendered files stay as they are.
+- `outreel-web`: download all leads as a CSV file, like `outreel-agent leads export`.
 
 ### Fixed
 

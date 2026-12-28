@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import csv
 import email
+from io import StringIO
 from pathlib import Path
 
 import pytest
@@ -225,3 +227,15 @@ def test_ai_draft(browser: Browser, demoed: str, monkeypatch: pytest.MonkeyPatch
     browser.submit(f"{demoed}/draft")
     assert browser.finish("lead:1").error is None
     assert "Pots film" in browser.get(demoed).text
+
+
+def test_export(browser: Browser, qualified: str) -> None:
+    browser.submit("/leads", name="=HYPERLINK(1)", website="b.example")
+    assert "/leads/export.csv" in browser.get("/leads").text
+    answer = browser.get("/leads/export.csv")
+    assert "attachment" in answer.headers["content-disposition"]
+    rows = list(csv.DictReader(StringIO(answer.content.decode("utf-8-sig"))))
+    assert [(row["name"], row["state"]) for row in rows] == [
+        ("Pots", "qualified"),
+        ("'=HYPERLINK(1)", "new"),  # a spreadsheet must not run it
+    ]

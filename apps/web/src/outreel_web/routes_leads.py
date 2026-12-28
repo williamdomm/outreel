@@ -69,6 +69,16 @@ def list_leads(request: Request, shared: Shared, group: str = "", q: str = "") -
     )
 
 
+@router.get("/export.csv")
+def export() -> Response:
+    """All leads as a CSV file."""
+    headers = {
+        "Content-Disposition": 'attachment; filename="outreel-leads.csv"',
+        "Cache-Control": "no-store",
+    }
+    return Response(outreach.leads_csv(), media_type="text/csv", headers=headers)
+
+
 @router.post("/import")
 def import_leads(t: T, file: Annotated[UploadFile, File()]) -> Response:
     """Imports a CSV file."""

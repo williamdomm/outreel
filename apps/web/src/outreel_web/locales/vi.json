@@ -321,5 +321,6 @@
   "Every scene needs a text for the voice.": "Mỗi cảnh cần có lời đọc.",
   "{name} (copy)": "{name} (bản sao)",
   "This is the copy.": "Đây là bản sao.",
-  "Copy this video": "Tạo bản sao"
+  "Copy this video": "Tạo bản sao",
+  "Download as CSV": "Tải về dạng CSV"
 }
