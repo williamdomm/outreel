@@ -82,12 +82,13 @@ def _key(name: str) -> str:
     return "".join(c for c in name.lower() if c.isalnum())
 
 
-def _family(path: Path) -> str | None:
-    """Returns the family name stored in a font file, or ``None`` if it cannot be read."""
+def _names(path: Path) -> set[str]:
+    """Returns the normalised family and family-with-style names stored in a font file."""
     try:
-        return ImageFont.truetype(str(path), 12).getname()[0]
+        family, style = ImageFont.truetype(str(path), 12).getname()
     except (OSError, ValueError):
-        return None
+        return set()
+    return {_key(family or ""), _key(f"{family} {style}")}
 
 
 def find_font(fonts_dir: Path, family: str) -> Path | None:
@@ -98,7 +99,8 @@ def find_font(fonts_dir: Path, family: str) -> Path | None:
 
     Args:
         fonts_dir: Folder to search.
-        family: Font family name, e.g. ``"Arial Black"``.
+        family: Font family name, e.g. ``"Arial Black"``, or one with its style, e.g.
+            ``"Arial Bold"``.
 
     Returns:
         The first matching file, or ``None`` when the folder is missing or has no match.
@@ -111,8 +113,7 @@ def find_font(fonts_dir: Path, family: str) -> Path | None:
         if _key(path.stem) == wanted:
             return path
     for path in files:
-        name = _family(path)
-        if name is not None and _key(name) == wanted:
+        if wanted in _names(path):
             return path
     return None
 

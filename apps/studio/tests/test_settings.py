@@ -105,6 +105,14 @@ def test_check_font_found_is_quiet(tmp_path: Path, caplog: pytest.LogCaptureFixt
     assert not caplog.records
 
 
+def test_font_found_by_family_and_style(aileron: Path) -> None:
+    font = aileron / "aileron.ttf"
+    renamed = font.rename(aileron / "a1.ttf")
+    assert find_font(aileron, "Aileron") == renamed
+    assert find_font(aileron, "Aileron Regular") == renamed
+    assert find_font(aileron, "Aileron Bold") is None
+
+
 def test_header_font() -> None:
     assert header(DEFAULT_FONT) == HEADER
     custom = header("DejaVu Sans, Bold")
