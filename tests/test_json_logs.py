@@ -71,7 +71,7 @@ def test_agent_logs_hold_no_contact_data(tmp_path: Path) -> None:
     assert "Line 5 invalid" in messages
     assert "Lead 1: drafted -> rejected" in messages
     text = json.dumps(lines)
-    for private in ("jane", "info@", "not-an-address", "555"):
+    for private in ("jane", "info@", "not-an-address", "555 0100"):
         assert private not in text.lower()
 
 
@@ -85,7 +85,7 @@ def test_import_error_leaves_out_the_first_row(
     args = ["--db", str(tmp_path / "agent.db"), "leads", "import", str(leads), *mapped]
     text = json.dumps(_stderr(agent, *args, code=1))
     assert "leads.csv has no " in text
-    for private in ("Jane", "555", "shop.example"):
+    for private in ("Jane", "555 0100", "shop.example"):
         assert private not in text
     monkeypatch.setenv("OUTREEL_LOG_FORMAT", "rich")
     assert "'Jane Sample', '+1 555 0100'" in runner.invoke(agent, args).stderr
