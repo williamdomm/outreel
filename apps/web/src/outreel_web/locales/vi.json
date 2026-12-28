@@ -318,5 +318,8 @@
   "the message was drafted with another sender name or postal address than OUTREEL_SENDER_NAME and OUTREEL_SENDER_ADDRESS": "tin được soạn với tên hoặc địa chỉ khác OUTREEL_SENDER_NAME và OUTREEL_SENDER_ADDRESS hiện tại",
   "website is empty": "website đang trống",
   "A lead with one of these domains was added meanwhile; nothing was added.": "Đã có khách dùng website này; chưa thêm gì.",
-  "Every scene needs a text for the voice.": "Mỗi cảnh cần có lời đọc."
+  "Every scene needs a text for the voice.": "Mỗi cảnh cần có lời đọc.",
+  "{name} (copy)": "{name} (bản sao)",
+  "This is the copy.": "Đây là bản sao.",
+  "Copy this video": "Tạo bản sao"
 }

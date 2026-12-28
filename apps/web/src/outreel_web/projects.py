@@ -8,6 +8,7 @@ same shape. Only ``options.json`` is new: the choices the command line takes as 
 from __future__ import annotations
 
 import re
+import shutil
 import unicodedata
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -217,6 +218,20 @@ class Projects:
                 key = f"{base}-{number}"
             else:
                 return Project(self.root / key, key)
+
+    def copy(self, project: Project, title: str) -> Project:
+        """Copies a video's details, media, script and look, without what was rendered."""
+        product, script, options = project.product(), project.script(), project.options()
+        copied = self.new(title)
+        for name in {*product.images, product.logo, options.music} - {""}:
+            source = project.file(name)
+            if source is not None:
+                shutil.copy2(source, copied.folder / name)
+        product.model_copy(update={"name": title}).save(copied.folder / BRIEF)
+        if script is not None:
+            script.save(copied.folder / SCRIPT)
+        copied.save_options(options)
+        return copied
 
     def discard(self, project: Project) -> None:
         """Moves a project to the trash folder; nothing is erased."""

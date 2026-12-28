@@ -115,7 +115,10 @@
   {% endif %}
 </section>
 {% if not project.lead_id %}
+<div class="actions">
+<form method="post" action="{{ project.url }}/copy"><button class="quiet">{{ t("Copy this video") }}</button></form>
 <form method="post" action="{{ project.url }}/discard" data-confirm="{{ t('Move this video to the trash folder?') }}"><button class="quiet danger">{{ t("Delete this video") }}</button></form>
+</div>
 {% endif %}
 </div>
 

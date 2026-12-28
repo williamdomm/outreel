@@ -306,6 +306,16 @@ def save_script(
     return go(f"{project.url}#result")
 
 
+@router.post("/{key}/copy")
+def copy(project: ProjectPath, shared: Shared, t: T) -> Response:
+    """Copies a video, to try another script or look."""
+    _editable(project, shared)
+    if project.lead_id is not None:
+        raise ValueError("A lead's demo stays with the lead.")
+    title = t("{name} (copy)", name=project.product().name)
+    return go(shared.projects.copy(project, title).url, t("This is the copy."))
+
+
 @router.post("/{key}/discard")
 def discard(project: ProjectPath, shared: Shared, t: T) -> Response:
     """Moves a video to the trash folder."""

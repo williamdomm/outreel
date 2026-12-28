@@ -259,3 +259,21 @@ def test_music(browser: Browser, folder: Path) -> None:
         headers={"referer": f"http://localhost{URL}"},
     )
     assert 'class="notice error"' in answer.text
+
+
+def test_copy_keeps_the_work_but_not_the_result(
+    browser: Browser, folder: Path, photo: bytes, rendered: list[dict[str, object]]
+) -> None:
+    files = {"logo": ("logo.jpg", photo)}
+    browser.post(f"{URL}/script", data=script_form(then="render"), files=files)
+    browser.finish("video:cold-bottle")
+    answer = browser.submit(f"{URL}/copy")
+    assert answer.url.path == "/videos/cold-bottle-copy"
+    copied = folder.parent / "cold-bottle-copy"
+    product = Product.load(copied / "product.json")
+    assert product.name == "Cold bottle (copy)"
+    assert all((copied / name).is_file() for name in [*product.images, product.logo])
+    assert (copied / "script.json").read_text() == (folder / "script.json").read_text()
+    assert (copied / "options.json").read_text() == (folder / "options.json").read_text()
+    assert not (copied / "video.mp4").exists()
+    assert (folder / "video.mp4").is_file()
