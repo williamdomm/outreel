@@ -61,5 +61,5 @@ Exit criterion: 100 leads taken through the pipeline; reply rate measured.
 
 - Bundle an open-licensed subtitle font so every platform renders the same look without installing Arial Black
 - Batch LLM mode (FR-L7)
-- Web UI; white-label mode for agencies
+- Web interface for several people (login, job queue); white-label mode for agencies. Done (Unreleased): the local interface for one operator (`outreel-web`, FR-U1…U5, [ADR-0011](../adr/0011-local-web-interface.md))
 - Hook performance records per niche: which hooks won, fed back into script prompts

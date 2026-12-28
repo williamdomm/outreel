@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `outreel-web`: a web interface on your own computer, in Vietnamese and English, over the same files and lead store as the command lines. Make a video from a product link or photos, edit its scenes, preview, render and download it; take leads from a CSV file to a reply, one next step at a time. Works without an AI key, except for the steps that need a model. New setting `OUTREEL_PROJECTS_DIR`.
+
 ### Fixed
 
 - `outreel-studio`: a long headline is no longer cut off at both sides of the frame; it is drawn smaller or on two lines, and wide groups of spoken words are drawn smaller.

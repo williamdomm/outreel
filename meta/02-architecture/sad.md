@@ -186,9 +186,9 @@ A model API error (network, HTTP error, rate limit, no answer within the `[timeo
 |---|---|---|
 | v0.x (now) | Operator's laptop (macOS tested) | `uv sync`; keys in `.env`; outputs next to the brief; ledger in `data/` |
 | Daily agent runs (planned) | Same laptop via a scheduler, or a small VPS | Needs fonts for libass on Linux; email credentials; lead store on disk (SQLite, `data/agent.db`, [ADR-0010](../adr/0010-sqlite-sqlalchemy-lead-store.md)) |
-| Web UI (later) | Single small server | Same packages behind a thin web layer |
+| Web interface | The same laptop, `outreel-web` | A thin layer over the same packages and files, reachable from that computer only ([ADR-0011](../adr/0011-local-web-interface.md)) |
 
-No server component exists today; nothing is exposed to the internet.
+The web interface is the only server component. It listens on 127.0.0.1, so nothing is exposed to the internet.
 
 ## 7. Technology
 

@@ -33,6 +33,7 @@ AI product-video studio + outreach agent, built on a provider-agnostic LLM layer
 | **Studio** (`apps/studio`) | Working | Product brief + photos (and optional video clips) → vertical video with a hook-first script, AI voiceover, word-by-word TikTok-style subtitles, scene headlines, caption and hashtags. ~30 s to render a 25 s video on a laptop. |
 | **LLM gateway** (`packages/llm`) | Working | One call, many providers, with [Pydantic AI](https://ai.pydantic.dev/) underneath: `llm.generate(task, ..., output_type=MyModel)` returns a typed object validated by Pydantic (one corrective retry on invalid output), routes fall back through Pydantic AI's `FallbackModel`, and every call lands in a cost ledger (tokens, USD, seconds). |
 | **Agent** (`apps/agent`) | Working from lead list to sorted reply; you send the messages | Today: `outreel-agent leads import <csv>` loads leads into a SQLite lead store (deduplicated by website domain, append-only state history), and `leads list` / `leads show` print them (`leads set-email` and `leads reopen` correct them by hand); `outreel-agent enrich` reads their public websites (`robots.txt` honoured) for products, photos and a business mailbox, and `outreel-agent qualify` keeps those that pass the lead rules; `outreel-agent score` rates them and picks the product to demo; `outreel-agent demo` prepares a sample video of the lead's own product, for that lead only, and renders it once you have reviewed the script; `outreel-agent draft <lead-id>` writes an intro (LLM sentences in a fixed template with a real sender and an unsubscribe placeholder) into a review queue that you work through with `review`, `approve`, `edit` and `reject`; `outreel-agent unsubscribe` puts an email address or domain on a suppression list that drafting, approval and import respect. `outreel-agent export` writes approved messages as `.eml` files that you send from your own mail client; outreel itself sends nothing, and you record what happened with `mark-sent`, `mark-replied`, `won` and `lost`, under a daily cap; `outreel-agent triage` sorts a pasted reply, honours opt-outs and suggests an answer; `outreel-agent todo` lists what waits for you, and `outreel-agent stats` shows the funnel, reply rate and LLM cost per lead; `outreel-agent backup` copies the lead store safely. Planned: finds leads and sends approved emails. |
+| **Web interface** (`apps/web`) | Working | `outreel-web`: both of the above in the browser on your own computer, in Vietnamese and English |
 
 Outreel is built for people who make product videos **for others** (freelancers, small agencies, in-house marketers) and want to produce them in volume without a GPU, a video editor, or a single-vendor AI bill.
 
@@ -50,6 +51,18 @@ uv run python apps/studio/examples/demo/make_images.py
 uv run outreel-studio render apps/studio/examples/demo/product.json apps/studio/examples/demo/script.json
 open apps/studio/examples/demo/video.mp4   # macOS; xdg-open on Linux, start on Windows
 ```
+
+Prefer a browser? Everything is also in a web interface, in Vietnamese and English:
+
+```bash
+uv run outreel-web            # opens http://localhost:8321; only this computer can reach it
+```
+
+It makes videos from a product link or photos (scene editor, preview, render, download) and takes leads from a CSV file to a reply, one step at a time. It uses the same files as the commands below.
+
+<p align="center">
+  <img src="docs/assets/web-interface.jpg" alt="A video in the web interface: its photos, the scene editor and the finished video with its caption" width="760">
+</p>
 
 To let an LLM write the script, add a key for at least one provider:
 
@@ -136,6 +149,9 @@ outreel/
 ├── apps/agent/                  outreel-agent: outreach pipeline (from CSV import to sorted reply; sending is by hand)
 │   ├── src/outreel_agent/       leads · store · importer · enrich · qualify · score · demo · drafts · outbox · triage · todo · stats · exporter · backup · costs · evals · settings · cli
 │   └── tests/                   tmp SQLite store, CSV import, CLI
+├── apps/web/                    outreel-web: the web interface over both, on your own computer
+│   ├── src/outreel_web/         app · routes · projects · outreach · jobs · i18n · templates · static · locales
+│   └── tests/                   every flow through the HTTP client, without network or keys
 ├── meta/                        product, requirements, architecture (SAD), design, ADRs
 ├── .github/                     CI workflow, Dependabot, issue and PR templates, CODEOWNERS
 ├── pyproject.toml               workspace, Ruff, mypy, pytest and coverage settings
@@ -193,6 +209,7 @@ More in [apps/studio/README.md](apps/studio/README.md).
 | Data and config models | [Pydantic v2](https://docs.pydantic.dev/), [pydantic-settings](https://docs.pydantic.dev/latest/concepts/pydantic_settings/) for `OUTREEL_*` settings and `.env` |
 | LLM access | [Pydantic AI](https://ai.pydantic.dev/) (`pydantic-ai-slim[anthropic,openai]`): Anthropic via the official SDK, any OpenAI-compatible API, `FallbackModel`, typed structured output ([ADR-0008](meta/adr/0008-pydantic-ai-gateway.md)) |
 | Command lines | [Typer](https://typer.tiangolo.com/) |
+| Web interface | [FastAPI](https://fastapi.tiangolo.com/), [Jinja2](https://jinja.palletsprojects.com/) templates, [uvicorn](https://uvicorn.dev/); no Node ([ADR-0011](meta/adr/0011-local-web-interface.md)) |
 | Logging | stdlib `logging` with [Rich](https://rich.readthedocs.io/)'s `RichHandler` on stderr, or JSON lines (`OUTREEL_LOG_FORMAT=json`) |
 | Lead store | SQLite through the [SQLAlchemy 2](https://www.sqlalchemy.org/) ORM, append-only state history ([ADR-0010](meta/adr/0010-sqlite-sqlalchemy-lead-store.md)) |
 | Images and video | [Pillow](https://python-pillow.org/), ffmpeg bundled by [imageio-ffmpeg](https://github.com/imageio/imageio-ffmpeg), subtitles rendered by libass |
@@ -225,7 +242,7 @@ Why these: [ADR-0008](meta/adr/0008-pydantic-ai-gateway.md) (Pydantic AI gateway
 - [x] Agent: to-do list, funnel numbers and CSV export (`outreel-agent todo`, `stats`, `leads export`)
 - [x] Agent: lead corrections, store backup and LLM cost per lead (`leads set-email`, `leads reopen`, `backup`, `stats`)
 - [x] Prompt evaluation set (`outreel-agent eval --yes`, real billed calls)
-- [ ] Web UI
+- [x] Web interface for one operator, in Vietnamese and English (`outreel-web`)
 - [x] Subtitle fonts on macOS, Linux and Windows (`OUTREEL_FONTS_DIR`, `OUTREEL_SUBTITLE_FONT`)
 - [ ] Bundled open-licensed subtitle font
 
