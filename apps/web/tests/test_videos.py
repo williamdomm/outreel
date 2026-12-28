@@ -1,0 +1,261 @@
+"""Making a video from the browser: photos, script, preview, render, files."""
+
+from __future__ import annotations
+
+from io import BytesIO
+from pathlib import Path
+
+import httpx2
+import pytest
+from apps.web.tests.conftest import Browser
+
+from outreel_llm import LLMError
+from outreel_studio import ffmpeg, webpage
+from outreel_studio.models import Product, Script
+from outreel_studio.platforms import Platform
+from outreel_web import projects
+
+URL = "/videos/cold-bottle"
+
+
+@pytest.fixture
+def folder(browser: Browser, photo: bytes) -> Path:
+    """A video with two photos and a script; returns its folder."""
+    files = [("photos", ("a.jpg", photo)), ("photos", ("b.jpg", photo))]
+    data = {"name": "Cold bottle", "description": "Keeps water cold.", "price": "$20"}
+    answer = browser.post("/videos", data=data, files=files)
+    assert answer.url.path == URL
+    assert "Video created." in answer.text
+    browser.submit(f"{URL}/script/new")
+    return browser.services.projects.root / "cold-bottle"
+
+
+def script_form(**changes: object) -> dict[str, object]:
+    return {
+        "text": ["Hello there.", "Buy it."],
+        "headline": ["HELLO", ""],
+        "image": ["1", "0"],
+        "voice": "vi-VN-HoaiMyNeural",
+        "rate": "+8%",
+        "caption": "Nice",
+        "hashtags": "#cold, bottle",
+        "platform": "shorts",
+        "ai_label": "Made with AI",
+        "logo_corner": "bottom-left",
+        **changes,
+    }
+
+
+@pytest.fixture
+def rendered(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, object]]:
+    """Replaces the renderer; returns the options of each render."""
+    calls: list[dict[str, object]] = []
+
+    def fake(script: Script, images: list[Path], out: Path, **options: object) -> None:
+        calls.append(options)
+        for path in (out, out.with_suffix(".srt"), out.with_suffix(".cover.jpg")):
+            path.write_bytes(b"0123456789")
+
+    monkeypatch.setattr(projects, "render", fake)
+    monkeypatch.setattr(ffmpeg, "video_info", lambda path: None)
+    return calls
+
+
+def test_starter_script_uses_the_operators_words(browser: Browser, folder: Path) -> None:
+    script = Script.load(folder / "script.json")
+    assert [scene.text for scene in script.scenes] == ["Keeps water cold.", "$20"]
+    assert "Keeps water cold." in browser.get(URL).text
+
+
+def test_save_script_and_look(browser: Browser, folder: Path, photo: bytes) -> None:
+    files = {"logo": ("my logo.jpg", photo)}
+    answer = browser.post(f"{URL}/script", data=script_form(), files=files)
+    assert "Saved." in answer.text
+    script, product = Script.load(folder / "script.json"), Product.load(folder / "product.json")
+    assert [(s.text, s.headline, s.image) for s in script.scenes] == [
+        ("Hello there.", "HELLO", 1),
+        ("Buy it.", "", 0),
+    ]
+    assert script.hashtags == ["cold", "bottle"]
+    assert product.ai_label == "Made with AI"
+    assert product.logo
+    assert (folder / product.logo).is_file()
+    project = browser.services.projects.get("cold-bottle")
+    assert project is not None
+    assert project.options().platform is Platform.SHORTS
+    browser.submit(f"{URL}/script", **script_form(remove_logo="true"))
+    assert not Product.load(folder / "product.json").logo
+
+
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        ({"text": ["Only one"]}, "not sent completely"),
+        ({"text": ["Hi", "  "]}, "Every scene needs a text"),
+        ({"voice": "a b"}, "missing or not valid"),
+        ({"image": ["7", "0"], "then": "render"}, "image"),
+    ],
+)
+def test_bad_scripts_are_refused(
+    browser: Browser, folder: Path, change: dict[str, object], message: str
+) -> None:
+    answer = browser.post(
+        f"{URL}/script", data=script_form(**change), headers={"referer": f"http://localhost{URL}"}
+    )
+    assert answer.url.path == URL
+    assert 'class="notice error"' in answer.text
+    assert message in answer.text
+
+
+def test_render_download_and_outdated_hint(
+    browser: Browser, folder: Path, rendered: list[dict[str, object]]
+) -> None:
+    form = script_form(then="render")
+    browser.submit(f"{URL}/script", **form)
+    job = browser.finish("video:cold-bottle")
+    assert job.error is None
+    assert rendered[0]["label"] == "Made with AI"
+    page = browser.get(URL).text
+    assert "Nice" in page
+    assert "You changed something" not in page
+    video = browser.get(f"{URL}/files/video.mp4?download=1")
+    assert video.content == b"0123456789"
+    assert 'filename="cold-bottle.mp4"' in video.headers["content-disposition"]
+    part = browser.get(f"{URL}/files/video.mp4", headers={"range": "bytes=2-4"})
+    assert (part.status_code, part.content) == (206, b"234")  # players seek with ranges
+    done = browser.get(f"/jobs/{job.id}")
+    assert done.headers["x-outreel-next"] == f"{URL}#result"
+    browser.submit(f"{URL}/script", **script_form(caption="Other"))
+    assert "You changed something" in browser.get(URL).text
+
+
+def test_preview_is_drawn(browser: Browser, folder: Path) -> None:
+    browser.submit(f"{URL}/script", **script_form(then="preview"))
+    assert browser.finish("video:cold-bottle").error is None
+    assert (folder / "preview.jpg").is_file()
+    assert "preview.jpg" in browser.get(URL).text
+
+
+def test_a_failed_render_is_explained(
+    browser: Browser, folder: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def fail(*args: object, **kwargs: object) -> None:
+        raise RuntimeError("ffmpeg said <no>")
+
+    monkeypatch.setattr(projects, "render", fail)
+    browser.submit(f"{URL}/script", **script_form(then="render"))
+    browser.finish("video:cold-bottle")
+    assert "ffmpeg said &lt;no&gt;" in browser.get(URL).text
+
+
+def test_photos_can_be_added_and_removed(browser: Browser, folder: Path, photo: bytes) -> None:
+    browser.post(f"{URL}/photos", files={"photos": ("c.jpg", photo)})
+    assert len(Product.load(folder / "product.json").images) == 3
+    browser.submit(f"{URL}/script", **script_form(image=["2", "0"]))
+    browser.submit(f"{URL}/photos/0/remove")
+    assert len(Product.load(folder / "product.json").images) == 2
+    scenes = Script.load(folder / "script.json").scenes
+    assert all(scene.image < 2 for scene in scenes)
+    answer = browser.post(f"{URL}/photos", files={"photos": ("x.jpg", b"not a picture")})
+    assert 'class="notice error"' in answer.text
+    assert len(Product.load(folder / "product.json").images) == 2
+
+
+@pytest.mark.parametrize("name", ["../secret.txt", "..\\secret.txt", "evil.svg", "evil.html"])
+def test_uploads_cannot_choose_their_path_or_type(
+    browser: Browser, folder: Path, photo: bytes, name: str
+) -> None:
+    before = {p for p in folder.parent.rglob("*") if p.is_file()}
+    browser.post(f"{URL}/photos", files={"photos": (name, photo)})
+    assert {p for p in folder.parent.rglob("*") if p.is_file()} == before
+
+
+@pytest.mark.parametrize("name", ["none.jpg", ".hidden", "..%2F..%2Fagent.db", "%2Fetc%2Fpasswd"])
+def test_only_project_files_are_served(browser: Browser, folder: Path, name: str) -> None:
+    (folder / ".hidden").write_text("x")
+    assert browser.get(f"{URL}/files/{name}").status_code == 404
+
+
+def test_product_details(browser: Browser, folder: Path) -> None:
+    data = {"name": "Cold bottle", "description": "New", "features": "a\r\n\r\nb"}
+    browser.submit(f"{URL}/product", **data, language="English", target_seconds="20")
+    product = Product.load(folder / "product.json")
+    assert (product.description, product.features) == ("New", ["a", "b"])
+    assert product.images  # untouched by the form
+    refused = browser.submit(f"{URL}/product", name=" ", description="x")
+    assert 'class="notice error"' in refused.text
+
+
+def test_delete_moves_to_the_trash(browser: Browser, folder: Path) -> None:
+    answer = browser.submit(f"{URL}/discard")
+    assert "Moved to the trash folder" in answer.text
+    assert not folder.exists()
+    assert list((folder.parent / ".trash").glob("*/product.json"))
+    assert browser.get(URL).status_code == 404
+
+
+def test_a_broken_project_does_not_break_the_list(browser: Browser, folder: Path) -> None:
+    (folder / "product.json").write_text("{")
+    assert "Cannot be read" in browser.get("/videos").text
+    assert browser.get(URL).status_code == 422
+
+
+def test_write_with_ai(browser: Browser, folder: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    def fake(product: Product, **options: object) -> Script:
+        return Script.model_validate({"title": "x", "scenes": [{"text": "From AI", "image": 0}]})
+
+    monkeypatch.setattr(projects, "generate_script", fake)
+    browser.submit(f"{URL}/script/new", with_ai="true")
+    assert browser.finish("video:cold-bottle").error is None
+    assert "From AI" in browser.get(URL).text
+
+    def fail(product: Product, **options: object) -> Script:
+        raise LLMError("quota is used up")
+
+    monkeypatch.setattr(projects, "generate_script", fail)
+    browser.submit(f"{URL}/script/new", with_ai="true")
+    browser.finish("video:cold-bottle")
+    assert "quota is used up" in browser.get(URL).text
+    assert "From AI" in (folder / "script.json").read_text("utf-8")
+
+
+PAGE = """<html><head><script type="application/ld+json">
+{"@type": "Product", "name": "Tea pot", "description": "Glass pot.",
+ "image": "https://shop.example/pot.jpg", "offers": {"price": "12", "priceCurrency": "USD"}}
+</script></head><body><h1>Tea pot</h1></body></html>"""
+
+
+def test_video_from_a_link(browser: Browser, photo: bytes, monkeypatch: pytest.MonkeyPatch) -> None:
+    def answer(request: httpx2.Request) -> httpx2.Response:
+        if request.url.path == "/pot.jpg":
+            return httpx2.Response(200, content=photo, headers={"content-type": "image/jpeg"})
+        if request.url.path == "/empty":
+            return httpx2.Response(200, html="<html><body></body></html>")
+        return httpx2.Response(200, html=PAGE)
+
+    real = webpage.open_client
+    monkeypatch.setattr(webpage, "_resolve", lambda host: ["93.184.215.14"])
+    monkeypatch.setattr(
+        webpage,
+        "open_client",
+        lambda *args, **options: real(httpx2.MockTransport(answer), **options),
+    )
+    browser.submit("/videos/from-link", url="shop.example/pot")
+    job = browser.finish("new")
+    assert job.error is None
+    page = browser.get(job.back).text
+    assert "Tea pot" in page
+    assert "Glass pot." in page
+    browser.submit("/videos/from-link", url="shop.example/empty")
+    assert browser.finish("new").error is not None
+    assert len(browser.services.projects.cards()) == 1  # nothing half-made is left
+
+
+def test_music(browser: Browser, folder: Path) -> None:
+    answer = browser.post(
+        f"{URL}/script",
+        data=script_form(),
+        files={"music": ("song.mp3", BytesIO(b"no music"))},
+        headers={"referer": f"http://localhost{URL}"},
+    )
+    assert 'class="notice error"' in answer.text
