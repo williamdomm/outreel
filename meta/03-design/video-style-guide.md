@@ -67,7 +67,8 @@ Transparent photos (a PNG or WebP with an alpha channel, or a palette image with
 
 Sizes are in ASS script pixels: `PlayResX` / `PlayResY` are set to the canvas size, so they are output pixels too.
 
-- The font family is configurable with `OUTREEL_SUBTITLE_FONT` (default Arial Black); pick a heavy sans-serif so the outlined uppercase text stays readable.
+- The font family is configurable with `OUTREEL_SUBTITLE_FONT` (default Arial Black); pick a heavy sans-serif so the outlined uppercase text stays readable. When it lacks letters of the text, a bold font that has them is used for the whole video (`outreel_studio.typeface`).
+- A headline wider than the frame is drawn smaller, down to 60 % of its size, and below that on two lines of at most half the size.
 - Subtitles: 3 words per line; a line pops in from 80% to 100% over 90 ms.
 - Headlines: ≤ 5 words, only on scenes where they add something (usually hook and CTA).
 - A line break in a `script.json` headline (`"Glow up\nfast"`) becomes a line break on screen (an ASS `\N` hard break); spaces around it and empty lines are dropped. A line break inside spoken scene text is shown as a space in the subtitles.

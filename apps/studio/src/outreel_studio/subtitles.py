@@ -16,6 +16,7 @@ from pathlib import Path
 from .layout import DEFAULT_LAYOUT, Layout
 from .settings import DEFAULT_FONT
 from .tts import SceneAudio, Word
+from .typeface import Typeface
 
 logger = logging.getLogger(__name__)
 
@@ -102,6 +103,27 @@ def _clean(text: str, *, breaks: bool = False) -> str:
     return _LINE_BREAK.sub(" ", text)
 
 
+def _headline(text: str, typeface: Typeface, layout: Layout) -> str:
+    """A headline as ASS text that fits between the side margins, or ``""``."""
+    lines = _clean(text, breaks=True).split(r"\N")
+    style = layout.headline
+    room = layout.width - 2 * (layout.margin_h + style.outline)
+    lines, size = typeface.fit(lines, style.size, room)
+    joined = r"\N".join(lines)
+    return joined if size == style.size else rf"{{\fs{size}}}{joined}"
+
+
+def _group_size(words: list[str], typeface: Typeface, layout: Layout) -> str:
+    """The tag that makes a group of spoken words fit the width, or ``""``."""
+    style = layout.subtitle
+    room = layout.width - 2 * (layout.margin_h + style.outline)
+    # The spoken word is drawn 10% larger; the longest one decides.
+    text = " ".join(words)
+    grown = max(typeface.width(word, style.size) for word in words) * 0.1
+    natural = typeface.width(text, style.size) + grown
+    return rf"{{\fs{int(style.size * room / natural)}}}" if natural > room else ""
+
+
 def event(start: float, end: float, text: str) -> str:
     """An ASS event line for a text above the subtitles and headlines.
 
@@ -118,7 +140,7 @@ def write_ass(
     scenes: list[SceneAudio],
     headlines: list[str],
     out: Path,
-    font: str = FONT,
+    typeface: Typeface = Typeface(FONT),  # noqa: B008 - frozen
     layout: Layout = DEFAULT_LAYOUT,
     extra: str = "",
 ) -> None:
@@ -129,23 +151,24 @@ def write_ass(
         scenes: Scene timings, one per headline.
         headlines: Headline per scene; blank ones are skipped.
         out: Destination ``.ass`` file.
-        font: Font family of the subtitles and headlines.
+        typeface: Font of the subtitles and headlines.
         layout: Canvas size, font sizes and margins; 9:16 by default.
         extra: More event lines, such as the AI label's.
     """
-    lines = [header(font, layout), extra]
+    lines = [header(typeface.name, layout), extra]
 
     for scene, headline in zip(scenes, headlines, strict=True):
         if headline.strip():
             lines.append(
                 f"Dialogue: 1,{_ts(scene.start)},{_ts(scene.start + scene.duration)},Head,,0,0,0,,"
-                f"{POP}{_clean(headline, breaks=True)}\n"
+                f"{POP}{_headline(headline, typeface, layout)}\n"
             )
 
     groups = [words[i : i + WORDS_PER_LINE] for i in range(0, len(words), WORDS_PER_LINE)]
     for g_idx, group in enumerate(groups):
         next_start = groups[g_idx + 1][0].start if g_idx + 1 < len(groups) else group[-1].end + 0.4
         group_end = min(next_start, group[-1].end + 0.6)
+        size = _group_size([_clean(w.text) for w in group], typeface, layout)
         for w_idx, word in enumerate(group):
             start = word.start
             end = group[w_idx + 1].start if w_idx + 1 < len(group) else group_end
@@ -153,7 +176,7 @@ def write_ass(
                 f"{HIGHLIGHT}{_clean(w.text)}{RESET}" if j == w_idx else _clean(w.text)
                 for j, w in enumerate(group)
             ]
-            prefix = POP if w_idx == 0 else ""
+            prefix = size + (POP if w_idx == 0 else "")
             lines.append(
                 f"Dialogue: 0,{_ts(start)},{_ts(end)},Sub,,0,0,0,,{prefix}{' '.join(parts)}\n"
             )
@@ -165,7 +188,7 @@ def write_ass(
 def write_cover_ass(
     headline: str,
     out: Path,
-    font: str = FONT,
+    typeface: Typeface = Typeface(FONT),  # noqa: B008 - frozen
     layout: Layout = DEFAULT_LAYOUT,
     extra: str = "",
 ) -> None:
@@ -177,15 +200,15 @@ def write_cover_ass(
     Args:
         headline: The first scene's headline; when blank, the file has no event for it.
         out: Destination ``.ass`` file.
-        font: Font family of the headline.
+        typeface: Font of the headline.
         layout: Canvas size, font sizes and margins; 9:16 by default.
         extra: More event lines, such as the AI label's.
     """
-    text = _clean(headline, breaks=True)
+    text = _headline(headline, typeface, layout)
     line = (
         f"Dialogue: 0,{_ts(0)},{_ts(COVER_SECONDS)},Head,,0,0,0,,{text}\n" if text.strip() else ""
     )
-    out.write_text(header(font, layout) + line + extra, encoding="utf-8")
+    out.write_text(header(typeface.name, layout) + line + extra, encoding="utf-8")
 
 
 COVER_SECONDS = 10

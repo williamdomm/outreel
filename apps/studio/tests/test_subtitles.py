@@ -24,6 +24,7 @@ from outreel_studio.subtitles import (
     write_srt,
 )
 from outreel_studio.tts import SceneAudio, Word
+from outreel_studio.typeface import Typeface
 
 
 @pytest.mark.parametrize(
@@ -240,7 +241,7 @@ def test_write_srt(tmp_path: Path) -> None:
 def test_cover_ass_shows_the_headline_without_the_pop_in(tmp_path: Path) -> None:
     out = tmp_path / "cover.ass"
     layout = layout_for(Aspect.SQUARE)
-    write_cover_ass("Glow up\nfast", out, "DejaVu Sans", layout)
+    write_cover_ass("Glow up\nfast", out, Typeface("DejaVu Sans"), layout)
     text = out.read_text(encoding="utf-8")
     assert text == (
         header("DejaVu Sans", layout)

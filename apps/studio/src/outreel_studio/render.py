@@ -14,7 +14,8 @@ from .layout import Aspect, Layout, layout_for
 from .logo import Logo, PlacedLogo, place_logo
 from .models import Script, check_ai_label
 from .music import fingerprint as music_fingerprint
-from .settings import StudioSettings, check_font
+from .settings import StudioSettings
+from .typeface import choose_typeface
 from .voicecache import VoiceCache
 
 logger = logging.getLogger(__name__)
@@ -127,6 +128,11 @@ def video_comment(
     if label:
         parts.append(disclosure.fingerprint(label))
     return " ".join(parts) or None
+
+
+def drawn_texts(script: Script, label: str) -> list[str]:
+    """Every text a video shows, to choose a font that has all its letters."""
+    return [label, *(text for scene in script.scenes for text in (scene.text, scene.headline))]
 
 
 def burn_filter(ass: str, fonts_dir: Path, logo: PlacedLogo | None) -> str:
@@ -245,7 +251,7 @@ def render(
     check_media(images)  # warnings for small images are the caller's to show
     settings = settings if settings is not None else StudioSettings()
     fonts_dir = settings.resolved_fonts_dir()
-    check_font(fonts_dir, settings.subtitle_font)
+    typeface = choose_typeface(fonts_dir, settings.subtitle_font, drawn_texts(script, label))
     layout = layout_for(aspect)
     logger.debug("Aspect %s: %dx%d", aspect.value, layout.width, layout.height)
     work = _work_path(out)
@@ -255,8 +261,7 @@ def render(
         notice = None
         if label:
             corner = logo.corner if logo is not None else None
-            font = settings.subtitle_font
-            notice = disclosure.place_label(label, layout, corner, font, fonts_dir, work)
+            notice = disclosure.place_label(label, layout, corner, typeface.name, fonts_dir, work)
         logger.info("1/4 Voiceover…")
         cache = VoiceCache(settings.resolved_cache_dir()) if use_cache else None
         voice_track, scene_audio, words = tts.synthesize(
@@ -289,7 +294,7 @@ def render(
             scene_audio,
             headlines,
             work / "subs.ass",
-            settings.subtitle_font,
+            typeface,
             layout,
             extra=notice.event(total) if notice is not None else "",
         )
@@ -298,7 +303,7 @@ def render(
         subtitles.write_cover_ass(
             headlines[0],
             work / "cover.ass",
-            settings.subtitle_font,
+            typeface,
             layout,
             extra=notice.event(subtitles.COVER_SECONDS) if notice is not None else "",
         )

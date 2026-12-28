@@ -16,8 +16,9 @@ from .footage import check_media
 from .layout import Aspect, layout_for
 from .logo import Logo, place_logo
 from .models import Script, check_ai_label
-from .render import burn_filter, compose_frames, same_file
-from .settings import StudioSettings, check_font
+from .render import burn_filter, compose_frames, drawn_texts, same_file
+from .settings import StudioSettings
+from .typeface import choose_typeface
 
 logger = logging.getLogger(__name__)
 
@@ -116,7 +117,7 @@ def preview(
     check_media(images)  # warnings for small images are the caller's to show
     settings = settings if settings is not None else StudioSettings()
     fonts_dir = settings.resolved_fonts_dir()
-    check_font(fonts_dir, settings.subtitle_font)
+    typeface = choose_typeface(fonts_dir, settings.subtitle_font, drawn_texts(script, label))
     layout = layout_for(aspect)
     pictures: list[Image.Image] = []
     with tempfile.TemporaryDirectory(prefix="outreel-preview-") as folder:
@@ -125,13 +126,12 @@ def preview(
         extra = ""
         if label:
             corner = logo.corner if logo is not None else None
-            font = settings.subtitle_font
-            notice = disclosure.place_label(label, layout, corner, font, fonts_dir, work)
+            notice = disclosure.place_label(label, layout, corner, typeface.name, fonts_dir, work)
             extra = notice.event(subtitles.COVER_SECONDS)
         frames = compose_frames(script, images, layout, work)
         for i, scene in enumerate(script.scenes):
             text, picture = work / f"scene_{i:02d}.ass", work / f"scene_{i:02d}.jpg"
-            subtitles.write_cover_ass(scene.headline, text, settings.subtitle_font, layout, extra)
+            subtitles.write_cover_ass(scene.headline, text, typeface, layout, extra)
             burn = burn_filter(text.name, fonts_dir, placed)
             visuals.make_cover(frames[scene.image].path, burn, picture, cwd=work)
             with Image.open(picture) as im:

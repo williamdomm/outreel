@@ -19,6 +19,7 @@ from outreel_studio.settings import (
 )
 from outreel_studio.subtitles import HEADER, header, write_ass
 from outreel_studio.tts import SceneAudio, Word
+from outreel_studio.typeface import Typeface
 
 
 @pytest.mark.parametrize(
@@ -122,7 +123,7 @@ def test_header_font() -> None:
 
 def test_write_ass_font(tmp_path: Path) -> None:
     out = tmp_path / "subs.ass"
-    write_ass([Word("hi", 0.0, 0.5)], [SceneAudio(0.0, 1.0)], [""], out, font="Anton")
+    write_ass([Word("hi", 0.0, 0.5)], [SceneAudio(0.0, 1.0)], [""], out, typeface=Typeface("Anton"))
     assert out.read_text(encoding="utf-8").startswith(header("Anton"))
 
 

@@ -12,6 +12,7 @@ from outreel_studio.layout import Aspect, LogoCorner, layout_for
 from outreel_studio.logo import Logo, place_logo
 from outreel_studio.models import MAX_AI_LABEL, Product, check_ai_label
 from outreel_studio.render import burn_filter
+from outreel_studio.typeface import Typeface
 
 LONGEST = "W" * MAX_AI_LABEL
 """The widest letter, as often as a label may hold it."""
@@ -44,7 +45,7 @@ def test_label_is_clear_of_everything_else(
     Image.new("RGB", layout.size, (90, 90, 90)).save(frame)
 
     def draw(name: str, extra: str) -> Image.Image:
-        subtitles.write_cover_ass("", tmp_path / f"{name}.ass", "Aileron", layout, extra)
+        subtitles.write_cover_ass("", tmp_path / f"{name}.ass", Typeface("Aileron"), layout, extra)
         burn = burn_filter(f"{name}.ass", aileron, logo)
         visuals.make_cover(frame, burn, tmp_path / f"{name}.jpg", cwd=tmp_path)
         with Image.open(tmp_path / f"{name}.jpg") as im:
