@@ -63,7 +63,7 @@ def rendered(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, object]]:
 
 def test_starter_script_uses_the_operators_words(browser: Browser, folder: Path) -> None:
     script = Script.load(folder / "script.json")
-    assert [scene.text for scene in script.scenes] == ["Keeps water cold.", "$20"]
+    assert [scene.text for scene in script.scenes] == ["Keeps water cold.", "Giá $20."]
     assert "Keeps water cold." in browser.get(URL).text
 
 

@@ -436,12 +436,23 @@ def voice_for(language: str) -> str:
     return "vi-VN-HoaiMyNeural" if vietnamese else "en-US-AvaMultilingualNeural"
 
 
+_PRICE = {
+    **dict.fromkeys(("vietnamese", "tiếng việt", "vi"), "Giá {}."),
+    **dict.fromkeys(("english", "en"), "Price: {}."),
+}
+"""How the starter script says a price, by the brief's language."""
+
+
 def starter_script(product: Product) -> Script:
     """A plain script made only of the brief's own words, to edit by hand."""
     texts = [(product.description, product.name), *((text, "") for text in product.features[:5])]
-    closing = " ".join(part for part in (product.offer, product.price) if part)
+    # A price alone is spoken before the picture was seen; "Price: $20." gives it time.
+    spoken = _PRICE.get(product.language.strip().lower(), "{}").format(product.price)
+    closing = ". ".join(
+        part.rstrip(". ") for part in (product.offer, spoken if product.price else "") if part
+    )
     if closing:
-        texts.append((closing, product.price or product.offer))
+        texts.append((f"{closing}.", product.price or product.offer))
     count = max(len(product.images), 1)
     return Script(
         title=product.name,
