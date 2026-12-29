@@ -22,6 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `outreel-web`: make every video that has a script and is missing or outdated with one button.
 - `outreel-web`: the lead list is split into pages of 100, so a list of thousands opens quickly.
 - `outreel-web`: import a lead list whose columns have other names, like `leads import --map`.
+- `outreel-web`: a page with how many leads reached each stage and went on, for a period, like `outreel-agent stats`.
 
 ### Fixed
 

@@ -165,6 +165,11 @@ tbody tr:hover { background: var(--bg); }
 td a { color: inherit; }
 td small { display: block; }
 .number { text-align: right; font-variant-numeric: tabular-nums; }
+meter { width: 100%; height: 12px; display: block; border: 0; border-radius: 4px; background: var(--sunk); }
+meter::-webkit-meter-bar { height: 12px; border: 0; border-radius: 4px; background: var(--sunk); }
+meter::-webkit-meter-optimum-value { background: var(--mark); }
+meter::-moz-meter-bar { background: var(--mark); }
+.wide { width: 34%; }
 .state { display: inline-block; padding: 2px 9px; border-radius: 6px; background: var(--sunk); font-size: .8125rem; font-weight: 600; white-space: nowrap; }
 .state.replied, .state.drafted, .state.approved { background: var(--mark); color: var(--on-mark); }
 .state.won { background: var(--good-bg); color: var(--good); }
@@ -187,6 +192,7 @@ td small { display: block; }
   .language { margin: 0 0 0 auto; }
   main { padding-top: 20px; }
   .leads th:nth-child(2), .leads td:nth-child(2), .leads th:nth-child(3), .leads td:nth-child(3) { display: none; }
+  .wide { display: none; }
   .panel { padding: 16px; }
   .scene { grid-template-columns: 64px minmax(0, 1fr) 32px; gap: 10px; }
   .scene .thumb { width: 64px; height: 86px; }

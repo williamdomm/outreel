@@ -2,7 +2,7 @@
 {% from "_macros.html" import job_panel, state, button with context %}
 {% block title %}{{ t("Leads") }} · Outreel{% endblock %}
 {% block main %}
-<div class="head"><div><h1>{{ t("Leads") }}</h1></div><div class="actions">{% if total %}<a href="/leads/export.csv">{{ t("Download as CSV") }}</a>{% endif %}<a href="/leads/blocked">{{ t("Do-not-contact list") }}</a></div></div>
+<div class="head"><div><h1>{{ t("Leads") }}</h1></div><div class="actions">{% if total %}<a href="/leads/numbers">{{ t("Numbers") }}</a><a href="/leads/export.csv">{{ t("Download as CSV") }}</a>{% endif %}<a href="/leads/blocked">{{ t("Do-not-contact list") }}</a></div></div>
 {{ job_panel(job, t) }}
 {% if total %}
 <dl class="numbers">

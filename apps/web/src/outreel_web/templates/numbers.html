@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% from "_macros.html" import state %}
+{% block title %}{{ t("Numbers") }} · Outreel{% endblock %}
+{% block main %}
+<div class="head"><div><a class="up" href="/leads">{{ t("Leads") }}</a><h1>{{ t("Numbers") }}</h1>
+<p class="lead">{{ t("How many leads reached each stage, and how many of them went on.") }}</p></div></div>
+<nav class="tabs" aria-label="{{ t('Period') }}">
+  {% for period in periods %}<a href="/leads/numbers{{ '?days=' ~ period if period }}" {% if days == period %}aria-current="page"{% endif %}>{{ t("Last {n} days", n=period) if period else t("All time") }}</a>{% endfor %}
+</nav>
+{% if rows %}
+<div class="table"><table>
+  <thead><tr><th>{{ t("Stage") }}</th><th class="wide"></th><th class="number">{{ t("Reached it") }}</th><th class="number">{{ t("Went on") }}</th><th class="number">{{ t("Dropped out") }}</th><th class="number">{{ t("Still there") }}</th></tr></thead>
+  <tbody>
+  {% for row in rows %}
+  <tr><td>{{ state(row.state.value, t) }}</td><td class="wide"><meter min="0" max="{{ most }}" value="{{ row.entered }}">{{ row.entered }}</meter></td><td class="number">{{ row.entered }}</td>
+  {% if row.conversion is not none %}<td class="number">{{ row.moved_on }} <small>{{ "%.0f%%" | format(row.conversion * 100) }}</small></td><td class="number">{{ row.dropped }}</td><td class="number">{{ row.waiting }}</td>{% else %}<td class="number">–</td><td class="number">–</td><td class="number">–</td>{% endif %}</tr>
+  {% endfor %}
+  </tbody>
+</table></div>
+{% else %}<p class="empty">{{ t("No numbers for this period yet.") }}</p>{% endif %}
+{% endblock %}

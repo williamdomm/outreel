@@ -351,5 +351,15 @@
   "Next": "Sau",
   "Page {n} of {pages}, {found} leads": "Trang {n}/{pages}, {found} khách",
   "My columns have other names": "Các cột của tôi có tên khác",
-  "Column with: {field}": "Cột chứa: {field}"
+  "Column with: {field}": "Cột chứa: {field}",
+  "Numbers": "Số liệu",
+  "How many leads reached each stage, and how many of them went on.": "Bao nhiêu khách đã đến từng bước, và bao nhiêu trong số đó đi tiếp.",
+  "Period": "Khoảng thời gian",
+  "Last {n} days": "{n} ngày qua",
+  "All time": "Từ đầu",
+  "Reached it": "Đã đến",
+  "Went on": "Đi tiếp",
+  "Dropped out": "Dừng lại",
+  "Still there": "Còn ở đây",
+  "No numbers for this period yet.": "Chưa có số liệu cho khoảng thời gian này."
 }

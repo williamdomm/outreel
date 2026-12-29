@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import csv
 import email
+from datetime import timedelta
 from io import StringIO
 from pathlib import Path
 
@@ -15,6 +16,7 @@ from outreel_agent.leads import LeadState, SiteData, SiteProduct
 from outreel_agent.score import LeadScore
 from outreel_agent.store import LeadRecord
 from outreel_agent.triage import ReplyCategory, ReplyTriage
+from outreel_llm.ledger import today
 from outreel_studio.webpage import FetchError
 from outreel_web import outreach, routes_leads
 from outreel_web.outreach import open_store
@@ -266,3 +268,16 @@ def test_import_with_other_column_names(browser: Browser) -> None:
     assert "gốm" in page
     refused = browser.post("/leads/import", files=upload, data={"name": "Shop"}).text
     assert "shops.csv has no" in refused
+
+
+def test_numbers(browser: Browser, qualified: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    browser.submit("/leads", name="Cups", website="cups.example")
+    page = " ".join(browser.get("/leads/numbers").text.split())
+    assert '<td class="number">2</td> <td class="number">1 <small>50%</small></td>' in page
+    assert "/leads/numbers" in browser.get("/leads").text
+    week = browser.get("/leads/numbers?days=7").text
+    assert 'href="/leads/numbers?days=7" aria-current="page"' in week
+    assert "50%" in week
+    later = today() + timedelta(days=60)
+    monkeypatch.setattr(routes_leads, "today", lambda: later)
+    assert "No numbers for this period yet." in browser.get("/leads/numbers?days=30").text

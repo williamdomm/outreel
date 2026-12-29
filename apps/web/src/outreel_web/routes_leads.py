@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import timedelta
 from typing import Annotated
 from urllib.parse import urlencode
 
@@ -14,6 +15,7 @@ from outreel_agent.outbox import file_name
 from outreel_agent.settings import load_agent_settings
 from outreel_agent.stats import funnel
 from outreel_agent.store import DraftStatus
+from outreel_llm.ledger import today
 
 from . import outreach
 from .outreach import GROUPS, open_store
@@ -83,6 +85,27 @@ def list_leads(
         to_score=sum(lead.state is LeadState.QUALIFIED and lead.id not in scores for lead in leads),
         has_ai=ai_ready("lead_score"),
         job=shared.jobs.latest(BULK),
+    )
+
+
+PERIODS = {"": None, "7": 7, "30": 30, "90": 90}
+"""Choices of the numbers page: days back, by their name in the address."""
+
+
+@router.get("/numbers")
+def numbers(request: Request, days: str = "") -> Response:
+    """How many leads reached each stage and how they went on."""
+    back = PERIODS.get(days)
+    since = today() - timedelta(days=back) if back is not None else None
+    with open_store() as store:
+        rows = list(funnel(store.histories().values(), since).values())
+    return page(
+        request,
+        "numbers.html",
+        rows=[row for row in rows if row.entered],
+        periods=list(PERIODS),
+        days=days if days in PERIODS else "",
+        most=max((row.entered for row in rows), default=0),
     )
 
 
