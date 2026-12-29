@@ -8,6 +8,7 @@ paid for. Nothing is sent.
 from __future__ import annotations
 
 import tempfile
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -126,8 +127,13 @@ def _need(lead: LeadRecord, *states: LeadState) -> None:
         raise WrongStateError(f"{lead.name} is {lead.state.value}; this needs {wanted}.")
 
 
-def import_leads(data: bytes, filename: str) -> ImportReport:
+def import_leads(data: bytes, filename: str, columns: Mapping[str, str]) -> ImportReport:
     """Imports an uploaded CSV file.
+
+    Args:
+        data: Its content.
+        filename: Its name, for messages.
+        columns: Header names by field, where they differ from the field's own name.
 
     Raises:
         ValueError: The file is too large or not a usable lead list.
@@ -139,7 +145,7 @@ def import_leads(data: bytes, filename: str) -> ImportReport:
         path.write_bytes(data)
         try:
             with open_store() as store:
-                return import_csv(path, store)
+                return import_csv(path, store, columns)
         except ValueError as exc:
             raise ValueError(str(exc).replace(str(path), filename)) from exc
 

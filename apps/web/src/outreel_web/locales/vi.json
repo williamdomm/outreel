@@ -349,5 +349,7 @@
   "Pages": "Trang",
   "Previous": "Trước",
   "Next": "Sau",
-  "Page {n} of {pages}, {found} leads": "Trang {n}/{pages}, {found} khách"
+  "Page {n} of {pages}, {found} leads": "Trang {n}/{pages}, {found} khách",
+  "My columns have other names": "Các cột của tôi có tên khác",
+  "Column with: {field}": "Cột chứa: {field}"
 }

@@ -29,6 +29,7 @@ BULK = "leads"
 PER_PAGE = 100
 """Leads on one page of the list."""
 
+ColumnName = Annotated[str, Form(max_length=200)]
 PageNumber = Annotated[int, Query(alias="page", ge=1)]
 
 
@@ -96,11 +97,20 @@ def export() -> Response:
 
 
 @router.post("/import")
-def import_leads(t: T, file: Annotated[UploadFile, File()]) -> Response:
-    """Imports a CSV file."""
+def import_leads(
+    t: T,
+    file: Annotated[UploadFile, File()],
+    name: ColumnName = "",
+    website: ColumnName = "",
+    email: ColumnName = "",
+    niche: ColumnName = "",
+) -> Response:
+    """Imports a CSV file; the other fields name its columns when they are called differently."""
+    named = {"name": name, "website": website, "email": email, "niche": niche}
+    columns = {field: header.strip() for field, header in named.items() if header.strip()}
     if not file.filename:
         raise ValueError("Choose a CSV file first.")
-    report = outreach.import_leads(file.file.read(outreach.MAX_CSV + 1), file.filename)
+    report = outreach.import_leads(file.file.read(outreach.MAX_CSV + 1), file.filename, columns)
     text = t(
         "Added {added}. Left out: {known} already known, {blocked} do-not-contact, {bad} invalid.",
         added=len(report.imported),

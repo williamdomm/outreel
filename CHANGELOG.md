@@ -21,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `outreel-web`: listen to a voice at the chosen speed before making the video.
 - `outreel-web`: make every video that has a script and is missing or outdated with one button.
 - `outreel-web`: the lead list is split into pages of 100, so a list of thousands opens quickly.
+- `outreel-web`: import a lead list whose columns have other names, like `leads import --map`.
 
 ### Fixed
 

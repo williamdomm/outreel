@@ -51,6 +51,13 @@
     <p>{{ t("A CSV file with the columns name and website; email and niche are optional.") }}</p>
     <form method="post" action="/leads/import" enctype="multipart/form-data" class="stack">
       <label>{{ t("CSV file") }}<input type="file" name="file" accept=".csv,text/csv" required></label>
+      <details><summary>{{ t("My columns have other names") }}</summary>
+        <div class="fields">
+          {% for field, text in [("name", "Business name"), ("website", "Website"), ("email", "Public business email"), ("niche", "Niche")] %}
+          <label>{{ t("Column with: {field}", field=t(text)) }}<input name="{{ field }}" placeholder="{{ field }}" maxlength="200"></label>
+          {% endfor %}
+        </div>
+      </details>
       <button class="{{ '' if total else 'primary' }}">{{ t("Import") }}</button>
     </form>
   </section>

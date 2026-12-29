@@ -254,3 +254,15 @@ def test_a_long_list_has_pages(browser: Browser, monkeypatch: pytest.MonkeyPatch
     assert "Shop 0" in last
     assert "Shop 4" not in last
     assert 'class="pages"' not in browser.get("/leads?q=s1.example").text
+
+
+def test_import_with_other_column_names(browser: Browser) -> None:
+    csv = "Cửa hàng;URL;Ngành\nGốm Mây;gom.example;gốm\n".encode()
+    upload = {"file": ("shops.csv", csv)}
+    data = {"name": "Cửa hàng", "website": " url ", "niche": "Ngành"}
+    assert "Added 1." in browser.post("/leads/import", files=upload, data=data).text
+    page = browser.get("/leads").text
+    assert "Gốm Mây" in page
+    assert "gốm" in page
+    refused = browser.post("/leads/import", files=upload, data={"name": "Shop"}).text
+    assert "shops.csv has no" in refused
