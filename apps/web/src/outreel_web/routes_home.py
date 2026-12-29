@@ -12,7 +12,7 @@ from fastapi.responses import Response
 from outreel_agent.settings import load_agent_settings
 from outreel_agent.todo import TodoKind
 from outreel_llm import LLM, ConfigError
-from outreel_llm.ledger import on_day, read, spent, today
+from outreel_llm.ledger import GroupTotals, group, on_day, read, spent, today
 
 from .i18n import LANGUAGES
 from .outreach import backup, open_store, sender, waiting
@@ -68,6 +68,7 @@ def settings_page(request: Request) -> Response:
     providers: list[tuple[str, str, bool]] = []
     routes: list[tuple[str, str]] = []
     cost_today = cost_total = 0.0
+    costs: list[GroupTotals] = []
     problem = ""
     try:
         llm = LLM.load()
@@ -83,6 +84,7 @@ def settings_page(request: Request) -> Response:
             routes.append((text, ready[0] if ready else ""))
         if llm.ledger_path is not None:
             records = read(llm.ledger_path)
+            costs = group(records, "task")
             cost_total, cost_today = spent(records), spent(on_day(records, today()))
     agent = load_agent_settings()
     return page(
@@ -93,6 +95,7 @@ def settings_page(request: Request) -> Response:
         problem=problem,
         cost_today=cost_today,
         cost_total=cost_total,
+        costs=[(TASKS.get(row.key, row.key), row.calls, row.cost_usd) for row in costs],
         agent=agent,
         has_leads=agent.agent_db.is_file(),
     )

@@ -162,6 +162,8 @@ progress::-moz-progress-bar { background: var(--mark); }
 table { width: 100%; border-collapse: collapse; font-size: .9375rem; }
 th, td { padding: 11px 16px; text-align: left; vertical-align: top; }
 th { font-size: .8125rem; color: var(--soft); font-weight: 600; white-space: nowrap; }
+.plain-table th, .plain-table td { padding: 8px 0 8px 12px; }
+.plain-table th:first-child, .plain-table td:first-child { padding-left: 0; }
 tbody tr { border-top: 1px solid var(--line); }
 tbody tr:hover { background: var(--bg); }
 td a { color: inherit; }

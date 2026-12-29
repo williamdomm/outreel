@@ -12,8 +12,10 @@ import pytest
 from outreel_agent.leads import LeadState
 from outreel_agent.todo import TodoKind
 from outreel_agent.triage import ReplyCategory
+from outreel_llm.ledger import UsageRecord
 from outreel_studio.layout import LogoCorner
 from outreel_studio.platforms import Platform
+from outreel_web import routes_home
 from outreel_web.i18n import catalogue
 from outreel_web.outreach import GROUPS
 
@@ -143,3 +145,19 @@ def test_settings_show_what_is_ready_but_never_a_key(
     assert "ready" in page
     assert "sk-very-secret" not in page
     assert "No AI key yet." not in browser.get("/").text
+
+
+def test_settings_show_what_each_step_cost(
+    browser: Browser, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    config = Path(__file__).resolve().parents[3] / "config" / "llm.toml"
+    monkeypatch.setenv("OUTREEL_LLM_CONFIG", str(config))
+    records: list[UsageRecord] = []
+    monkeypatch.setattr(routes_home, "read", lambda path: records)
+    assert "Calls" not in browser.get("/settings").text
+    for task, cost in (("lead_score", 0.01), ("lead_score", 0.02), ("video_script", 0.5)):
+        records.append(UsageRecord(task=task, model="m", cost_usd=cost))
+    page = browser.get("/settings").text
+    row = '<td>Score a lead</td><td class="number">2</td><td class="number">$0.0300</td>'
+    assert row in page
+    assert page.index("$0.5000") < page.index("$0.0300")  # the most expensive first
