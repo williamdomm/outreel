@@ -72,6 +72,7 @@ if (editor) {
     const button = event.target.closest("button");
     const scene = button?.closest(".scene");
     if (!button || button.type !== "button") return;
+    if ("listen" in button.dataset) return;
     if ("add" in button.dataset) {
       list.append(document.getElementById("empty-scene").content.cloneNode(true));
       list.lastElementChild.querySelector("textarea").focus();
@@ -90,6 +91,19 @@ if (editor) {
       button.replaceChildren(media[field.value].firstElementChild.cloneNode(true));
     }
     touched();
+  });
+  const listen = editor.querySelector("[data-listen]");
+  listen.addEventListener("click", async () => {
+    const { voice, rate } = editor.elements;
+    const said = listen.nextElementSibling;
+    said.textContent = listen.dataset.wait;
+    listen.disabled = true;
+    const query = new URLSearchParams({ voice: voice.value, rate: rate.value });
+    try {
+      await new Audio(`/videos/voice-sample?${query}`).play();
+      said.textContent = "";
+    } catch { said.textContent = listen.dataset.failed; }
+    listen.disabled = false;
   });
   document.addEventListener("keydown", (event) => {
     if (!(event.ctrlKey || event.metaKey) || event.altKey || event.key.toLowerCase() !== "s") return;

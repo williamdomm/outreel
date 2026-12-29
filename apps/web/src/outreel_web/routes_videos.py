@@ -6,8 +6,8 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Annotated
 
-from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse, Response
+from fastapi import APIRouter, File, Form, HTTPException, Query, Request, UploadFile
+from fastapi.responses import FileResponse, PlainTextResponse, Response
 
 from outreel_studio.footage import is_clip
 from outreel_studio.layout import LogoCorner
@@ -25,6 +25,10 @@ router = APIRouter(prefix="/videos")
 
 SPEEDS = ("-15%", "-10%", "-5%", "+0%", "+5%", "+8%", "+10%", "+15%", "+20%", "+30%")
 """Speaking rates offered in the editor."""
+
+
+VOICE = r"^[A-Za-z0-9-]{3,80}$"
+RATE = r"^[+-]\d{1,2}%$"
 
 
 def _files(uploads: list[UploadFile] | None) -> list[UploadFile]:
@@ -80,6 +84,18 @@ def new_video(request: Request, shared: Shared) -> Response:
 
 def _ai(task: str) -> bool:
     return projects.ai_ready(task)
+
+
+@router.get("/voice-sample")
+def hear_voice(
+    voice: Annotated[str, Query(pattern=VOICE)], rate: Annotated[str, Query(pattern=RATE)]
+) -> Response:
+    """A sentence in the chosen voice and speed."""
+    try:
+        sound = projects.voice_sample(voice, rate)
+    except RuntimeError as exc:
+        return PlainTextResponse(str(exc), 502)
+    return Response(sound, media_type="audio/wav", headers={"Cache-Control": "private"})
 
 
 @router.post("/from-link")
@@ -269,8 +285,8 @@ def save_script(
     text: Annotated[list[str], Form()],
     headline: Annotated[list[str], Form()],
     image: Annotated[list[int], Form()],
-    voice: Annotated[str, Form(pattern=r"^[A-Za-z0-9-]{3,80}$")],
-    rate: Annotated[str, Form(pattern=r"^[+-]\d{1,2}%$")],
+    voice: Annotated[str, Form(pattern=VOICE)],
+    rate: Annotated[str, Form(pattern=RATE)],
     caption: Annotated[str, Form(max_length=5000)] = "",
     hashtags: Annotated[str, Form(max_length=1000)] = "",
     platform: Annotated[Platform, Form()] = Platform.TIKTOK,

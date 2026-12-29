@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import re
 import shutil
+import tempfile
 import unicodedata
 import zipfile
 from collections.abc import Sequence
@@ -32,6 +33,9 @@ from outreel_studio.platforms import Platform, length_warning, pick_aspect
 from outreel_studio.preview import preview
 from outreel_studio.render import cover_path, render, srt_path, write_post
 from outreel_studio.scriptgen import generate_script
+from outreel_studio.settings import StudioSettings
+from outreel_studio.tts import synthesize
+from outreel_studio.voicecache import VoiceCache
 
 BRIEF = "product.json"
 SCRIPT = "script.json"
@@ -491,6 +495,24 @@ def voice_for(language: str) -> str:
     vietnamese = language.strip().lower() in {"vietnamese", "tiếng việt", "vi"}
     return "vi-VN-HoaiMyNeural" if vietnamese else "en-US-AvaMultilingualNeural"
 
+
+def voice_sample(voice: str, rate: str) -> bytes:
+    """A short sentence in a voice, as a WAV file; spoken once, then taken from the cache.
+
+    Raises:
+        RuntimeError: The voice service cannot be reached or does not know the voice.
+    """
+    language = "vi" if voice.startswith("vi-") else "en"
+    with tempfile.TemporaryDirectory(prefix="outreel-voice-") as folder:
+        cache = VoiceCache(StudioSettings().resolved_cache_dir())
+        track, _, _ = synthesize([_SAMPLES[language]], voice, rate, Path(folder), cache)
+        return track.read_bytes()
+
+
+_SAMPLES = {
+    "vi": "Xin chào! Đây là giọng đọc cho video của bạn.",
+    "en": "Hello! This is how your video will sound.",
+}
 
 _PRICE = {
     **dict.fromkeys(("vietnamese", "tiếng việt", "vi"), "Giá {}."),

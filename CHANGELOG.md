@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `outreel-web`: duplicate a scene, and save the script with Ctrl+S or ⌘S.
 - `outreel-web`: the editor shows the current logo and plays the current music.
 - `outreel-web`: the editor says when a script gets longer than the limit set for its platform, before the video is made.
+- `outreel-web`: listen to a voice at the chosen speed before making the video.
 
 ### Fixed
 

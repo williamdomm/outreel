@@ -14,6 +14,7 @@ from outreel_llm import LLMError
 from outreel_studio import ffmpeg, webpage
 from outreel_studio.models import Product, Script
 from outreel_studio.platforms import Platform
+from outreel_studio.tts import VoiceoverError
 from outreel_web import projects
 from outreel_web.projects import Options
 
@@ -324,3 +325,26 @@ def test_the_current_logo_and_music_are_shown(browser: Browser, folder: Path, ph
     for name in (logo, "music.mp3"):
         assert f'src="{URL}/files/{name}?v=' in page
         assert browser.get(f"{URL}/files/{name}").status_code == 200
+
+
+def test_hear_a_voice(browser: Browser, monkeypatch: pytest.MonkeyPatch) -> None:
+    spoken: list[tuple[str, str, str]] = []
+
+    def speak(
+        texts: list[str], voice: str, rate: str, work: Path, cache: object
+    ) -> tuple[Path, None, None]:
+        if voice == "xx-Nobody":
+            raise VoiceoverError("no such voice")
+        spoken.append((texts[0], voice, rate))
+        (work / "voice.wav").write_bytes(b"RIFF")
+        return work / "voice.wav", None, None
+
+    monkeypatch.setattr(projects, "synthesize", speak)
+    url = "/videos/voice-sample"
+    query = {"voice": "vi-VN-NamMinhNeural", "rate": "+8%"}
+    answer = browser.get(url, params=query)
+    assert (answer.content, answer.headers["content-type"]) == (b"RIFF", "audio/wav")
+    assert spoken[0][0].startswith("Xin chào")
+    assert spoken[0][1:] == ("vi-VN-NamMinhNeural", "+8%")
+    assert browser.get(url, params={**query, "voice": "xx-Nobody"}).status_code == 502
+    assert browser.get(url, params={**query, "voice": "a b"}).status_code == 400
