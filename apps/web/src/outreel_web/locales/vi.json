@@ -361,5 +361,7 @@
   "Went on": "Đi tiếp",
   "Dropped out": "Dừng lại",
   "Still there": "Còn ở đây",
-  "No numbers for this period yet.": "Chưa có số liệu cho khoảng thời gian này."
+  "No numbers for this period yet.": "Chưa có số liệu cho khoảng thời gian này.",
+  "Note for the history (optional)": "Ghi chú cho lịch sử (không bắt buộc)",
+  "Reason, if you reject it (optional)": "Lý do, nếu bạn từ chối (không bắt buộc)"
 }

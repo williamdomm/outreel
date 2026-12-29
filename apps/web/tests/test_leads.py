@@ -140,6 +140,19 @@ def test_reject(browser: Browser, demoed: str) -> None:
     assert state() is LeadState.REJECTED
 
 
+def test_notes_are_kept_in_the_history(browser: Browser, demoed: str) -> None:
+    draft_by_hand(browser, demoed)
+    assert 'name="reason"' in browser.get(demoed).text
+    with open_store() as store:
+        store.approve_draft(1)
+        store.mark_sent(1, cap=5)
+    assert 'name="note"' in browser.get(demoed).text
+    browser.submit(f"{demoed}/move", to="replied", note=" wants two films ")
+    browser.submit(f"{demoed}/move", to="won", note="")
+    page = browser.get(demoed).text
+    assert "<small>wants two films</small>" in page
+
+
 def test_with_ai(browser: Browser, qualified: str, monkeypatch: pytest.MonkeyPatch) -> None:
     score = LeadScore(score=81, reason="Good photos", product="Tea pot")
     monkeypatch.setattr(outreach, "score_lead", lambda lead, site: score)

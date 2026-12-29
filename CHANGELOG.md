@@ -23,6 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `outreel-web`: the lead list is split into pages of 100, so a list of thousands opens quickly.
 - `outreel-web`: import a lead list whose columns have other names, like `leads import --map`.
 - `outreel-web`: a page with how many leads reached each stage and went on, for a period, like `outreel-agent stats`.
+- `outreel-web`: write down a note with a reply, a win or a loss, and a reason with a rejected draft.
 
 ### Fixed
 
