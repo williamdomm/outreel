@@ -19,13 +19,15 @@
 {% endif %}
 {% endmacro %}
 
-{% macro cards(items, t) %}
-<ul class="reels">
+{% macro cards(items, t, busy=(), failed=()) %}
+<ul class="reels" {% if busy %}data-refresh{% endif %}>
   {% for card in items %}
   <li><a class="reel" href="{{ card.project.url }}">
     <span class="frame">
       {% if card.picture %}<img src="{{ card.project.url }}/files/{{ card.picture | urlencode }}?v={{ card.project.version(card.picture) }}" alt="" loading="lazy">{% endif %}
-      <span class="tag {{ card.stage }}">{{ t({"video": "Finished", "script": "Has a script", "brief": "Needs a script", "broken": "Cannot be read"}[card.stage]) }}</span>
+      {% if card.project.key in busy %}<span class="tag">{{ t("Being made…") }}</span>
+      {% elif card.project.key in failed %}<span class="tag failed">{{ t("Did not work") }}</span>
+      {% else %}<span class="tag {{ card.stage }}">{{ t({"video": "Finished", "script": "Has a script", "brief": "Needs a script", "broken": "Cannot be read"}[card.stage]) }}</span>{% endif %}
     </span>
     <strong>{{ card.name }}</strong>
     <small>{{ card.changed.strftime("%d/%m/%Y %H:%M") }}</small>

@@ -19,7 +19,7 @@ from outreel_studio.tts import GAP_SECONDS
 from . import outreach, projects
 from .jobs import BusyError, Job
 from .projects import BRIEF, MAX_SCENES, PREVIEW, SCRIPT, VOICES, Project
-from .web import ProjectPath, Shared, T, go, page
+from .web import ProjectPath, Services, Shared, T, go, page
 
 router = APIRouter(prefix="/videos")
 
@@ -54,12 +54,41 @@ def _editable(project: Project, shared: Shared) -> None:
 @router.get("")
 def list_videos(request: Request, shared: Shared) -> Response:
     """All video projects."""
+    cards = shared.projects.cards()
+    busy = {card.project.key for card in cards if shared.jobs.busy(card.project.job_key)}
+    jobs = {card.project.key: shared.jobs.latest(card.project.job_key) for card in cards}
     return page(
         request,
         "videos.html",
-        cards=shared.projects.cards(),
+        cards=cards,
+        busy=busy,
+        failed={key for key, job in jobs.items() if job is not None and job.error},
+        to_make=sum(card.project.to_make and card.project.key not in busy for card in cards),
         trashed=len(shared.projects.trashed()),
     )
+
+
+def _start(shared: Services, project: Project) -> None:
+    """Queues the rendering of a video that is not a lead's demo."""
+    shared.jobs.start(
+        project.job_key,
+        "Making the video",
+        f"{project.url}#result",
+        lambda job: job.notes.extend(projects.make_video(project)),
+    )
+
+
+@router.post("/make-all")
+def make_all(shared: Shared, t: T) -> Response:
+    """Makes every video that has a script and is missing or outdated."""
+    started = 0
+    for card in shared.projects.cards():
+        if card.project.to_make and not shared.jobs.busy(card.project.job_key):
+            _start(shared, card.project)
+            started += 1
+    if not started:
+        raise ValueError("Every video with a script is already made.")
+    return go("/videos", t("Making {n} videos, two at a time.", n=started))
 
 
 @router.get("/trash")
@@ -344,8 +373,8 @@ def save_script(
         title = "Making the video"
         work = lambda job: outreach.render_lead_demo(project)  # noqa: E731
     else:
-        title = "Making the video"
-        work = lambda job: job.notes.extend(projects.make_video(project))  # noqa: E731
+        _start(shared, project)
+        return go(f"{project.url}#result")
     shared.jobs.start(project.job_key, title, f"{project.url}#result", work)
     return go(f"{project.url}#result")
 

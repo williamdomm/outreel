@@ -121,6 +121,7 @@ progress::-moz-progress-bar { background: var(--mark); }
 .frame { position: relative; aspect-ratio: 9/16; border-radius: 12px; overflow: hidden; background: #22272d; margin-bottom: 6px; }
 .frame img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .tag { position: absolute; left: 8px; bottom: 8px; padding: 3px 8px; border-radius: 5px; font-size: .75rem; font-weight: 650; background: #16191de6; color: #fff; }
+.tag.failed { background: #b3261e; }
 .tag.video { background: #ffe600; color: #16191d; }
 
 .media { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 10px; }

@@ -2,7 +2,7 @@
 {% from "_macros.html" import cards as card_list %}
 {% block title %}{{ t("Videos") }} · Outreel{% endblock %}
 {% block main %}
-<div class="head"><div><h1>{{ t("Videos") }}</h1></div><div class="actions">{% if trashed %}<a href="/videos/trash">{{ t("Trash ({n})", n=trashed) }}</a>{% endif %}<a class="button primary" href="/videos/new">{{ t("New video") }}</a></div></div>
-{% if cards %}{{ card_list(cards, t) }}{% else %}
+<div class="head"><div><h1>{{ t("Videos") }}</h1></div><div class="actions">{% if trashed %}<a href="/videos/trash">{{ t("Trash ({n})", n=trashed) }}</a>{% endif %}{% if to_make %}<form method="post" action="/videos/make-all" data-confirm="{{ t('Make {n} videos now? This takes about a minute each.', n=to_make) }}"><button>{{ t("Make all ({n})", n=to_make) }}</button></form>{% endif %}<a class="button primary" href="/videos/new">{{ t("New video") }}</a></div></div>
+{% if cards %}{{ card_list(cards, t, busy, failed) }}{% else %}
 <p class="empty">{{ t("No videos yet. Start with a product link or a few photos.") }}</p>{% endif %}
 {% endblock %}

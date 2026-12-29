@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 import zipfile
 from io import BytesIO
 from pathlib import Path
@@ -348,3 +349,41 @@ def test_hear_a_voice(browser: Browser, monkeypatch: pytest.MonkeyPatch) -> None
     assert spoken[0][1:] == ("vi-VN-NamMinhNeural", "+8%")
     assert browser.get(url, params={**query, "voice": "xx-Nobody"}).status_code == 502
     assert browser.get(url, params={**query, "voice": "a b"}).status_code == 400
+
+
+def test_make_all(browser: Browser, folder: Path, rendered: list[dict[str, object]]) -> None:
+    browser.submit(f"{URL}/copy")
+    browser.submit("/videos", name="No script yet", description="x")
+    assert "Make all (2)" in browser.get("/videos").text
+    assert "Making 2 videos" in browser.submit("/videos/make-all").text
+    for key in ("cold-bottle", "cold-bottle-copy"):
+        assert browser.finish(f"video:{key}").error is None
+    assert len(rendered) == 2
+    page = browser.get("/videos").text
+    assert "Make all" not in page
+    assert "data-refresh" not in page
+    assert "already made" in browser.submit("/videos/make-all").text
+
+
+def test_a_failed_video_is_marked_in_the_list(
+    browser: Browser, folder: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def fail(*args: object, **kwargs: object) -> None:
+        raise RuntimeError("no voice")
+
+    monkeypatch.setattr(projects, "render", fail)
+    browser.submit("/videos/make-all")
+    browser.finish("video:cold-bottle")
+    page = browser.get("/videos").text
+    assert '<span class="tag failed">Did not work</span>' in page
+    assert "Make all (1)" in page  # it can be tried again
+
+
+def test_a_running_video_is_marked_in_the_list(browser: Browser, folder: Path) -> None:
+    release = threading.Event()
+    browser.services.jobs.start("video:cold-bottle", "x", "/", lambda job: release.wait(5))
+    page = browser.get("/videos").text
+    release.set()
+    assert "Being made…" in page
+    assert "data-refresh" in page
+    assert "Make all" not in page

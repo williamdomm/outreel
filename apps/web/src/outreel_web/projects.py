@@ -165,6 +165,11 @@ class Project:
             return 0
 
     @property
+    def to_make(self) -> bool:
+        """Whether there is a script whose video is missing or outdated."""
+        return bool(self.version(SCRIPT)) and (self.outdated or not self.version(VIDEO))
+
+    @property
     def outdated(self) -> bool:
         """Whether something changed since the video was rendered."""
         made = self.version(VIDEO)

@@ -29,6 +29,9 @@ if (jobBox) {
   setTimeout(poll, 700);
 }
 
+// A list with running jobs is loaded again until they are finished.
+if (document.querySelector("[data-refresh]")) setTimeout(() => location.reload(), 4000);
+
 document.querySelectorAll("[data-copy]").forEach((button) => {
   button.addEventListener("click", async () => {
     await navigator.clipboard.writeText(document.getElementById(button.dataset.copy).textContent);

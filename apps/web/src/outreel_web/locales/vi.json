@@ -339,5 +339,11 @@
   "about {n} s: longer than the {limit} s set for this platform": "khoảng {n} giây: dài hơn mức {limit} giây đặt cho nền tảng này",
   "Listen to the voice": "Nghe thử giọng",
   "The voice service did not answer. Wait a moment and try again; it needs the internet.": "Dịch vụ giọng đọc chưa trả lời. Đợi một lát rồi thử lại; tính năng này cần internet.",
-  "Fetching the voice; this can take a few seconds…": "Đang lấy giọng đọc, có thể mất vài giây…"
+  "Fetching the voice; this can take a few seconds…": "Đang lấy giọng đọc, có thể mất vài giây…",
+  "Did not work": "Chưa tạo được",
+  "Being made…": "Đang tạo…",
+  "Make all ({n})": "Tạo tất cả ({n})",
+  "Make {n} videos now? This takes about a minute each.": "Tạo {n} video ngay? Mỗi video mất khoảng một phút.",
+  "Making {n} videos, two at a time.": "Đang tạo {n} video, mỗi lần hai video.",
+  "Every video with a script is already made.": "Mọi video có kịch bản đều đã được tạo."
 }
