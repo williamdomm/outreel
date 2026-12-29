@@ -79,19 +79,19 @@
   {% if not media %}<p class="hint">{{ t("Add a photo first.") }}</p>
   {% elif not has_ai %}<p class="hint">{{ t("Writing with AI needs a key.") }} <a href="/settings">{{ t("Settings") }}</a></p>{% endif %}
   {% else %}
-  <form method="post" action="{{ project.url }}/script" enctype="multipart/form-data" id="editor" data-wps="{{ words_per_second }}" data-gap="{{ gap_seconds }}" data-max="{{ max_scenes }}" data-seconds="{{ t('about {n} s') }}">
+  <form method="post" action="{{ project.url }}/script" enctype="multipart/form-data" id="editor" data-wps="{{ words_per_second }}" data-gap="{{ gap_seconds }}" data-max="{{ max_scenes }}" data-seconds="{{ t('about {n} s') }}" data-over="{{ t('about {n} s: longer than the {limit} s set for this platform') }}">
     <ol class="scenes">
       {% for scene in script.scenes %}{{ scene_row(scene.text, scene.headline, scene.image) }}{% endfor %}
     </ol>
     <template id="empty-scene">{{ scene_row("", "", 0) }}</template>
-    <div class="actions"><button type="button" data-add>{{ icon("add") }}{{ t("Add scene") }}</button><span id="total" class="hint"></span></div>
+    <div class="actions"><button type="button" data-add>{{ icon("add") }}{{ t("Add scene") }}</button><output id="total" class="hint"></output></div>
 
     <h3>{{ t("Voice and look") }}</h3>
     <div class="fields">
       <label>{{ t("Voice") }}<select name="voice">{% for id, label in voices.items() %}<option value="{{ id }}" {% if id == script.voice %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
       <label>{{ t("Speed") }}<select name="rate">{% for rate in speeds %}<option {% if rate == script.rate %}selected{% endif %}>{{ rate }}</option>{% endfor %}</select></label>
       {% if not project.lead_id %}
-      <label>{{ t("Made for") }}<select name="platform">{% for id, aspect in platforms.items() %}<option value="{{ id }}" {% if id == options.platform.value %}selected{% endif %}>{{ t("platform:" ~ id) }} ({{ aspect }})</option>{% endfor %}</select></label>
+      <label>{{ t("Made for") }}<select name="platform">{% for id, preset in platforms.items() %}<option value="{{ id }}" data-limit="{{ preset.max_seconds | int }}" {% if id == options.platform.value %}selected{% endif %}>{{ t("platform:" ~ id) }} ({{ preset.aspect.value }})</option>{% endfor %}</select></label>
       <label>{{ t("Background music") }}<input name="music" type="file" accept=".mp3,.m4a,.aac,.wav,.ogg,.opus,.flac"></label>
       {% endif %}
       <label>{{ t("Brand logo") }}<input name="logo" type="file" accept=".png,.webp,.jpg,.jpeg"></label>

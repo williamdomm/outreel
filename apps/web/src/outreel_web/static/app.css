@@ -51,6 +51,7 @@ main > section, .work, .facts, .result { display: grid; gap: 16px; align-content
 .split > div { display: grid; gap: 20px; }
 .workspace { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 24px; align-items: start; }
 .count { display: inline-block; min-width: 24px; padding: 1px 7px; border-radius: 99px; background: var(--mark); color: var(--on-mark); font-size: .8125rem; font-weight: 700; text-align: center; }
+.hint.over { color: var(--bad); font-weight: 600; }
 .hint, .empty { color: var(--soft); font-size: .9375rem; }
 .empty { padding: 8px 0; }
 

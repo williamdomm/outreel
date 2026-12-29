@@ -150,7 +150,7 @@ def show_video(request: Request, project: ProjectPath, shared: Shared) -> Respon
         outputs=outputs,
         caption=caption.read_text(encoding="utf-8") if caption else "",
         preview=PREVIEW if project.version(PREVIEW) >= project.version(SCRIPT) > 0 else "",
-        platforms={p.value: PRESETS[p].aspect.value for p in Platform},
+        platforms={p.value: PRESETS[p] for p in Platform},
         corners=[corner.value for corner in LogoCorner],
         voices=voices,
         speeds=speeds,

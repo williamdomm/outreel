@@ -85,6 +85,9 @@ def test_save_script_and_look(browser: Browser, folder: Path, photo: bytes) -> N
     project = browser.services.projects.get("cold-bottle")
     assert project is not None
     assert project.options().platform is Platform.SHORTS
+    page = browser.get(URL).text
+    assert '<option value="shorts" data-limit="60" selected>' in page
+    assert '<option value="youtube" data-limit="600" >' in page
     browser.submit(f"{URL}/script", **script_form(remove_logo="true"))
     assert not Product.load(folder / "product.json").logo
 

@@ -335,5 +335,6 @@
   "Duplicate scene": "Nhân đôi cảnh",
   "Ctrl+S or ⌘S": "Ctrl+S hoặc ⌘S",
   "Current music": "Nhạc hiện tại",
-  "Current logo": "Logo hiện tại"
+  "Current logo": "Logo hiện tại",
+  "about {n} s: longer than the {limit} s set for this platform": "khoảng {n} giây: dài hơn mức {limit} giây đặt cho nền tảng này"
 }

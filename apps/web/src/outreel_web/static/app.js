@@ -40,7 +40,7 @@ const editor = document.getElementById("editor");
 if (editor) {
   const list = editor.querySelector(".scenes");
   const media = [...document.querySelectorAll("#media .thumb")];
-  const { wps, gap, max, seconds } = editor.dataset;
+  const { wps, gap, max, seconds, over } = editor.dataset;
   let changed = false;
 
   const count = () => {
@@ -56,7 +56,11 @@ if (editor) {
       scene.querySelector("[data-move='1']").disabled = index === scenes.length - 1;
       scene.querySelector("[data-remove]").disabled = scenes.length === 1;
     });
-    document.getElementById("total").textContent = seconds.replace("{n}", Math.round(total));
+    const limit = Number(editor.elements.platform?.selectedOptions[0].dataset.limit ?? Infinity);
+    const sum = document.getElementById("total");
+    sum.textContent = (total > limit ? over : seconds)
+      .replace("{n}", Math.round(total)).replace("{limit}", limit);
+    sum.classList.toggle("over", total > limit);
     editor.querySelectorAll("[data-add], [data-duplicate]").forEach((button) => {
       button.disabled = scenes.length >= max;
     });
