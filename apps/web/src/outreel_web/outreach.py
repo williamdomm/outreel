@@ -15,6 +15,7 @@ from pathlib import Path
 
 from pydantic import ValidationError
 
+from outreel_agent.backup import BackupError, back_up
 from outreel_agent.costs import reference
 from outreel_agent.demo import BRIEF, DemoError, demo_folder, prepare_demo, render_demo
 from outreel_agent.drafts import (
@@ -169,6 +170,21 @@ def leads_csv() -> bytes:
         with open_store() as store:
             export_csv(store.leads(), store.scores(), path)
         return path.read_bytes()
+
+
+def backup() -> bytes:
+    """A checked copy of the lead store, also while something writes to it.
+
+    Raises:
+        ValueError: There is no store yet, or it cannot be copied.
+    """
+    with tempfile.TemporaryDirectory(prefix="outreel-backup-") as folder:
+        copy = Path(folder) / "agent.db"
+        try:
+            back_up(load_agent_settings().agent_db, copy)
+        except BackupError as exc:
+            raise ValueError(str(exc)) from exc
+        return copy.read_bytes()
 
 
 def add_lead(name: str, website: str, email: str, niche: str) -> LeadRecord:

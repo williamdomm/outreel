@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 from itertools import groupby
 from typing import Annotated
 
@@ -14,7 +15,7 @@ from outreel_llm import LLM, ConfigError
 from outreel_llm.ledger import on_day, read, spent, today
 
 from .i18n import LANGUAGES
-from .outreach import open_store, sender, waiting
+from .outreach import backup, open_store, sender, waiting
 from .projects import ai_ready
 from .web import LANGUAGE_COOKIE, Shared, go, page
 
@@ -93,7 +94,20 @@ def settings_page(request: Request) -> Response:
         cost_today=cost_today,
         cost_total=cost_total,
         agent=agent,
+        has_leads=agent.agent_db.is_file(),
     )
+
+
+@router.get("/settings/leads.db")
+def download_backup() -> Response:
+    """A backup of the lead store, dated today."""
+    data = backup()
+    name = f"outreel-leads-{datetime.now():%Y-%m-%d}.db"
+    headers = {
+        "Content-Disposition": f'attachment; filename="{name}"',
+        "Cache-Control": "no-store",
+    }
+    return Response(data, media_type="application/vnd.sqlite3", headers=headers)
 
 
 @router.post("/language")

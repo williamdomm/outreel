@@ -15,7 +15,7 @@ from apps.web.tests.conftest import Browser
 from outreel_agent.drafts import IntroDraft, Message, Sender, render_message
 from outreel_agent.leads import LeadInput, LeadState, SiteData, SiteProduct
 from outreel_agent.score import LeadScore
-from outreel_agent.store import LeadRecord
+from outreel_agent.store import LeadRecord, LeadStore
 from outreel_agent.triage import ReplyCategory, ReplyTriage
 from outreel_llm.ledger import today
 from outreel_studio.webpage import FetchError
@@ -322,3 +322,16 @@ def test_enter_saves_and_does_not_approve(browser: Browser, demoed: str) -> None
         first = re.search(r'<button[^>]* name="then" value="(\w+)"', browser.get(url).text)
         assert first is not None
         assert first[1] == "save"
+
+
+def test_backup(browser: Browser, tmp_path: Path) -> None:
+    assert browser.get("/settings/leads.db").status_code == 400
+    assert "/settings/leads.db" not in browser.get("/settings").text
+    browser.submit("/leads", name="Pots", website="pots.example")
+    assert "/settings/leads.db" in browser.get("/settings").text
+    answer = browser.get("/settings/leads.db")
+    assert "outreel-leads-" in answer.headers["content-disposition"]
+    copy = tmp_path / "copy.db"
+    copy.write_bytes(answer.content)
+    with LeadStore(copy) as store:
+        assert [lead.name for lead in store.leads()] == ["Pots"]

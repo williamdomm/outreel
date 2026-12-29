@@ -364,5 +364,10 @@
   "No numbers for this period yet.": "Chưa có số liệu cho khoảng thời gian này.",
   "Note for the history (optional)": "Ghi chú cho lịch sử (không bắt buộc)",
   "Reason, if you reject it (optional)": "Lý do, nếu bạn từ chối (không bắt buộc)",
-  "Next waiting: {name} ({n} in all)": "Việc chờ tiếp theo: {name} (tổng {n})"
+  "Next waiting: {name} ({n} in all)": "Việc chờ tiếp theo: {name} (tổng {n})",
+  "Backup of your leads": "Sao lưu khách hàng",
+  "The file holds every lead with its messages and history. Keep it safe: it contains contact data.": "File chứa mọi khách hàng cùng tin nhắn và lịch sử. Hãy cất kỹ vì có thông tin liên hệ.",
+  "Download a backup": "Tải bản sao lưu",
+  "To use a backup, stop Outreel and put the file in place of {file}.": "Để dùng lại bản sao lưu, hãy tắt Outreel rồi đặt file này thay cho {file}.",
+  "There are no leads yet.": "Chưa có khách hàng nào."
 }

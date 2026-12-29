@@ -18,5 +18,11 @@
 <section class="panel"><h2>{{ t("AI spending") }}</h2>
   <dl class="numbers"><div><dt>{{ t("Today (UTC)") }}</dt><dd>${{ "%.4f" | format(cost_today) }}</dd></div><div><dt>{{ t("In total") }}</dt><dd>${{ "%.4f" | format(cost_total) }}</dd></div></dl>
 </section>
+<section class="panel"><h2>{{ t("Backup of your leads") }}</h2>
+  <p>{{ t("The file holds every lead with its messages and history. Keep it safe: it contains contact data.") }}</p>
+  {% if has_leads %}<div class="actions"><a class="button" href="/settings/leads.db">{{ t("Download a backup") }}</a></div>
+  <p class="hint">{{ t("To use a backup, stop Outreel and put the file in place of {file}.", file=agent.agent_db) }}</p>
+  {% else %}<p class="hint">{{ t("There are no leads yet.") }}</p>{% endif %}
+</section>
 </div></div>
 {% endblock %}

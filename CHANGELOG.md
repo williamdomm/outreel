@@ -25,6 +25,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `outreel-web`: a page with how many leads reached each stage and went on, for a period, like `outreel-agent stats`.
 - `outreel-web`: write down a note with a reply, a win or a loss, and a reason with a rejected draft.
 - `outreel-web`: a lead's page leads to the next one that waits for you.
+- `outreel-web`: download a backup of the lead store from Settings, like `outreel-agent backup`.
 
 ### Fixed
 
