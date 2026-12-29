@@ -154,6 +154,7 @@ progress::-moz-progress-bar { background: var(--mark); }
 .tabs a { padding: 9px 12px; white-space: nowrap; color: var(--soft); text-decoration: none; font-size: .9375rem; font-weight: 550; border-bottom: 3px solid transparent; }
 .tabs a[aria-current] { color: var(--ink); border-color: var(--mark); }
 .tabs span { font-size: .8125rem; font-variant-numeric: tabular-nums; }
+.pages { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; color: var(--soft); }
 .search { display: flex; gap: 8px; max-width: 460px; }
 .table { overflow-x: auto; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); }
 table { width: 100%; border-collapse: collapse; font-size: .9375rem; }

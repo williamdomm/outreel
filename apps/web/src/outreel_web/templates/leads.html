@@ -36,6 +36,11 @@
   {% endfor %}
   </tbody>
 </table></div>
+{% if pages > 1 %}<nav class="pages" aria-label="{{ t('Pages') }}">
+  {% if number > 1 %}<a class="button" rel="prev" href="/leads?{{ query }}&amp;page={{ number - 1 }}">{{ t("Previous") }}</a>{% endif %}
+  <span>{{ t("Page {n} of {pages}, {found} leads", n=number, pages=pages, found=found) }}</span>
+  {% if number < pages %}<a class="button" rel="next" href="/leads?{{ query }}&amp;page={{ number + 1 }}">{{ t("Next") }}</a>{% endif %}
+</nav>{% endif %}
 {% else %}<p class="empty">{{ t("No lead matches.") }}</p>{% endif %}
 {% else %}
 <p class="empty">{{ t("No leads yet. Import a list of shops to start reaching out.") }}</p>

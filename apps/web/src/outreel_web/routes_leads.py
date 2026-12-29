@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 from typing import Annotated
+from urllib.parse import urlencode
 
-from fastapi import APIRouter, File, Form, Request, UploadFile
+from fastapi import APIRouter, File, Form, Query, Request, UploadFile
 from fastapi.responses import Response
 
 from outreel_agent.costs import cost_by_lead, load_records
@@ -25,12 +26,20 @@ BULK = "leads"
 """Job key of the steps that work on many leads."""
 
 
+PER_PAGE = 100
+"""Leads on one page of the list."""
+
+PageNumber = Annotated[int, Query(alias="page", ge=1)]
+
+
 def _key(lead_id: int) -> str:
     return f"lead:{lead_id}"
 
 
 @router.get("")
-def list_leads(request: Request, shared: Shared, group: str = "", q: str = "") -> Response:
+def list_leads(
+    request: Request, shared: Shared, group: str = "", q: str = "", number: PageNumber = 1
+) -> Response:
     """The lead list with its funnel."""
     with open_store() as store:
         leads = store.leads()
@@ -46,12 +55,19 @@ def list_leads(request: Request, shared: Shared, group: str = "", q: str = "") -
             if needle in f"{lead.name} {lead.domain} {lead.email} {lead.niche}".casefold()
         ]
     shown.sort(key=lambda lead: (-(scores[lead.id].score if lead.id in scores else -1), -lead.id))
+    pages = max(1, -(-len(shown) // PER_PAGE))
+    number = min(number, pages)
+    chosen = {"group": group if group in GROUPS else "", "q": q}
     sent, replied = numbers[LeadState.SENT], numbers[LeadState.REPLIED]
     costs = cost_by_lead(load_records() or [], leads)
     return page(
         request,
         "leads.html",
-        leads=shown,
+        leads=shown[(number - 1) * PER_PAGE : number * PER_PAGE],
+        found=len(shown),
+        number=number,
+        pages=pages,
+        query=urlencode({name: value for name, value in chosen.items() if value}),
         total=len(leads),
         scores=scores,
         counts=counts,

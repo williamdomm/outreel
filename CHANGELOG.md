@@ -20,6 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `outreel-web`: the editor says when a script gets longer than the limit set for its platform, before the video is made.
 - `outreel-web`: listen to a voice at the chosen speed before making the video.
 - `outreel-web`: make every video that has a script and is missing or outdated with one button.
+- `outreel-web`: the lead list is split into pages of 100, so a list of thousands opens quickly.
 
 ### Fixed
 

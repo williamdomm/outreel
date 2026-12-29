@@ -16,7 +16,7 @@ from outreel_agent.score import LeadScore
 from outreel_agent.store import LeadRecord
 from outreel_agent.triage import ReplyCategory, ReplyTriage
 from outreel_studio.webpage import FetchError
-from outreel_web import outreach
+from outreel_web import outreach, routes_leads
 from outreel_web.outreach import open_store
 
 
@@ -239,3 +239,18 @@ def test_export(browser: Browser, qualified: str) -> None:
         ("Pots", "qualified"),
         ("'=HYPERLINK(1)", "new"),  # a spreadsheet must not run it
     ]
+
+
+def test_a_long_list_has_pages(browser: Browser, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(routes_leads, "PER_PAGE", 2)
+    for number in range(5):
+        browser.submit("/leads", name=f"Shop {number}", website=f"s{number}.example", niche="tea")
+    first = browser.get("/leads?q=tea").text
+    assert "Page 1 of 3, 5 leads" in first
+    assert 'rel="next" href="/leads?q=tea&amp;page=2"' in first
+    assert 'rel="prev"' not in first
+    last = browser.get("/leads?q=tea&page=99").text  # leads may have gone meanwhile
+    assert "Page 3 of 3" in last
+    assert "Shop 0" in last
+    assert "Shop 4" not in last
+    assert 'class="pages"' not in browser.get("/leads?q=s1.example").text

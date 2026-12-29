@@ -345,5 +345,9 @@
   "Make all ({n})": "Tạo tất cả ({n})",
   "Make {n} videos now? This takes about a minute each.": "Tạo {n} video ngay? Mỗi video mất khoảng một phút.",
   "Making {n} videos, two at a time.": "Đang tạo {n} video, mỗi lần hai video.",
-  "Every video with a script is already made.": "Mọi video có kịch bản đều đã được tạo."
+  "Every video with a script is already made.": "Mọi video có kịch bản đều đã được tạo.",
+  "Pages": "Trang",
+  "Previous": "Trước",
+  "Next": "Sau",
+  "Page {n} of {pages}, {found} leads": "Trang {n}/{pages}, {found} khách"
 }
