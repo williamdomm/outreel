@@ -130,6 +130,7 @@
     <a class="button primary" href="{{ project.url }}/files/{{ outputs.video }}?download=1">{{ t("Download video") }}</a>
     {% if outputs.cover %}<a class="button" href="{{ project.url }}/files/{{ outputs.cover }}?download=1">{{ t("Cover") }}</a>{% endif %}
     {% if outputs.subtitles %}<a class="button" href="{{ project.url }}/files/{{ outputs.subtitles }}?download=1">{{ t("Subtitles") }}</a>{% endif %}
+    <a class="button" href="{{ project.url }}/all.zip">{{ t("All in one ZIP") }}</a>
   </div>
   {% if caption %}<div class="caption"><pre id="caption">{{ caption | trim }}</pre><button type="button" data-copy="caption" data-done="{{ t('Copied') }}">{{ t("Copy post text") }}</button></div>{% endif %}
   {% else %}

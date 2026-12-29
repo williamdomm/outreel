@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import zipfile
 from io import BytesIO
 from pathlib import Path
 
@@ -291,3 +292,17 @@ def test_copy_keeps_the_work_but_not_the_result(
     assert (copied / "options.json").read_text() == (folder / "options.json").read_text()
     assert not (copied / "video.mp4").exists()
     assert (folder / "video.mp4").is_file()
+
+
+def test_everything_in_one_zip(
+    browser: Browser, folder: Path, rendered: list[dict[str, object]]
+) -> None:
+    assert "all.zip" not in browser.get(URL).text
+    assert browser.get(f"{URL}/all.zip").status_code == 400
+    browser.submit(f"{URL}/script", **script_form(then="render"))
+    browser.finish("video:cold-bottle")
+    assert "all.zip" in browser.get(URL).text
+    with zipfile.ZipFile(BytesIO(browser.get(f"{URL}/all.zip").content)) as archive:
+        names = {f"cold-bottle{end}" for end in (".mp4", ".srt", ".cover.jpg", ".txt")}
+        assert set(archive.namelist()) == names
+        assert archive.read("cold-bottle.mp4") == b"0123456789"

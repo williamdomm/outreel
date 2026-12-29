@@ -172,6 +172,17 @@ def show_file(project: ProjectPath, name: str, download: bool = False) -> Respon
     return FileResponse(path, filename=title, headers={"Cache-Control": "private, no-cache"})
 
 
+@router.get("/{key}/all.zip")
+def download_all(project: ProjectPath) -> Response:
+    """The finished video and everything to post with it."""
+    name = f"{project.folder.name}.zip"
+    headers = {
+        "Content-Disposition": f'attachment; filename="{name}"',
+        "Cache-Control": "no-store",
+    }
+    return Response(projects.bundle(project), media_type="application/zip", headers=headers)
+
+
 @router.post("/{key}/product")
 def save_product(
     project: ProjectPath,

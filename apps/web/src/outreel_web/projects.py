@@ -10,9 +10,11 @@ from __future__ import annotations
 import re
 import shutil
 import unicodedata
+import zipfile
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
+from io import BytesIO
 from pathlib import Path
 from typing import BinaryIO
 from urllib.parse import urlsplit
@@ -584,6 +586,23 @@ def make_video(project: Project) -> list[str]:
     info = ffmpeg.video_info(out)
     warning = length_warning(info.seconds, options.platform) if info is not None else None
     return [warning] if warning else []
+
+
+def bundle(project: Project) -> bytes:
+    """The finished video with its cover, subtitles and caption as one ZIP file.
+
+    Raises:
+        ValueError: There is no finished video.
+    """
+    files = outputs(project)
+    if not files["video"]:
+        raise ValueError("Make the video first.")
+    data = BytesIO()
+    with zipfile.ZipFile(data, "w") as archive:  # stored: media does not get smaller
+        for name in filter(None, files.values()):
+            title = name.replace(Path(VIDEO).stem, project.folder.name, 1)
+            archive.write(project.folder / name, title)
+    return data.getvalue()
 
 
 def outputs(project: Project) -> dict[str, str]:
