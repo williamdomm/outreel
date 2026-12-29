@@ -859,6 +859,7 @@ def test_render_reports_a_voiceover_failure(monkeypatch: pytest.MonkeyPatch, bri
         yield {}  # pragma: no cover - makes this an async generator
 
     monkeypatch.setattr(edge_tts.Communicate, "stream", no_audio)
+    monkeypatch.setattr(tts, "RETRY_SECONDS", 0)
     script = _script_file(brief.parent)
     result = runner.invoke(cli.app, ["render", str(brief), str(script)])
     assert result.exit_code == 1

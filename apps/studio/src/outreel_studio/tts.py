@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 import wave
 from dataclasses import dataclass
 from pathlib import Path
@@ -19,6 +20,8 @@ logger = logging.getLogger(__name__)
 
 SAMPLE_RATE = 44100
 GAP_SECONDS = 0.25  # silence after each scene
+ATTEMPTS = 4  # the service often drops a request that works when it is sent again
+RETRY_SECONDS = 1.0
 
 
 class VoiceoverError(RuntimeError):
@@ -69,7 +72,7 @@ async def _speak(text: str, voice: str, rate: str, mp3: Path) -> list[tuple[str,
 def _speak_scene(
     index: int, text: str, voice: str, rate: str, mp3: Path
 ) -> list[tuple[str, float, float]]:
-    """Speaks one scene with Edge TTS.
+    """Speaks one scene with Edge TTS, trying again when the service or connection fails.
 
     Args:
         index: The scene's position, from 0.
@@ -82,14 +85,27 @@ def _speak_scene(
         Each spoken word with its start and end in seconds from the start of the scene.
 
     Raises:
-        VoiceoverError: Edge TTS failed, the connection failed or the file could not be
-            written.
+        VoiceoverError: Edge TTS or the connection failed `ATTEMPTS` times, or the file
+            could not be written.
     """
-    try:
-        return asyncio.run(_speak(text, voice, rate, mp3))
-    except (EdgeTTSException, aiohttp.ClientError, OSError) as e:
-        reason = str(e).strip() or type(e).__name__
-        raise VoiceoverError(f"Voiceover for scene {index + 1} failed: {reason}") from e
+    attempt = 1
+    while True:
+        try:
+            return asyncio.run(_speak(text, voice, rate, mp3))
+        except (EdgeTTSException, aiohttp.ClientError, OSError) as e:
+            reason = str(e).strip() or type(e).__name__
+            passing = isinstance(e, (EdgeTTSException, aiohttp.ClientError))
+            if not passing or attempt == ATTEMPTS:
+                raise VoiceoverError(f"Voiceover for scene {index + 1} failed: {reason}") from e
+            logger.warning(
+                "Scene %d: the voice service failed (%s); trying again (%d of %d)",
+                index + 1,
+                type(e).__name__,
+                attempt + 1,
+                ATTEMPTS,
+            )
+        time.sleep(RETRY_SECONDS)
+        attempt += 1
 
 
 def _decode(mp3: Path, wav: Path) -> None:

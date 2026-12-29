@@ -41,6 +41,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `outreel-web`: a video of a product named "New" can be opened; its address was that of the page for new videos.
 - `outreel-web`: "And n more" on the start page opens the leads it speaks of instead of the whole list.
 - `outreel-web`: pressing Enter in a field saves the draft or script; it approved the message or started the render.
+- `outreel-studio`: a scene is spoken again, up to three times, when the voice service drops the request; one dropped request no longer stops the whole video.
 
 ## [0.6.0] - 2026-12-23
 
