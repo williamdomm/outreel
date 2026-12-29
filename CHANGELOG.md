@@ -24,6 +24,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `outreel-web`: import a lead list whose columns have other names, like `leads import --map`.
 - `outreel-web`: a page with how many leads reached each stage and went on, for a period, like `outreel-agent stats`.
 - `outreel-web`: write down a note with a reply, a win or a loss, and a reason with a rejected draft.
+- `outreel-web`: a lead's page leads to the next one that waits for you.
 
 ### Fixed
 
@@ -35,6 +36,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `outreel-agent export` also names a file written for an earlier address of its lead when the daily cap is reached or the message cannot be written again.
 - With `OUTREEL_LOG_FORMAT=json`, the `outreel-agent leads import` error for a missing column no longer quotes the first row, which is contact data in a file without a header.
 - `outreel-web`: a video of a product named "New" can be opened; its address was that of the page for new videos.
+- `outreel-web`: "And n more" on the start page opens the leads it speaks of instead of the whole list.
 
 ## [0.6.0] - 2026-12-23
 

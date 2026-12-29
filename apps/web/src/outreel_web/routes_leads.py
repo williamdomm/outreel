@@ -214,6 +214,7 @@ def _lead_page(
             "blocked": store.is_suppressed(lead),
             "sent_today": store.sent_today(),
         }
+        others = [step for step in outreach.waiting(store) if step.lead.id != lead_id]
     pending = [draft for draft in drafts if draft.status is DraftStatus.PENDING]
     cost = cost_by_lead(load_records() or [], [lead]).get(lead_id)
     settings = load_agent_settings()
@@ -225,6 +226,7 @@ def _lead_page(
         draft=pending[-1] if pending else None,
         message=drafts[-1] if drafts else None,
         edited=edited,
+        others=others,
         project=project if project.exists else None,
         has_script=bool(project.version(SCRIPT)),
         can_edit_email=lead.state in EMAIL_STATES,

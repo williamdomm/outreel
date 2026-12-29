@@ -32,7 +32,8 @@
 {% endmacro %}
 {% block main %}
 <div class="head"><div><a class="up" href="/leads">{{ t("Leads") }}</a><h1>{{ lead.name }}</h1>
-<p class="lead"><a href="{{ lead.website if '://' in lead.website else 'https://' ~ lead.domain }}" target="_blank" rel="noopener noreferrer">{{ lead.domain }}</a> {{ state(stage, t) }}</p></div></div>
+<p class="lead"><a href="{{ lead.website if '://' in lead.website else 'https://' ~ lead.domain }}" target="_blank" rel="noopener noreferrer">{{ lead.domain }}</a> {{ state(stage, t) }}</p></div>
+{% if others %}<a class="button" href="/leads/{{ others[0].lead.id }}">{{ t("Next waiting: {name} ({n} in all)", name=others[0].lead.name, n=others | length) }}</a>{% endif %}</div>
 {{ job_panel(job, t) }}
 {% if job and job.status.value == "done" and job.result and job.title == "Reading the reply" %}
 <section class="panel answer">

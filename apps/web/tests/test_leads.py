@@ -12,7 +12,7 @@ import pytest
 from apps.web.tests.conftest import Browser
 
 from outreel_agent.drafts import IntroDraft, Message, Sender, render_message
-from outreel_agent.leads import LeadState, SiteData, SiteProduct
+from outreel_agent.leads import LeadInput, LeadState, SiteData, SiteProduct
 from outreel_agent.score import LeadScore
 from outreel_agent.store import LeadRecord
 from outreel_agent.triage import ReplyCategory, ReplyTriage
@@ -294,3 +294,21 @@ def test_numbers(browser: Browser, qualified: str, monkeypatch: pytest.MonkeyPat
     later = today() + timedelta(days=60)
     monkeypatch.setattr(routes_leads, "today", lambda: later)
     assert "No numbers for this period yet." in browser.get("/leads/numbers?days=30").text
+
+
+def test_the_next_waiting_lead_is_one_click_away(browser: Browser, demoed: str) -> None:
+    assert "Next waiting" not in browser.get(demoed).text  # only this one waits
+    browser.submit("/leads", name="Cups", website="cups.example")
+    page = browser.get("/leads/2").text
+    assert 'href="/leads/1">Next waiting: Pots (1 in all)' in page
+
+
+def test_home_leads_to_the_rest_of_a_long_queue(browser: Browser) -> None:
+    with open_store() as store:
+        for number in range(8):
+            lead = store.add_many([LeadInput(name=f"S{number}", website=f"s{number}.example")])[0]
+            for step in ("enriched", "qualified", "demoed", "drafted", "approved", "sent"):
+                store.transition(lead.id, LeadState(step))
+            store.transition(lead.id, LeadState.REPLIED)
+    page = browser.get("/").text
+    assert '<a href="/leads?group=replied">And 2 more.</a>' in page

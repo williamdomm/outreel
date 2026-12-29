@@ -10,6 +10,7 @@ from __future__ import annotations
 import tempfile
 from collections.abc import Mapping
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 
 from pydantic import ValidationError
@@ -41,6 +42,7 @@ from outreel_agent.store import (
     SuppressedLeadError,
     WrongStateError,
 )
+from outreel_agent.todo import Step, todo
 from outreel_agent.triage import (
     BUYING_SIGNALS,
     ReplyCategory,
@@ -99,6 +101,16 @@ class SortedReply:
 def open_store() -> LeadStore:
     """Opens the lead store named in the settings; the caller closes it."""
     return LeadStore(load_agent_settings().agent_db)
+
+
+FOLLOW_UP_DAYS = 7
+"""Days without a reply after which a sent lead is listed."""
+
+
+def waiting(store: LeadStore) -> list[Step]:
+    """What waits for the operator, most urgent first."""
+    now = datetime.now(UTC).replace(tzinfo=None)
+    return todo(store, follow_up_days=FOLLOW_UP_DAYS, now=now)
 
 
 def demo_project(store: LeadStore, lead: LeadRecord) -> Project:

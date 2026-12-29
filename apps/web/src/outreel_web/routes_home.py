@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
 from itertools import groupby
 from typing import Annotated
 
@@ -10,19 +9,25 @@ from fastapi import APIRouter, Form, HTTPException, Request
 from fastapi.responses import Response
 
 from outreel_agent.settings import load_agent_settings
-from outreel_agent.todo import todo
+from outreel_agent.todo import TodoKind
 from outreel_llm import LLM, ConfigError
 from outreel_llm.ledger import on_day, read, spent, today
 
 from .i18n import LANGUAGES
-from .outreach import open_store, sender
+from .outreach import open_store, sender, waiting
 from .projects import ai_ready
 from .web import LANGUAGE_COOKIE, Shared, go, page
 
 router = APIRouter()
 
-FOLLOW_UP_DAYS = 7
-"""Days without a reply after which a sent lead is listed."""
+_LISTS = {
+    TodoKind.REPLY: "replied",
+    TodoKind.SEND: "send",
+    TodoKind.DRAFT: "review",
+    TodoKind.DEMO: "chosen",
+    TodoKind.FOLLOW_UP: "waiting",
+}
+"""The tab of the lead list that holds the leads of a kind of work."""
 
 TASKS = {
     "product_brief": "Read a product page",
@@ -37,11 +42,13 @@ TASKS = {
 @router.get("/")
 def home(request: Request, shared: Shared) -> Response:
     """What waits for the operator, and the latest videos."""
-    now = datetime.now(UTC).replace(tzinfo=None)
     with open_store() as store:
-        steps = todo(store, follow_up_days=FOLLOW_UP_DAYS, now=now)
+        steps = waiting(store)
         lead_count = len(store.leads())
-    groups = [(kind, list(items)) for kind, items in groupby(steps, key=lambda step: step.kind)]
+    groups = [
+        (kind, list(items), _LISTS.get(kind, ""))
+        for kind, items in groupby(steps, key=lambda step: step.kind)
+    ]
     return page(
         request,
         "home.html",

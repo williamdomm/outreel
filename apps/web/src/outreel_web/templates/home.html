@@ -19,13 +19,13 @@
   <h2>{{ t("Waiting for you") }}{% if waiting %} <span class="count">{{ waiting }}</span>{% endif %}</h2>
   {% if groups %}
   <div class="queue">
-    {% for kind, steps in groups %}
+    {% for kind, steps, group in groups %}
     <div class="panel">
       <h3>{{ t(kind.value) }} <span class="count">{{ steps | length }}</span></h3>
       <ul class="plain rows">
         {% for step in steps[:6] %}<li><a href="/leads/{{ step.lead.id }}"><strong>{{ step.lead.name }}</strong><span>{{ step.lead.domain }}</span></a></li>{% endfor %}
       </ul>
-      {% if steps | length > 6 %}<a href="/leads">{{ t("And {n} more.", n=steps | length - 6) }}</a>{% endif %}
+      {% if steps | length > 6 %}<a href="/leads{{ '?group=' ~ group if group }}">{{ t("And {n} more.", n=steps | length - 6) }}</a>{% endif %}
     </div>
     {% endfor %}
   </div>
