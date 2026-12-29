@@ -24,7 +24,7 @@ SOURCE = Path(__file__).resolve().parents[1] / "src" / "outreel_web"
 
 
 @pytest.mark.parametrize(
-    "url", ["/", "/videos", "/videos/new", "/leads", "/leads/blocked", "/settings"]
+    "url", ["/", "/videos", "/videos/new", "/videos/trash", "/leads", "/leads/blocked", "/settings"]
 )
 @pytest.mark.parametrize("code", ["vi", "en"])
 def test_pages_open_on_an_empty_installation(browser: Browser, url: str, code: str) -> None:

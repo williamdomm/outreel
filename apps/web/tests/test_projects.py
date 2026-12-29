@@ -17,6 +17,11 @@ def test_same_name_gets_its_own_folder(tmp_path: Path) -> None:
     assert len(set(keys)) == 3
 
 
+@pytest.mark.parametrize("title", ["New", "Trash", "Lead 7"])
+def test_a_title_cannot_hide_behind_another_page(tmp_path: Path, title: str) -> None:
+    assert Projects(tmp_path).new(title).key.startswith("video-")
+
+
 @pytest.mark.parametrize(
     ("language", "offer", "price", "spoken"),
     [

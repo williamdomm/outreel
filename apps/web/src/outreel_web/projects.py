@@ -56,6 +56,9 @@ VOICES = {
 }
 """Voices offered in the editor; a script may name any other Edge TTS voice."""
 
+RESERVED = frozenset({"new", "trash", "voice-sample", "make-all", "from-link"})
+"""Names that are pages under ``/videos`` themselves."""
+
 _KEY = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
 
 
@@ -181,6 +184,24 @@ class Card:
     changed: datetime
 
 
+@dataclass(frozen=True)
+class Trashed:
+    """A deleted project.
+
+    Attributes:
+        entry: Name of its folder in the trash.
+        name: The product's name, or the folder's when the brief cannot be read.
+        deleted: When it was deleted.
+    """
+
+    entry: str
+    name: str
+    deleted: datetime
+
+
+_TRASHED = re.compile(rf"({_KEY.pattern})-(\d{{8}}-\d{{6}}-\d{{6}})")
+
+
 class Projects:
     """The folder that holds the projects."""
 
@@ -206,7 +227,7 @@ class Projects:
     def new(self, title: str) -> Project:
         """Makes the empty folder of a new project, named after ``title``."""
         base = slugify(title)
-        if re.fullmatch(r"lead-\d+", base):  # the keys of leads' demos
+        if base in RESERVED or re.fullmatch(r"lead-\d+", base):  # the latter are leads' demos
             base = f"video-{base}"
         self.root.mkdir(parents=True, exist_ok=True)
         number, key = 1, base
@@ -239,6 +260,39 @@ class Projects:
         trash.mkdir(exist_ok=True)
         stamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
         project.folder.rename(trash / f"{project.key}-{stamp}")
+
+    def trashed(self) -> list[Trashed]:
+        """Lists the deleted projects, last deleted first."""
+        trash = self.root / TRASH
+        found = []
+        for path in trash.iterdir() if trash.is_dir() else ():
+            match = _TRASHED.fullmatch(path.name)
+            if match is None:
+                continue
+            try:
+                name = Product.load(path / BRIEF).name
+            except (OSError, ValueError):
+                name = match[1]
+            deleted = datetime.strptime(match[2], "%Y%m%d-%H%M%S-%f")
+            found.append(Trashed(path.name, name, deleted))
+        return sorted(found, key=lambda item: item.deleted, reverse=True)
+
+    def restore(self, entry: str) -> Project:
+        """Takes a deleted project back; it gets a number if its name is in use again.
+
+        Raises:
+            ValueError: It is not in the trash.
+        """
+        match = _TRASHED.fullmatch(entry)
+        folder = self.root / TRASH / entry
+        if match is None or not folder.is_dir():
+            raise ValueError("This video is not in the trash any more.")
+        number, key = 1, match[1]
+        while (self.root / key).exists():
+            number += 1
+            key = f"{match[1]}-{number}"
+        folder.rename(self.root / key)
+        return Project(self.root / key, key)
 
 
 def _card(project: Project) -> Card:

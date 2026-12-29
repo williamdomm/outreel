@@ -50,7 +50,24 @@ def _editable(project: Project, shared: Shared) -> None:
 @router.get("")
 def list_videos(request: Request, shared: Shared) -> Response:
     """All video projects."""
-    return page(request, "videos.html", cards=shared.projects.cards())
+    return page(
+        request,
+        "videos.html",
+        cards=shared.projects.cards(),
+        trashed=len(shared.projects.trashed()),
+    )
+
+
+@router.get("/trash")
+def list_trash(request: Request, shared: Shared) -> Response:
+    """The deleted videos."""
+    return page(request, "trash.html", items=shared.projects.trashed())
+
+
+@router.post("/trash/restore")
+def restore(shared: Shared, t: T, entry: Annotated[str, Form()]) -> Response:
+    """Takes a deleted video back."""
+    return go(shared.projects.restore(entry).url, t("The video is back."))
 
 
 @router.get("/new")
@@ -325,5 +342,5 @@ def discard(project: ProjectPath, shared: Shared, t: T) -> Response:
     shared.projects.discard(project)
     return go(
         "/videos",
-        t("Moved to the trash folder: {folder}", folder=str(shared.projects.root / projects.TRASH)),
+        t("Moved to the trash. You can take it back from there."),
     )

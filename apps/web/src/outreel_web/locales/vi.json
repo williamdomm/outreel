@@ -275,7 +275,6 @@
   "Product details saved.": "Đã lưu thông tin sản phẩm.",
   "Photos added.": "Đã thêm ảnh.",
   "Saved.": "Đã lưu.",
-  "Moved to the trash folder: {folder}": "Đã chuyển vào thư mục thùng rác: {folder}",
   "Lead added.": "Đã thêm khách.",
   "{good} fit, {skipped} left out.": "{good} khách đạt, {skipped} khách bị bỏ qua.",
   "{value} will not be contacted again.": "{value} sẽ không được liên hệ nữa.",
@@ -322,5 +321,13 @@
   "{name} (copy)": "{name} (bản sao)",
   "This is the copy.": "Đây là bản sao.",
   "Copy this video": "Tạo bản sao",
-  "Download as CSV": "Tải về dạng CSV"
+  "Download as CSV": "Tải về dạng CSV",
+  "Trash ({n})": "Thùng rác ({n})",
+  "Trash": "Thùng rác",
+  "Deleted videos stay here until you remove their folders yourself.": "Video đã xóa nằm ở đây cho đến khi bạn tự xóa thư mục của chúng.",
+  "Deleted": "Đã xóa lúc",
+  "The trash is empty.": "Thùng rác trống.",
+  "The video is back.": "Đã khôi phục video.",
+  "This video is not in the trash any more.": "Video này không còn trong thùng rác.",
+  "Moved to the trash. You can take it back from there.": "Đã chuyển vào thùng rác. Bạn có thể khôi phục từ đó."
 }

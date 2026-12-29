@@ -188,10 +188,24 @@ def test_product_details(browser: Browser, folder: Path) -> None:
 
 def test_delete_moves_to_the_trash(browser: Browser, folder: Path) -> None:
     answer = browser.submit(f"{URL}/discard")
-    assert "Moved to the trash folder" in answer.text
+    assert "Moved to the trash." in answer.text
     assert not folder.exists()
-    assert list((folder.parent / ".trash").glob("*/product.json"))
     assert browser.get(URL).status_code == 404
+    assert "/videos/trash" in browser.get("/videos").text
+    assert "Cold bottle" in browser.get("/videos/trash").text
+
+
+def test_a_deleted_video_can_be_restored(browser: Browser, folder: Path) -> None:
+    script = (folder / "script.json").read_text()
+    browser.submit(f"{URL}/discard")
+    browser.submit("/videos", name="Cold bottle", description="Another one")
+    [entry] = [item.entry for item in browser.services.projects.trashed()]
+    answer = browser.submit("/videos/trash/restore", entry=entry)
+    assert answer.url.path == f"{URL}-2"  # the name was taken meanwhile
+    assert (folder.parent / "cold-bottle-2" / "script.json").read_text() == script
+    assert "The trash is empty." in browser.get("/videos/trash").text
+    for bad in (entry, "..", "../cold-bottle", ".trash"):
+        assert 'class="notice error"' in browser.submit("/videos/trash/restore", entry=bad).text
 
 
 def test_a_broken_project_does_not_break_the_list(browser: Browser, folder: Path) -> None:
