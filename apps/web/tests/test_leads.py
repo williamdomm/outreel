@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import csv
 import email
+import re
 from datetime import timedelta
 from io import StringIO
 from pathlib import Path
@@ -312,3 +313,12 @@ def test_home_leads_to_the_rest_of_a_long_queue(browser: Browser) -> None:
             store.transition(lead.id, LeadState.REPLIED)
     page = browser.get("/").text
     assert '<a href="/leads?group=replied">And 2 more.</a>' in page
+
+
+def test_enter_saves_and_does_not_approve(browser: Browser, demoed: str) -> None:
+    """A browser uses the first submit button of a form when Enter is pressed in a field."""
+    draft_by_hand(browser, demoed)
+    for url in (demoed, "/videos/lead-1"):
+        first = re.search(r'<button[^>]* name="then" value="(\w+)"', browser.get(url).text)
+        assert first is not None
+        assert first[1] == "save"

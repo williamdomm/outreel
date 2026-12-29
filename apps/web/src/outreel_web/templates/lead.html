@@ -96,6 +96,7 @@
   <h2>{{ t("Next: check the message") }}</h2>
   {% if edited %}<p class="notice error" role="alert">{{ t("Not saved: {reason}", reason=t(edited[2])) }}</p>{% endif %}
   <form method="post" action="{{ url }}/draft/{{ draft.id }}" class="stack">
+    <button class="default" name="then" value="save" tabindex="-1" aria-hidden="true"></button>
     <p class="hint">{{ t("To") }}: {{ lead.email or t("no email address") }}</p>
     <label>{{ t("Subject") }}<input name="subject" value="{{ edited[0] if edited else draft.subject }}" required maxlength="200"></label>
     <label>{{ t("Message") }}<textarea name="body" rows="14" required>

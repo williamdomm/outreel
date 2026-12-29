@@ -63,6 +63,7 @@ button.quiet { border-color: transparent; background: none; color: var(--soft); 
 button.quiet:hover { color: var(--ink); background: var(--bg); }
 button.danger { color: var(--bad); }
 button:disabled { opacity: .45; cursor: not-allowed; }
+.default { position: absolute; width: 1px; min-height: 0; height: 1px; padding: 0; border: 0; opacity: 0; pointer-events: none; }
 .tool { min-height: 32px; width: 32px; padding: 0; border-color: transparent; background: none; color: var(--soft); }
 .tool:hover { color: var(--ink); background: var(--bg); }
 .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }

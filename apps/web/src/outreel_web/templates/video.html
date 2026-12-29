@@ -80,6 +80,7 @@
   {% elif not has_ai %}<p class="hint">{{ t("Writing with AI needs a key.") }} <a href="/settings">{{ t("Settings") }}</a></p>{% endif %}
   {% else %}
   <form method="post" action="{{ project.url }}/script" enctype="multipart/form-data" id="editor" data-wps="{{ words_per_second }}" data-gap="{{ gap_seconds }}" data-max="{{ max_scenes }}" data-seconds="{{ t('about {n} s') }}" data-over="{{ t('about {n} s: longer than the {limit} s set for this platform') }}">
+    <button class="default" name="then" value="save" tabindex="-1" aria-hidden="true"></button>
     <ol class="scenes">
       {% for scene in script.scenes %}{{ scene_row(scene.text, scene.headline, scene.image) }}{% endfor %}
     </ol>
