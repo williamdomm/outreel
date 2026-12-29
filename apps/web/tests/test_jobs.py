@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import logging
 import threading
+import time
 from collections.abc import Iterator
 
 import pytest
+from apps.web.tests.conftest import Browser
 
 from outreel_web.jobs import BusyError, Job, JobRunner, JobStatus
 
@@ -55,3 +57,24 @@ def test_a_bug_is_logged_and_not_shown(jobs: JobRunner, caplog: pytest.LogCaptur
     assert job.status is JobStatus.FAILED
     assert "internal detail" not in (job.error or "")
     assert "internal detail" in caplog.text
+
+
+def test_waiting_and_running_time_are_told_apart(
+    browser: Browser, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    release = threading.Event()
+    runner = browser.services.jobs
+    first = [
+        runner.start(f"k{n}", "Making the video", "/", lambda job: release.wait(5)) for n in "ab"
+    ]
+    last = runner.start("c", "Making the video", "/", lambda job: None)
+    try:
+        assert "Waiting for other work" in browser.get(f"/jobs/{last.id}").text
+        while first[0].started is None:
+            time.sleep(0.01)
+        first[0].started -= 61
+        page = browser.get(f"/jobs/{first[0].id}").text
+        assert "61 s so far" in page
+        assert "Waiting for other work" not in page
+    finally:
+        release.set()

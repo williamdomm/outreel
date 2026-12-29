@@ -27,6 +27,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `outreel-web`: a lead's page leads to the next one that waits for you.
 - `outreel-web`: download a backup of the lead store from Settings, like `outreel-agent backup`.
 - `outreel-web`: Settings shows the AI calls and cost of each step.
+- `outreel-web`: the browser tab shows the progress of running work and when it is finished; the page shows how long it has run and whether it still waits its turn.
 
 ### Fixed
 

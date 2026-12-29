@@ -10,6 +10,7 @@ from __future__ import annotations
 import logging
 import re
 import threading
+import time
 import uuid
 from collections import OrderedDict
 from collections.abc import Callable
@@ -65,6 +66,7 @@ class Job:
         notes: Warnings and results for the operator.
         error: Why it failed.
         result: What it returned.
+        started: When it began to run, on the monotonic clock.
     """
 
     key: str
@@ -77,6 +79,12 @@ class Job:
     notes: list[str] = field(default_factory=list)
     error: str | None = None
     result: object = None
+    started: float | None = None
+
+    @property
+    def seconds(self) -> int:
+        """Whole seconds since the job began to run; 0 while it waits."""
+        return int(time.monotonic() - self.started) if self.started is not None else 0
 
     @property
     def active(self) -> bool:
@@ -146,6 +154,7 @@ class JobRunner:
 
     def _run(self, job: Job, work: Callable[[Job], object]) -> None:
         token = _current.set(job)
+        job.started = time.monotonic()
         job.status = JobStatus.RUNNING
         try:
             job.result = work(job)

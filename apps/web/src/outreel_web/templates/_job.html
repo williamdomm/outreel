@@ -1,10 +1,12 @@
 {% if job.active %}
 <div class="notice busy">
   <strong>{{ t(job.title) }}…</strong>
+  {% if job.status.value == "waiting" %}<span>{{ t("Waiting for other work to finish") }}</span>{% endif %}
   {% if job.steps %}
   <progress max="{{ job.steps }}" value="{{ job.step - 0.5 if job.step else 0 }}"></progress>
-  <span>{{ t("Step {step} of {steps}", step=job.step, steps=job.steps) }}</span>
+  <span data-step="{{ job.step }}/{{ job.steps }}">{{ t("Step {step} of {steps}", step=job.step, steps=job.steps) }}</span>
   {% else %}<progress></progress>{% endif %}
+  {% if job.seconds >= 3 %}<small aria-hidden="true">{{ t("{n} s so far", n=job.seconds) }}</small>{% endif %}
 </div>
 {% elif job.error %}
 <div class="notice error" role="alert"><strong>{{ t("Did not work: {title}", title=t(job.title)) }}</strong><p>{{ t(job.error) }}</p>

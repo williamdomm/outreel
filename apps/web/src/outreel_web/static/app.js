@@ -9,12 +9,24 @@ document.addEventListener("submit", (event) => {
 
 // Follow a running job, then show the page it belongs to.
 const jobBox = document.querySelector("[data-job]");
+const pageTitle = document.title;
+if (sessionStorage.getItem("finished") && document.hidden) {
+  document.title = `✓ ${pageTitle}`; // until the operator comes back to this tab
+  document.addEventListener("visibilitychange", () => { document.title = pageTitle; }, { once: true });
+}
+sessionStorage.removeItem("finished");
 if (jobBox) {
+  const showStep = () => {
+    const step = jobBox.querySelector("[data-step]")?.dataset.step;
+    document.title = `${step ? `(${step})` : "…"} ${pageTitle}`;
+  };
+  showStep();
   const poll = async () => {
     try {
       const answer = await fetch(`/jobs/${jobBox.dataset.job}`);
       const next = answer.headers.get("X-Outreel-Next");
       if (answer.status === 404 || next) {
+        sessionStorage.setItem("finished", "1");
         const url = new URL(next ?? location.href, location.href);
         if (url.pathname === location.pathname) {
           history.replaceState(null, "", url);
@@ -22,7 +34,10 @@ if (jobBox) {
         } else location.assign(url);
         return;
       }
-      if (answer.ok) jobBox.innerHTML = await answer.text();
+      if (answer.ok) {
+        jobBox.innerHTML = await answer.text();
+        showStep();
+      }
     } catch { /* the server may be restarting; ask again */ }
     setTimeout(poll, 1000);
   };
