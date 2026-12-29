@@ -15,6 +15,7 @@ from outreel_studio import ffmpeg, webpage
 from outreel_studio.models import Product, Script
 from outreel_studio.platforms import Platform
 from outreel_web import projects
+from outreel_web.projects import Options
 
 URL = "/videos/cold-bottle"
 
@@ -306,3 +307,17 @@ def test_everything_in_one_zip(
         names = {f"cold-bottle{end}" for end in (".mp4", ".srt", ".cover.jpg", ".txt")}
         assert set(archive.namelist()) == names
         assert archive.read("cold-bottle.mp4") == b"0123456789"
+
+
+def test_the_current_logo_and_music_are_shown(browser: Browser, folder: Path, photo: bytes) -> None:
+    assert 'class="current"' not in browser.get(URL).text
+    browser.post(f"{URL}/script", data=script_form(), files={"logo": ("logo.jpg", photo)})
+    project = browser.services.projects.get("cold-bottle")
+    assert project is not None
+    (folder / "music.mp3").write_bytes(b"song")
+    project.save_options(Options(music="music.mp3"))
+    page = browser.get(URL).text
+    logo = Product.load(folder / "product.json").logo
+    for name in (logo, "music.mp3"):
+        assert f'src="{URL}/files/{name}?v=' in page
+        assert browser.get(f"{URL}/files/{name}").status_code == 200

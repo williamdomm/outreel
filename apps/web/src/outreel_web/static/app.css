@@ -83,6 +83,9 @@ input::file-selector-button { font: inherit; font-weight: 600; border: 0; border
 .inline label { flex: 1 1 200px; }
 .check { display: flex; align-items: center; gap: 8px; font-weight: 500; }
 .check input { width: 18px; min-height: 18px; }
+.current { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+.current audio { height: 40px; max-width: 100%; }
+.current img { max-width: 160px; max-height: 56px; padding: 6px; border-radius: 8px; background: repeating-conic-gradient(#8a929b 0 25%, #6c747d 0 50%) 0 0 / 16px 16px; }
 summary { cursor: pointer; }
 summary h2 { display: inline; }
 details[open] > summary { margin-bottom: 14px; }
