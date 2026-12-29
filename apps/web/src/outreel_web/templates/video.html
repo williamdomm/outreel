@@ -18,6 +18,7 @@
     <output></output>
     <button type="button" class="tool" data-move="-1" aria-label="{{ t('Move up') }}">{{ icon("up") }}</button>
     <button type="button" class="tool" data-move="1" aria-label="{{ t('Move down') }}">{{ icon("down") }}</button>
+    <button type="button" class="tool" data-duplicate aria-label="{{ t('Duplicate scene') }}" title="{{ t('Duplicate scene') }}">{{ icon("copy") }}</button>
     <button type="button" class="tool" data-remove aria-label="{{ t('Remove scene') }}">{{ icon("remove") }}</button>
   </div>
 </li>
@@ -108,7 +109,7 @@
     <div class="actions savebar">
       <button class="primary" name="then" value="render">{{ t("Make the video") }}</button>
       <button name="then" value="preview">{{ t("Preview the scenes") }}</button>
-      <button name="then" value="save" class="quiet">{{ t("Save") }}</button>
+      <button name="then" value="save" class="quiet" title="{{ t('Ctrl+S or ⌘S') }}">{{ t("Save") }}</button>
     </div>
   </form>
   {% if has_ai %}<form method="post" action="{{ project.url }}/script/new" data-confirm="{{ t('Replace the whole script with a new one from AI?') }}"><input type="hidden" name="with_ai" value="true"><button class="quiet">{{ t("Write a new script with AI") }}</button></form>{% endif %}

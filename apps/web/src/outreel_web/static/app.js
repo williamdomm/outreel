@@ -57,7 +57,9 @@ if (editor) {
       scene.querySelector("[data-remove]").disabled = scenes.length === 1;
     });
     document.getElementById("total").textContent = seconds.replace("{n}", Math.round(total));
-    editor.querySelector("[data-add]").disabled = scenes.length >= max;
+    editor.querySelectorAll("[data-add], [data-duplicate]").forEach((button) => {
+      button.disabled = scenes.length >= max;
+    });
   };
   const touched = () => { changed = true; count(); };
 
@@ -69,6 +71,12 @@ if (editor) {
     if ("add" in button.dataset) {
       list.append(document.getElementById("empty-scene").content.cloneNode(true));
       list.lastElementChild.querySelector("textarea").focus();
+    } else if ("duplicate" in button.dataset) {
+      const copy = scene.cloneNode(true); // without what was typed into the text area
+      copy.querySelector("textarea").value = scene.querySelector("textarea").value;
+      copy.querySelector("[name=headline]").value = scene.querySelector("[name=headline]").value;
+      scene.after(copy);
+      copy.querySelector("textarea").focus();
     } else if ("remove" in button.dataset) scene.remove();
     else if (button.dataset.move === "-1") scene.previousElementSibling?.before(scene);
     else if (button.dataset.move === "1") scene.nextElementSibling?.after(scene);
@@ -78,6 +86,11 @@ if (editor) {
       button.replaceChildren(media[field.value].firstElementChild.cloneNode(true));
     }
     touched();
+  });
+  document.addEventListener("keydown", (event) => {
+    if (!(event.ctrlKey || event.metaKey) || event.altKey || event.key.toLowerCase() !== "s") return;
+    event.preventDefault();
+    editor.requestSubmit(editor.querySelector("[value=save]"));
   });
   editor.addEventListener("submit", () => { changed = false; });
   window.addEventListener("beforeunload", (event) => { if (changed) event.preventDefault(); });

@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `outreel-web`: the starter script says a price as a sentence ("Giá 399.000đ."), so its scene is not over in a second.
 - `outreel-web`: a trash page to take deleted videos back.
 - `outreel-web`: download a finished video with its cover, subtitles and post text as one ZIP file.
+- `outreel-web`: duplicate a scene, and save the script with Ctrl+S or ⌘S.
 
 ### Fixed
 
